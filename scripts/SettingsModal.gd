@@ -14,6 +14,12 @@ var _notif_rew_btn: Button
 var _cb_btn: Button
 var _large_txt_btn: Button
 var _fx_qual_btn: Button
+var _audio_hdr: Label
+var _notif_hdr: Label
+var _acc_hdr: Label
+var _lang_lbl: Label
+var _close_btn: Button
+var _save_btn: Button
 
 # Chatter personality & character voice controls
 var _chatter_cards: Dictionary = {} # key -> PanelContainer
@@ -94,10 +100,10 @@ func _build() -> void:
 	lv.add_theme_constant_override("separation", 4)
 	left_panel.add_child(lv)
 
-	var audio_hdr := Label.new()
-	audio_hdr.text = "AUDIO & CONTRÔLES"
-	UITheme.apply_label_style(audio_hdr, 15, Color(1.0, 0.88, 0.30), true, 3)
-	lv.add_child(audio_hdr)
+	_audio_hdr = Label.new()
+	_audio_hdr.text = "AUDIO & CONTRÔLES"
+	UITheme.apply_label_style(_audio_hdr, 15, Color(1.0, 0.88, 0.30), true, 3)
+	lv.add_child(_audio_hdr)
 
 	# Sound global toggle
 	_sound_btn = _add_toggle_row(lv, "Son général", func():
@@ -162,11 +168,11 @@ func _build() -> void:
 	var lang_row := HBoxContainer.new()
 	lang_row.add_theme_constant_override("separation", 10)
 	lv.add_child(lang_row)
-	var lang_lbl := Label.new()
-	lang_lbl.text = "Langue"
-	lang_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UITheme.apply_label_style(lang_lbl, 14, Color.WHITE, false, 2)
-	lang_row.add_child(lang_lbl)
+	_lang_lbl = Label.new()
+	_lang_lbl.text = "Langue"
+	_lang_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITheme.apply_label_style(_lang_lbl, 14, Color.WHITE, false, 2)
+	lang_row.add_child(_lang_lbl)
 	_lang_btn = Button.new()
 	_lang_btn.custom_minimum_size = Vector2(118, 28)
 	_lang_btn.pressed.connect(func():
@@ -174,6 +180,7 @@ func _build() -> void:
 		var cur_lang := str(GameState.app_settings.get("language", "Français"))
 		var idx := LANGUAGES.find(cur_lang)
 		GameState.app_settings["language"] = LANGUAGES[(idx + 1) % LANGUAGES.size()]
+		GameState.save_app_settings()
 		_sync_from_state()
 	)
 	lang_row.add_child(_lang_btn)
@@ -190,10 +197,10 @@ func _build() -> void:
 	rv.add_theme_constant_override("separation", 4)
 	right_panel.add_child(rv)
 
-	var notif_hdr := Label.new()
-	notif_hdr.text = "NOTIFICATIONS"
-	UITheme.apply_label_style(notif_hdr, 15, Color(0.48, 0.94, 1.0), true, 3)
-	rv.add_child(notif_hdr)
+	_notif_hdr = Label.new()
+	_notif_hdr.text = "NOTIFICATIONS"
+	UITheme.apply_label_style(_notif_hdr, 15, Color(0.48, 0.94, 1.0), true, 3)
+	rv.add_child(_notif_hdr)
 
 	_notif_inv_btn = _add_toggle_row(rv, "Invitations salon", func():
 		GameState.app_settings["notif_invites"] = not bool(GameState.app_settings.get("notif_invites", true))
@@ -208,10 +215,10 @@ func _build() -> void:
 		_sync_from_state()
 	)
 
-	var acc_hdr := Label.new()
-	acc_hdr.text = "ACCESSIBILITÉ"
-	UITheme.apply_label_style(acc_hdr, 15, Color(1.0, 0.88, 0.30), true, 3)
-	rv.add_child(acc_hdr)
+	_acc_hdr = Label.new()
+	_acc_hdr.text = "ACCESSIBILITÉ & GPU"
+	UITheme.apply_label_style(_acc_hdr, 15, Color(1.0, 0.88, 0.30), true, 3)
+	rv.add_child(_acc_hdr)
 
 	_cb_btn = _add_toggle_row(rv, "Mode daltonien", func():
 		GameState.app_settings["colorblind_mode"] = not bool(GameState.app_settings.get("colorblind_mode", false))
@@ -336,27 +343,27 @@ func _build() -> void:
 	btn_row.add_theme_constant_override("separation", 16)
 	outer.add_child(btn_row)
 
-	var close_btn := Button.new()
-	close_btn.text = "FERMER"
-	close_btn.custom_minimum_size = Vector2(170, 40)
-	UITheme.style_purple_button(close_btn, 17, 20)
-	close_btn.pressed.connect(func():
+	_close_btn = Button.new()
+	_close_btn.text = "FERMER"
+	_close_btn.custom_minimum_size = Vector2(170, 40)
+	UITheme.style_purple_button(_close_btn, 17, 20)
+	_close_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		visible = false
 	)
-	btn_row.add_child(close_btn)
+	btn_row.add_child(_close_btn)
 
-	var save_btn := Button.new()
-	save_btn.text = "SAUVEGARDER"
-	save_btn.custom_minimum_size = Vector2(220, 42)
-	UITheme.style_gold_button(save_btn, 19, 21)
-	save_btn.pressed.connect(func():
+	_save_btn = Button.new()
+	_save_btn.text = "SAUVEGARDER"
+	_save_btn.custom_minimum_size = Vector2(220, 42)
+	UITheme.style_gold_button(_save_btn, 19, 21)
+	_save_btn.pressed.connect(func():
 		AudioManager.play_sfx("gift")
 		GameState.save_app_settings()
 		visible = false
 		settings_saved.emit()
 	)
-	btn_row.add_child(save_btn)
+	btn_row.add_child(_save_btn)
 
 func _add_toggle_row(parent: VBoxContainer, label_txt: String, on_press: Callable) -> Button:
 	var row := HBoxContainer.new()
@@ -394,6 +401,18 @@ func _sync_from_state() -> void:
 		var fq := str(GameState.app_settings.get("fx_quality", "high"))
 		_fx_qual_btn.text = "Ultra" if fq == "high" else ("Moyen" if fq == "medium" else "Mobile")
 		UITheme.style_cyan_button(_fx_qual_btn, 13, 14)
+	if _audio_hdr != null:
+		_audio_hdr.text = Localization.t("set_audio", "AUDIO & CONTRÔLES")
+	if _notif_hdr != null:
+		_notif_hdr.text = Localization.t("set_notifs", "NOTIFICATIONS")
+	if _acc_hdr != null:
+		_acc_hdr.text = Localization.t("set_acc", "ACCESSIBILITÉ & GPU")
+	if _lang_lbl != null:
+		_lang_lbl.text = Localization.t("set_lang", "Langue")
+	if _close_btn != null:
+		_close_btn.text = Localization.t("btn_close", "FERMER")
+	if _save_btn != null:
+		_save_btn.text = Localization.t("btn_save", "SAUVEGARDER")
 
 	# Sync chatter level cards & voices toggle
 	var active_level := str(GameState.app_settings.get("chatter_level", "equilibre"))

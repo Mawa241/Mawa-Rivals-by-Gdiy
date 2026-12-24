@@ -54,6 +54,10 @@ var _cam_focus_strength: float = 0.0
 var _wall_tactic_pill: PanelContainer
 var _wall_tactic_lbl: Label
 var _colorblind_badges_3d: Dictionary = {} # player_id -> Label3D
+var _specials_root: Node3D
+var _special_nodes: Dictionary = {} # Vector2i -> Node3D
+var _tutorial_overlay: TutorialOverlay
+var _tutorial_step: int = 0
 
 # 3D visual containers & lookups
 var pawns_root: Node3D
@@ -186,6 +190,7 @@ func _exit_tree() -> void:
 	if GameState != null and GameState.settings_changed.is_connected(_on_runtime_settings_changed):
 		GameState.settings_changed.disconnect(_on_runtime_settings_changed)
 	_colorblind_badges_3d.clear()
+	_special_nodes.clear()
 	_goal_camp_pulse_mats.clear()
 	_tile_meshes.clear()
 	_tile_base_mats.clear()
@@ -482,6 +487,10 @@ func _init_containers() -> void:
 	vfx_root = Node3D.new()
 	vfx_root.name = "VFXRoot"
 	board_root.add_child(vfx_root)
+
+	_specials_root = Node3D.new()
+	_specials_root.name = "ArenaSpecialsRoot"
+	board_root.add_child(_specials_root)
 
 	# Wall preview mesh
 	wall_preview_node = MeshInstance3D.new()
@@ -1172,8 +1181,16 @@ func _start_match() -> void:
 	GameState.ensure_unique_slot_characters()
 	var slots := GameState.get_active_slots()
 	var walls_per_player := GameState.get_starting_walls_per_player()
-	logic.setup_game(slots, walls_per_player, GameState.powers_enabled)
+	var aid_active := str(_active_arena.get("id", "ciel_eternel"))
+	var mods_on := GameState.arena_modifiers_enabled and not GameState.tutorial_match_active
+	logic.setup_game(slots, walls_per_player, GameState.powers_enabled, aid_active, mods_on)
 	_add_goal_edge_strips()
+	_spawn_arena_special_visuals()
+	if GameState.tutorial_match_active:
+		_tutorial_step = 1
+		logic.gifts[Vector2i(4, 1)] = ""
+	else:
+		_tutorial_step = 0
 
 	total_turns = 0
 	total_walls_placed = 0
@@ -1236,9 +1253,142 @@ func _start_match() -> void:
 	_sync_gift_visuals()
 	_sync_colorblind_visuals()
 	_rebuild_player_cards()
+	if _tutorial_overlay != null:
+		_tutorial_overlay.visible = GameState.tutorial_match_active
+		if GameState.tutorial_match_active:
+			_tutorial_overlay.set_step(1)
 	ReplayRecorder.start_recording()
 	ReplayRecorder.capture_beat()
 	_begin_turn(0)
+
+func _track_human_mission(event_key: String, amount: int = 1) -> void:
+	var completed := GameState.record_mission_event(event_key, amount)
+	for def in completed:
+		var mtitle := MissionManager.get_localized_title(def)
+		_show_toast("🎯 Mission : %s (+%d Coins !)" % [mtitle, int(def.get("coins", 100))], Color(1.0, 0.88, 0.20))
+
+func _advance_tutorial_if_step(expected_step: int) -> void:
+	if not GameState.tutorial_match_active or _tutorial_overlay == null:
+		return
+	if _tutorial_step != expected_step:
+		return
+	_tutorial_step += 1
+	if _tutorial_step == 3:
+		var p0 := logic.players[0]
+		if (p0["powers"] as Array).is_empty():
+			p0["powers"].append("laser_wall")
+		_update_hud()
+	if _tutorial_step >= 4:
+		var first_time := GameState.complete_tutorial(true)
+		GameState.tutorial_match_active = false
+		_tutorial_overlay.set_step(4)
+		AudioManager.play_sfx("victory", 0.0)
+		GameState.trigger_haptic(50)
+		if pawn_nodes.has(0):
+			_spawn_confetti_vfx(pawn_nodes[0].position + Vector3(0, 0.8, 0))
+		if first_time:
+			_show_toast("🎓 Tutoriel terminé ! +100 Mawa Coins offerts !", Color(1.0, 0.88, 0.22))
+	else:
+		AudioManager.play_sfx("gift", 0.05, 0.85)
+		_tutorial_overlay.set_step(_tutorial_step)
+
+func _spawn_arena_special_visuals() -> void:
+	if _specials_root == null:
+		return
+	for c in _specials_root.get_children():
+		c.queue_free()
+	_special_nodes.clear()
+	if not logic.arena_modifiers_enabled or logic.arena_specials.is_empty():
+		return
+	for tile in logic.arena_specials:
+		var sp: Dictionary = logic.arena_specials[tile]
+		var stype: String = str(sp.get("type", ""))
+		var root := Node3D.new()
+		root.position = grid_to_world(tile) + Vector3(0, 0.03, 0)
+		root.set_meta("special_type", stype)
+		_specials_root.add_child(root)
+		_special_nodes[tile] = root
+
+		var col := Color(0.28, 0.94, 1.0)
+		match stype:
+			"wind_boost":
+				col = Color(1.0, 0.86, 0.22)
+			"magma_geyser":
+				col = Color(1.0, 0.34, 0.06)
+			"cyber_charge":
+				col = Color(0.14, 0.94, 1.0)
+			"mirror_ice":
+				col = Color(0.42, 0.96, 1.0)
+			"spring_vine":
+				col = Color(0.22, 0.96, 0.34)
+			"star_portal":
+				col = Color(0.76, 0.26, 1.0)
+
+		var ring_m := TorusMesh.new()
+		ring_m.inner_radius = 0.28
+		ring_m.outer_radius = 0.42
+		var rmat := StandardMaterial3D.new()
+		rmat.albedo_color = col
+		rmat.emission_enabled = true
+		rmat.emission = col
+		rmat.emission_energy_multiplier = 1.65
+		rmat.roughness = 0.24
+		var rmi := MeshInstance3D.new()
+		rmi.mesh = ring_m
+		rmi.material_override = rmat
+		rmi.scale = Vector3(1.0, 0.28, 1.0)
+		rmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(rmi)
+		root.set_meta("ring_mat", rmat)
+
+		var core := MeshInstance3D.new()
+		if stype == "star_portal" or stype == "wind_boost":
+			var cm := TorusMesh.new()
+			cm.inner_radius = 0.14
+			cm.outer_radius = 0.22
+			core.mesh = cm
+			core.position = Vector3(0, 0.14, 0)
+			core.scale = Vector3(1.0, 0.35, 1.0)
+		elif stype == "magma_geyser":
+			var sm := SphereMesh.new()
+			sm.radius = 0.26
+			sm.height = 0.30
+			core.mesh = sm
+			core.position = Vector3(0, 0.08, 0)
+		else:
+			var bm := CylinderMesh.new()
+			bm.top_radius = 0.26
+			bm.bottom_radius = 0.28
+			bm.height = 0.05
+			core.mesh = bm
+			core.position = Vector3(0, 0.03, 0)
+		var cmat := StandardMaterial3D.new()
+		cmat.albedo_color = Color(col.r, col.g, col.b, 0.62)
+		cmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		cmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		cmat.emission_enabled = true
+		cmat.emission = col.lightened(0.25)
+		cmat.emission_energy_multiplier = 1.9
+		core.material_override = cmat
+		core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(core)
+		root.set_meta("core_node", core)
+		root.set_meta("core_mat", cmat)
+	_sync_arena_special_visuals()
+
+func _sync_arena_special_visuals() -> void:
+	for tile in _special_nodes:
+		var node: Node3D = _special_nodes[tile]
+		if not is_instance_valid(node) or not logic.arena_specials.has(tile):
+			continue
+		var sp: Dictionary = logic.arena_specials[tile]
+		var is_act := bool(sp.get("active", true))
+		if node.has_meta("core_node"):
+			var cn: Node3D = node.get_meta("core_node")
+			cn.visible = is_act
+		if node.has_meta("ring_mat"):
+			var rm: StandardMaterial3D = node.get_meta("ring_mat")
+			rm.emission_energy_multiplier = 1.85 if is_act else 0.28
 
 func _sync_colorblind_visuals() -> void:
 	var cb_on := GameState.is_colorblind_enabled()
@@ -1299,6 +1449,12 @@ func _begin_turn(player_id: int) -> void:
 	if not expired_lasers.is_empty():
 		AudioManager.play_sfx("swap", 0.06, 0.65)
 		_show_toast("Mur Laser dissipé !", Color(0.24, 0.92, 1.0))
+
+	if logic.tick_arena_modifiers():
+		_sync_arena_special_visuals()
+
+	if GameState.tutorial_match_active and current_player_id == 0:
+		turn_timer = 99.0
 
 	for pid in pawn_nodes:
 		pawn_nodes[pid].set_active_turn(pid == current_player_id and not logic.is_player_finished(pid))
@@ -1478,6 +1634,21 @@ func _process(delta: float) -> void:
 		var f := torch_flames[i]
 		var s := 1.0 + 0.14 * sin(anim_time * 9.0 + float(i) * 1.7)
 		f.scale = Vector3(s, 1.0 + 0.18 * cos(anim_time * 11.0 + float(i)), s)
+
+	# Animate Living Arena Special Tiles (portals, wind spirals, erupting geysers!)
+	for stile in _special_nodes:
+		var sn: Node3D = _special_nodes[stile]
+		if is_instance_valid(sn):
+			sn.rotation.y += delta * 1.9
+			if sn.has_meta("core_node"):
+				var cn: Node3D = sn.get_meta("core_node")
+				if cn.visible:
+					var stype: String = str(sn.get_meta("special_type", ""))
+					if stype == "magma_geyser":
+						var p := 1.0 + 0.18 * sin(anim_time * 7.5)
+						cn.scale = Vector3(p, 0.8 + 0.4 * sin(anim_time * 7.5), p)
+					elif stype == "star_portal" or stype == "wind_boost":
+						cn.position.y = 0.14 + 0.06 * sin(anim_time * 4.5)
 
 	# Animate gifts & revealed power-ups (bob + spin)
 	for gpos in gift_nodes:
@@ -2176,6 +2347,8 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 	var hidden_occ := logic.get_player_at(final_target)
 	if hidden_occ >= 0 and hidden_occ != player_id and int(logic.players[hidden_occ].get("stealth_turns", 0)) > 0:
 		_reveal_stealth_pawn(hidden_occ, true)
+		if player_id == 0:
+			_track_human_mission("swap_or_unmask", 1)
 		var dir := final_target - old_pos
 		var vault_tile := final_target + dir
 		if logic.is_in_bounds(vault_tile) and not logic.is_blocked_between(final_target, vault_tile) and not logic.is_tile_occupied(vault_tile, player_id):
@@ -2294,6 +2467,8 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 			pl["powers"].append(new_power)
 		else:
 			pl["powers"][0] = new_power
+		if player_id == 0:
+			_track_human_mission("gift_collected", 1)
 		if not hidden_from_viewer:
 			AudioManager.play_sfx("gift")
 			_spawn_burst_vfx(grid_to_world(cur_pos), Color(1.0, 0.84, 0.24))
@@ -2303,6 +2478,40 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 			var jealous_rival := _find_nearest_rival(player_id, 4)
 			_trigger_rivalry_exchange("gift_opened", player_id, jealous_rival, "happy", "pout", false)
 			await pawn_nodes[player_id].animate_celebrate()
+
+	# 3b. Resolve Living Arena Special Tile Modifier (if enabled!)
+	if not logic.is_goal_tile(player_id, pl["pos"]):
+		var move_dir := final_target - old_pos
+		var sp_res := logic.resolve_arena_special(player_id, pl["pos"], move_dir)
+		if bool(sp_res.get("triggered", false)):
+			var sp_col: Color = sp_res.get("color", Color(0.24, 0.94, 1.0))
+			var sp_dest: Vector2i = sp_res.get("new_pos", pl["pos"])
+			var sp_type: String = str(sp_res.get("type", ""))
+			if player_id == 0:
+				_track_human_mission("arena_modifier_triggered", 1)
+			if not hidden_from_viewer:
+				AudioManager.play_sfx("swap" if sp_type == "star_portal" else ("dynamite" if sp_type == "magma_geyser" else "gift"), 0.05, 0.82)
+				GameState.trigger_haptic(26)
+				_spawn_burst_vfx(grid_to_world(pl["pos"]), sp_col)
+				_show_toast(str(sp_res.get("toast", "%s active l'arène !")) % pl["display_name"], sp_col)
+			if sp_dest != pl["pos"]:
+				pl["pos"] = sp_dest
+				if hidden_from_viewer:
+					if pawn_nodes.has(player_id):
+						pawn_nodes[player_id].position = grid_to_world(sp_dest)
+				else:
+					if sp_type == "star_portal":
+						VFX_LAB.call("spawn_explosion_energy", vfx_root, grid_to_world(sp_dest), sp_col, Color(0.24, 0.94, 1.0), 0.78)
+						await pawn_nodes[player_id].animate_warp_to(grid_to_world(sp_dest))
+					else:
+						await pawn_nodes[player_id].animate_hop_to(grid_to_world(sp_dest), 0.22)
+					if not is_inside_tree():
+						return
+			if bool(sp_res.get("spawn_gift", false)):
+				var spawned_g := logic.maybe_respawn_gift()
+				if spawned_g != Vector2i(-1, -1):
+					_sync_gift_visuals()
+			_update_hud()
 
 	# 4. Tick down Fumigène Ninja moves AFTER moving -> dramatic smoke reappearance on 0!
 	if is_stealthed_mover and int(pl.get("stealth_turns", 0)) > 0 and not logic.is_goal_tile(player_id, pl["pos"]):
@@ -2314,6 +2523,8 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 			_sync_stealth_visibility()
 
 	# 5. Check Victory Camp arrival (always reveals stealthed player dramatically!)
+	if player_id == 0:
+		_advance_tutorial_if_step(1)
 	ReplayRecorder.capture_beat()
 	if logic.is_goal_tile(player_id, pl["pos"]):
 		if int(pl.get("stealth_turns", 0)) > 0:
@@ -2354,9 +2565,13 @@ func _execute_wall_placement(player_id: int, wx: int, wy: int, horizontal: bool)
 			worst_delta = delta
 			blocked_id = oid
 	if blocked_id >= 0:
+		if player_id == 0 and worst_delta >= 2:
+			_track_human_mission("wall_block_detour", 1)
 		_trigger_rivalry_exchange("wall_block", player_id, blocked_id, "smug", "angry", true)
 	else:
 		dialogue_director.propose_event("wall_placed", player_id, -1, logic.players, _build_banter_context())
+	if player_id == 0:
+		_advance_tutorial_if_step(2)
 
 	await get_tree().create_timer(0.28).timeout
 	ReplayRecorder.capture_beat()
@@ -2393,6 +2608,8 @@ func _execute_power_ninja(player_id: int, power_index: int) -> void:
 	if player_id == 0:
 		GameState.record_stat("powers_used", 1)
 		GameState.record_stat("ninja_used", 1)
+		_track_human_mission("ninja_used", 1)
+		_advance_tutorial_if_step(3)
 	AudioManager.play_sfx("ninja")
 	var nw := grid_to_world(pl["pos"])
 	VFX_LAB.call("spawn_ninja_smoke_vanish", vfx_root, nw, Color(0.68, 0.34, 1.0))
@@ -2422,6 +2639,8 @@ func _execute_power_laser_wall(player_id: int, power_index: int, wx: int, wy: in
 	if player_id == 0:
 		GameState.record_stat("powers_used", 1)
 		GameState.record_stat("walls_placed", 1)
+		_track_human_mission("laser_wall_used", 1)
+		_advance_tutorial_if_step(3)
 	var wall_world := wall_to_world(wx, wy)
 	_spawn_laser_wall_visual(wx, wy, horizontal, pl["color"])
 	AudioManager.play_sfx("wall", 0.08, 1.0)
@@ -2455,6 +2674,8 @@ func _execute_power_trap(player_id: int, power_index: int, trap_type: String, ti
 	if player_id == 0:
 		GameState.record_stat("powers_used", 1)
 		GameState.record_stat("traps_placed", 1)
+		_track_human_mission("trap_placed", 1)
+		_advance_tutorial_if_step(3)
 		if trap_type == "blackhole":
 			GameState.record_stat("blackholes_used", 1)
 	# If placed blindly on top of an invisible stealthed ninja -> instant DÉMASQUÉ ambush!
@@ -2483,6 +2704,8 @@ func _execute_power_turret(player_id: int, power_index: int, tile: Vector2i) -> 
 	if player_id == 0:
 		GameState.record_stat("powers_used", 1)
 		GameState.record_stat("traps_placed", 1)
+		_track_human_mission("trap_placed", 1)
+		_advance_tutorial_if_step(3)
 	# If deployed directly on a hidden stealthed ninja -> instant DÉMASQUÉ!
 	var hidden_pid := logic.get_player_at(tile)
 	if hidden_pid >= 0 and hidden_pid != player_id and logic.is_player_hidden_from(hidden_pid, player_id):
@@ -2516,6 +2739,7 @@ func _execute_power_dynamite(player_id: int, power_index: int, tile: Vector2i) -
 	if player_id == 0:
 		GameState.record_stat("powers_used", 1)
 		GameState.record_stat("traps_placed", 1)
+		_advance_tutorial_if_step(3)
 	var blast_world := grid_to_world(tile)
 
 	AudioManager.play_sfx("dynamite")
@@ -2541,6 +2765,8 @@ func _execute_power_dynamite(player_id: int, power_index: int, tile: Vector2i) -
 				wall_nodes.erase(tag)
 			_spawn_wall_shatter_vfx(wall_to_world(k.x, k.y), Color(1.0, 0.45, 0.16))
 
+	if broken_count > 0 and player_id == 0:
+		_track_human_mission("wall_smashed", broken_count)
 	# Knock back any unfinished rival on or within 1 tile of the blast!
 	var hit_rivals: Array[int] = []
 	for other in logic.players:
@@ -2706,7 +2932,8 @@ func _execute_power_hammer(player_id: int, power_index: int, wall_dict: Dictiona
 	if player_id == 0:
 		GameState.record_stat("powers_used", 1)
 		GameState.record_stat("walls_smashed", 1)
-
+		_track_human_mission("wall_smashed", 1)
+		_advance_tutorial_if_step(3)
 	var k: Vector2i = wall_dict["key"]
 	var horiz: bool = wall_dict["horizontal"]
 	var wall_owner: int = int(wall_dict.get("owner", -1))
@@ -2748,6 +2975,8 @@ func _execute_power_swap(player_id: int, power_index: int, rival_id: int) -> voi
 	total_powers_used += 1
 	if player_id == 0:
 		GameState.record_stat("powers_used", 1)
+		_track_human_mission("swap_or_unmask", 1)
+		_advance_tutorial_if_step(3)
 
 	var p_pos: Vector2i = pl["pos"]
 	var r_pos: Vector2i = rv["pos"]
@@ -3132,6 +3361,11 @@ func _trigger_match_end() -> void:
 		human_rank = 1
 
 	var human_won := (not is_all_bots) and (human_rank == 1)
+	if not is_all_bots:
+		GameState.record_mission_event("match_played", 1)
+		if human_won:
+			GameState.record_mission_event("match_won", 1)
+	GameState.tutorial_match_active = false
 	ReplayRecorder.record_event("victory", winner_id, "Classement final — 1er : %s !" % pl["display_name"])
 
 	var h_walls := int(logic.players[human_id].get("walls_placed", 0)) if human_id >= 0 else 0
@@ -4057,6 +4291,18 @@ func _build_hud() -> void:
 	exit_btn.pressed.connect(_open_quit_confirmation)
 	top_bar.add_child(exit_btn)
 
+	# Interactive 3-Step Tutorial Coach Overlay (visible ONLY during tutorial matches!)
+	_tutorial_overlay = TutorialOverlay.new()
+	_tutorial_overlay.visible = GameState.tutorial_match_active
+	_tutorial_overlay.skip_requested.connect(func():
+		GameState.tutorial_match_active = false
+		GameState.complete_tutorial(false)
+		_tutorial_overlay.visible = false
+		turn_timer = GameState.get_turn_duration()
+		_update_hud()
+	)
+	outer_vbox.add_child(_tutorial_overlay)
+
 	# Open transparent center spacer so the 3D arena is 100% unobstructed (dialogues ONLY, zero commentary banners!)
 	var mid_arena_spacer := Control.new()
 	mid_arena_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -4331,8 +4577,9 @@ func _update_hud() -> void:
 	if logic.players.is_empty():
 		return
 	var cur := logic.players[current_player_id]
-	turn_label.text = "Tour de %s" % cur["name"]
+	turn_label.text = Localization.tf("hud_turn", [cur["name"]], "Tour de %s")
 	turn_label.add_theme_color_override("font_color", cur["accent"])
+	btn_move_mode.text = Localization.t("hud_move", "Bouger")
 	_update_timer_ui()
 
 	for i in range(logic.players.size()):
@@ -4391,21 +4638,21 @@ func _update_hud() -> void:
 	btn_move_mode.disabled = not is_human
 	if int(cur["walls_left"]) > 0:
 		btn_wall_mode.disabled = not is_human
-		btn_wall_mode.text = "Mur (%d)" % cur["walls_left"]
+		btn_wall_mode.text = Localization.tf("hud_wall", [cur["walls_left"]], "Mur (%d)")
 	elif can_retrieve:
 		btn_wall_mode.disabled = not is_human
-		btn_wall_mode.text = "Retirer mur"
+		btn_wall_mode.text = Localization.t("hud_wall_retrieve", "Retirer mur")
 	else:
 		btn_wall_mode.disabled = true
-		btn_wall_mode.text = "Mur (0)"
+		btn_wall_mode.text = Localization.tf("hud_wall", [0], "Mur (0)")
 
 	var in_wall_mode := ((action_mode == ActionMode.WALL or action_mode == ActionMode.POWER_LASER_WALL) and is_human)
 	btn_wall_orient.visible = in_wall_mode
 	btn_wall_orient.disabled = not in_wall_mode
-	btn_wall_orient.text = "Pivoter (%s)" % ("H" if wall_horizontal else "V")
+	btn_wall_orient.text = Localization.tf("hud_rotate", ["H" if wall_horizontal else "V"], "Pivoter (%s)")
 	btn_wall_confirm.visible = in_wall_mode and selected_wall_key != Vector2i(-1, -1)
 	btn_wall_confirm.disabled = not (in_wall_mode and selected_wall_key != Vector2i(-1, -1) and hovered_wall_valid)
-	btn_wall_confirm.text = "⚡ Poser Laser" if action_mode == ActionMode.POWER_LASER_WALL else "✓ Poser"
+	btn_wall_confirm.text = Localization.t("hud_place_laser", "⚡ Poser Laser") if action_mode == ActionMode.POWER_LASER_WALL else Localization.t("hud_place", "✓ Poser")
 	if not in_wall_mode:
 		_hide_wall_tactic_pill()
 	if btn_mode_cancel != null:
@@ -4432,7 +4679,7 @@ func _update_hud() -> void:
 	var powers: Array = cur["powers"]
 	if powers.is_empty():
 		var empty_lbl := Label.new()
-		empty_lbl.text = "Bonus : marche sur un cadeau (?)"
+		empty_lbl.text = Localization.t("hud_bonus_hint", "Bonus : marche sur un cadeau (?)")
 		UITheme.apply_label_style(empty_lbl, 15, Color(0.76, 0.72, 0.94), false, 2)
 		power_slots_box.add_child(empty_lbl)
 	else:

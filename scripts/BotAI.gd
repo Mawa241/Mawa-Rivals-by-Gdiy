@@ -234,6 +234,16 @@ static func choose_action(logic: BoardLogic, bot_id: int) -> Dictionary:
 			var turret_danger := logic.get_turrets_in_range(m, bot_id)
 			if not turret_danger.is_empty():
 				score -= 16.0
+		# Living Arena Modifier awareness: avoid erupting Magma Geysers, grab Cyber Overcharge / Wind Boost!
+		if logic.arena_modifiers_enabled and logic.arena_specials.has(m):
+			var sp: Dictionary = logic.arena_specials[m]
+			var stype: String = str(sp.get("type", ""))
+			if stype == "magma_geyser" and bool(sp.get("active", false)):
+				score -= 18.0 if use_depth2 else 8.0
+			elif stype == "cyber_charge" and not (sp["used_by"] as Dictionary).has(bot_id):
+				score += 12.0 if use_depth2 else 6.0
+			elif stype == "wind_boost" or stype == "spring_vine":
+				score += 8.0 if use_depth2 else 4.0
 		# Slight bonus for advancing toward center when distances tie (more tactical wall options)
 		if use_depth2:
 			score -= float(absi(m.x - 4) + absi(m.y - 4)) * 0.18

@@ -23,7 +23,13 @@ var _home_level_lbl: Label
 var _home_pseudo_lbl: Label
 var _home_league_lbl: Label
 var _home_notif_badge: Label
+var _home_missions_btn: Button
+var _home_missions_badge: Label
 var _home_hero_preview: PawnPreview3D
+var _home_style_btn: Button
+var _home_play_btn: Button
+var _home_join_btn: Button
+var _home_tab_btns: Dictionary = {}
 
 # Create Salon refs
 var _salon_code_lbl: Label
@@ -96,9 +102,16 @@ var _rules_mystery_panel: Control
 # Modals & Overlays
 var _play_mode_modal: Control
 var _play_mode_league_lbl: Label
+var _play_mode_pc_lbl: Label
+var _play_mode_diff_lbl: Label
+var _play_mode_living_lbl: Label
 var _play_mode_player_btns: Dictionary = {}
 var _play_mode_diff_btns: Dictionary = {}
 var _play_mode_arena_btns: Dictionary = {}
+var _play_mode_living_btn: Button
+var _play_mode_tut_btn: Button
+var _play_mode_salon_btn: Button
+var _play_mode_cancel_btn: Button
 var _play_mode_arena_thumb: TextureRect
 var _play_mode_arena_desc: Label
 var _play_mode_local_btn: Button
@@ -107,6 +120,9 @@ var _play_mode_bots_btn: Button
 var _settings_modal: SettingsModal
 var _notifications_modal: Control
 var _notif_list_box: VBoxContainer
+var _missions_modal: Control
+var _missions_list_box: VBoxContainer
+var _missions_sub_lbl: Label
 var _history_modal: Control
 var _history_list_box: VBoxContainer
 var _toast_panel: PanelContainer
@@ -120,6 +136,10 @@ func _ready() -> void:
 	_build_ui()
 	if not GameState.profile_loaded.is_connected(_refresh_all_views):
 		GameState.profile_loaded.connect(_refresh_all_views)
+	if not GameState.settings_changed.is_connected(_refresh_all_views):
+		GameState.settings_changed.connect(_refresh_all_views)
+	if not GameState.missions_changed.is_connected(_refresh_home):
+		GameState.missions_changed.connect(_refresh_home)
 	_switch_view(ScreenView.HOME)
 	await get_tree().process_frame
 	if is_inside_tree():
@@ -128,8 +148,13 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	if _toast_tween != null and _toast_tween.is_valid():
 		_toast_tween.kill()
-	if GameState != null and GameState.profile_loaded.is_connected(_refresh_all_views):
-		GameState.profile_loaded.disconnect(_refresh_all_views)
+	if GameState != null:
+		if GameState.profile_loaded.is_connected(_refresh_all_views):
+			GameState.profile_loaded.disconnect(_refresh_all_views)
+		if GameState.settings_changed.is_connected(_refresh_all_views):
+			GameState.settings_changed.disconnect(_refresh_all_views)
+		if GameState.missions_changed.is_connected(_refresh_home):
+			GameState.missions_changed.disconnect(_refresh_home)
 
 func _process(delta: float) -> void:
 	_anim_time += delta
@@ -151,6 +176,7 @@ func _build_ui() -> void:
 
 	_build_play_mode_modal()
 	_build_notifications_modal()
+	_build_missions_modal()
 	_build_history_modal()
 	_settings_modal = SettingsModal.new()
 	_settings_modal.settings_saved.connect(func():
@@ -376,6 +402,30 @@ func _build_home_view() -> Control:
 	UITheme.apply_label_style(_home_league_lbl, 16, Color(1.0, 0.90, 0.45), true, 3)
 	lg_row.add_child(_home_league_lbl)
 
+	# Daily Missions & Challenges Button with live Claimable badge!
+	var miss_holder := Control.new()
+	miss_holder.custom_minimum_size = Vector2(124, 52)
+	miss_holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	right_wrap.add_child(miss_holder)
+
+	_home_missions_btn = Button.new()
+	_home_missions_btn.text = Localization.t("missions_btn", "🎯 Missions")
+	_home_missions_btn.position = Vector2(0, 3)
+	_home_missions_btn.size = Vector2(120, 46)
+	UITheme.style_purple_button(_home_missions_btn, 14, 18)
+	_home_missions_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		_open_missions_modal()
+	)
+	miss_holder.add_child(_home_missions_btn)
+
+	_home_missions_badge = Label.new()
+	_home_missions_badge.text = ""
+	_home_missions_badge.position = Vector2(104, -2)
+	_home_missions_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UITheme.apply_label_style(_home_missions_badge, 14, Color(1.0, 0.88, 0.16), true, 3)
+	miss_holder.add_child(_home_missions_badge)
+
 	# Notifications Bell Button with unread badge
 	var notif_holder := Control.new()
 	notif_holder.custom_minimum_size = Vector2(52, 52)
@@ -427,16 +477,16 @@ func _build_home_view() -> Control:
 	_home_hero_preview.size = Vector2(248, 232)
 	stage_box.add_child(_home_hero_preview)
 
-	var style_btn := Button.new()
-	style_btn.text = "✨ COMPOSE TON STYLE"
-	style_btn.position = Vector2(126, 240)
-	style_btn.size = Vector2(208, 38)
-	UITheme.style_cyan_button(style_btn, 15, 19)
-	style_btn.pressed.connect(func():
+	_home_style_btn = Button.new()
+	_home_style_btn.text = Localization.t("home_style_cta", "✨ COMPOSE TON STYLE")
+	_home_style_btn.position = Vector2(126, 240)
+	_home_style_btn.size = Vector2(208, 38)
+	UITheme.style_cyan_button(_home_style_btn, 15, 19)
+	_home_style_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		_switch_view(ScreenView.PROFIL)
 	)
-	stage_box.add_child(style_btn)
+	stage_box.add_child(_home_style_btn)
 
 	# --- MAIN CTA BUTTONS: JOUER (GOLD) + REJOINDRE SALON (PURPLE) ---
 	var cta_row := HBoxContainer.new()
@@ -444,48 +494,50 @@ func _build_home_view() -> Control:
 	cta_row.add_theme_constant_override("separation", 22)
 	inner.add_child(cta_row)
 
-	var play_btn := Button.new()
-	play_btn.text = "  JOUER"
-	play_btn.custom_minimum_size = Vector2(310, 88)
+	_home_play_btn = Button.new()
+	_home_play_btn.text = Localization.t("home_play", "  JOUER")
+	_home_play_btn.custom_minimum_size = Vector2(310, 88)
 	if ResourceLoader.exists("res://assets/ui/icon_play_sword.png"):
-		play_btn.icon = load("res://assets/ui/icon_play_sword.png")
-		play_btn.expand_icon = true
-	UITheme.style_gold_button(play_btn, 36, 26)
-	play_btn.pressed.connect(func():
+		_home_play_btn.icon = load("res://assets/ui/icon_play_sword.png")
+		_home_play_btn.expand_icon = true
+	UITheme.style_gold_button(_home_play_btn, 36, 26)
+	_home_play_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		_open_play_mode_modal()
 	)
-	cta_row.add_child(play_btn)
+	cta_row.add_child(_home_play_btn)
 
-	var join_btn := Button.new()
-	join_btn.text = " REJOINDRE\n SALON"
-	join_btn.custom_minimum_size = Vector2(236, 88)
+	_home_join_btn = Button.new()
+	_home_join_btn.text = Localization.t("home_join", " REJOINDRE\n SALON")
+	_home_join_btn.custom_minimum_size = Vector2(236, 88)
 	if ResourceLoader.exists("res://assets/ui/icon_join_arrows.png"):
-		join_btn.icon = load("res://assets/ui/icon_join_arrows.png")
-		join_btn.expand_icon = true
-	UITheme.style_purple_button(join_btn, 21, 24)
-	join_btn.pressed.connect(func():
+		_home_join_btn.icon = load("res://assets/ui/icon_join_arrows.png")
+		_home_join_btn.expand_icon = true
+	UITheme.style_purple_button(_home_join_btn, 21, 24)
+	_home_join_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		_join_code_edit.text = ""
 		_join_err_panel.visible = false
 		_switch_view(ScreenView.JOIN_SALON)
 	)
-	cta_row.add_child(join_btn)
+	cta_row.add_child(_home_join_btn)
 
-	# --- BOTTOM 3-TAB BAR (PROFIL BLUE | COLLECTION GREEN | RÈGLES PINK) ---
+	# --- BOTTOM 3-TAB BAR (STYLE 3D BLUE | COLLECTION GREEN | RÈGLES PINK) ---
 	var tab_bar := HBoxContainer.new()
 	tab_bar.custom_minimum_size = Vector2(0, 80)
 	tab_bar.add_theme_constant_override("separation", 0)
 	vbox.add_child(tab_bar)
 
 	var tab_specs := [
-		["STYLE 3D", "res://assets/ui/icon_profile.png", UITheme.COL_CYAN_BTN, UITheme.COL_CYAN_TOP, ScreenView.PROFIL],
-		["COLLECTION", "res://assets/ui/icon_trophy.png", UITheme.COL_GREEN_BTN, UITheme.COL_GREEN_TOP, ScreenView.COLLECTION],
-		["RÈGLES", "res://assets/ui/icon_rules_book.png", UITheme.COL_PINK_BTN, UITheme.COL_PINK_TOP, ScreenView.RULES],
+		["tab_style", "res://assets/ui/icon_profile.png", UITheme.COL_CYAN_BTN, UITheme.COL_CYAN_TOP, ScreenView.PROFIL],
+		["tab_collection", "res://assets/ui/icon_trophy.png", UITheme.COL_GREEN_BTN, UITheme.COL_GREEN_TOP, ScreenView.COLLECTION],
+		["tab_rules", "res://assets/ui/icon_rules_book.png", UITheme.COL_PINK_BTN, UITheme.COL_PINK_TOP, ScreenView.RULES],
 	]
+	_home_tab_btns.clear()
 	for spec in tab_specs:
+		var tkey: String = str(spec[0])
 		var tb := Button.new()
-		tb.text = "  " + spec[0]
+		tb.text = "  " + Localization.t(tkey)
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tb.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		if ResourceLoader.exists(spec[1]):
@@ -498,6 +550,7 @@ func _build_home_view() -> Control:
 			_switch_view(target_v)
 		)
 		tab_bar.add_child(tb)
+		_home_tab_btns[tkey] = tb
 
 	return root
 
@@ -508,13 +561,28 @@ func _refresh_home() -> void:
 	if _home_hero_preview != null:
 		_home_hero_preview.set_preview_character(str(ch["char_id"]), GameState.get_equipped_cosmetics(), false, true)
 	_home_pseudo_lbl.text = GameState.get_player_pseudo()
-	_home_level_lbl.text = "Niv. %d" % GameState.get_player_level()
+	_home_level_lbl.text = Localization.tf("lvl_short", [GameState.get_player_level()], "Niv. %d")
 	var lg := GameState.get_league_info()
 	var trophies := int(GameState.ranked_profile.get("trophies", 120))
 	_home_league_lbl.text = "%s • %d" % [str(lg["name"]), trophies]
 	var unread := GameState.get_unread_notification_count()
 	_home_notif_badge.visible = unread > 0
 	_home_notif_badge.text = str(unread)
+	if _home_missions_btn != null:
+		_home_missions_btn.text = Localization.t("missions_btn", "🎯 Missions")
+	if _home_missions_badge != null:
+		var claimable := GameState.get_claimable_missions_count()
+		_home_missions_badge.visible = claimable > 0
+		_home_missions_badge.text = "★%d" % claimable
+	if _home_style_btn != null:
+		_home_style_btn.text = Localization.t("home_style_cta", "✨ COMPOSE TON STYLE")
+	if _home_play_btn != null:
+		_home_play_btn.text = Localization.t("home_play", "  JOUER")
+	if _home_join_btn != null:
+		_home_join_btn.text = Localization.t("home_join", " REJOINDRE\n SALON")
+	for tk in _home_tab_btns:
+		var tb: Button = _home_tab_btns[tk]
+		tb.text = "  " + Localization.t(str(tk))
 
 # ==============================================================================
 # 2. CREATE SALON SCREEN (CRÉER UN SALON)
@@ -2141,16 +2209,31 @@ func _build_rules_view() -> Control:
 		UITheme.apply_label_style(dl, 12, Color(0.86, 0.90, 1.0), false, 1)
 		mcv.add_child(dl)
 
+	var rules_bot := HBoxContainer.new()
+	rules_bot.alignment = BoxContainer.ALIGNMENT_CENTER
+	rules_bot.add_theme_constant_override("separation", 14)
+	vbox.add_child(rules_bot)
+
+	var tut_btn := Button.new()
+	tut_btn.text = Localization.t("btn_tutorial", "🎓 TUTORIEL INTERACTIF (45s)")
+	tut_btn.custom_minimum_size = Vector2(310, 54)
+	UITheme.style_cyan_button(tut_btn, 18, 26)
+	tut_btn.pressed.connect(func():
+		AudioManager.play_sfx("gift")
+		GameState.prepare_tutorial_match()
+		_start_loading_to_arena("🎓 TUTORIEL INTERACTIF • 3 ÉTAPES")
+	)
+	rules_bot.add_child(tut_btn)
+
 	var ret_btn := Button.new()
-	ret_btn.text = "C'EST COMPRIS !"
-	ret_btn.custom_minimum_size = Vector2(260, 54)
-	ret_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	UITheme.style_gold_button(ret_btn, 23, 28)
+	ret_btn.text = Localization.t("btn_understood", "C'EST COMPRIS !")
+	ret_btn.custom_minimum_size = Vector2(240, 54)
+	UITheme.style_gold_button(ret_btn, 22, 28)
 	ret_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		_switch_view(ScreenView.HOME)
 	)
-	vbox.add_child(ret_btn)
+	rules_bot.add_child(ret_btn)
 
 	return root
 
@@ -2188,33 +2271,33 @@ func _build_play_mode_modal() -> void:
 	var card := PanelContainer.new()
 	card.custom_minimum_size = Vector2(840, 0)
 	card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
-		Color(0.13, 0.06, 0.34, 0.98), UITheme.COL_BORDER_GOLD, 26, 3, 24, 16, 14
+		Color(0.13, 0.06, 0.34, 0.98), UITheme.COL_BORDER_GOLD, 24, 3, 22, 12, 14
 	))
 	center.add_child(card)
 
 	var mv := VBoxContainer.new()
-	mv.add_theme_constant_override("separation", 11)
+	mv.add_theme_constant_override("separation", 7)
 	card.add_child(mv)
 
-	mv.add_child(UITheme.make_banner_header("CHOISIS", "TON ARÈNE & MODE", 25))
+	mv.add_child(UITheme.make_banner_header("CHOISIS", "TON ARÈNE & MODE", 23))
 
-	# Player count selector (2, 3, or 4 players) — large mobile-first touch targets
+	# Player count selector (2, 3, or 4 players)
 	var pc_strip := HBoxContainer.new()
 	pc_strip.alignment = BoxContainer.ALIGNMENT_CENTER
-	pc_strip.add_theme_constant_override("separation", 10)
+	pc_strip.add_theme_constant_override("separation", 8)
 	mv.add_child(pc_strip)
 
-	var pc_lbl := Label.new()
-	pc_lbl.text = "JOUEURS :"
-	UITheme.apply_label_style(pc_lbl, 15, Color(0.90, 0.92, 1.0), true, 3)
-	pc_strip.add_child(pc_lbl)
+	_play_mode_pc_lbl = Label.new()
+	_play_mode_pc_lbl.text = "JOUEURS :"
+	UITheme.apply_label_style(_play_mode_pc_lbl, 14, Color(0.90, 0.92, 1.0), true, 3)
+	pc_strip.add_child(_play_mode_pc_lbl)
 
 	_play_mode_player_btns.clear()
 	for pc in [2, 3, 4]:
 		var pc_val: int = int(pc)
 		var pcb := Button.new()
 		pcb.text = "%d JOUEURS" % pc_val
-		pcb.custom_minimum_size = Vector2(124, 42)
+		pcb.custom_minimum_size = Vector2(120, 36)
 		pcb.pressed.connect(func():
 			AudioManager.play_sfx("click")
 			GameState.player_count = pc_val
@@ -2229,17 +2312,17 @@ func _build_play_mode_modal() -> void:
 	diff_strip.add_theme_constant_override("separation", 8)
 	mv.add_child(diff_strip)
 
-	var diff_lbl := Label.new()
-	diff_lbl.text = "NIVEAU IA :"
-	UITheme.apply_label_style(diff_lbl, 14, Color(0.90, 0.92, 1.0), true, 3)
-	diff_strip.add_child(diff_lbl)
+	_play_mode_diff_lbl = Label.new()
+	_play_mode_diff_lbl.text = "NIVEAU IA :"
+	UITheme.apply_label_style(_play_mode_diff_lbl, 14, Color(0.90, 0.92, 1.0), true, 3)
+	diff_strip.add_child(_play_mode_diff_lbl)
 
 	_play_mode_diff_btns.clear()
 	for did in ["detente", "rival", "stratege", "legende"]:
 		var dinfo: Dictionary = GameState.BOT_DIFFICULTIES[did]
 		var db := Button.new()
 		db.text = str(dinfo["label"])
-		db.custom_minimum_size = Vector2(114, 38)
+		db.custom_minimum_size = Vector2(114, 34)
 		var did_c: String = did
 		db.pressed.connect(func():
 			AudioManager.play_sfx("click")
@@ -2248,6 +2331,38 @@ func _build_play_mode_modal() -> void:
 		)
 		diff_strip.add_child(db)
 		_play_mode_diff_btns[did_c] = db
+
+	# Living Arena Toggle (6 Unique Arena Mechanics ON / Pure Classic OFF!) + Quick 45s Tutorial launch
+	var mod_strip := HBoxContainer.new()
+	mod_strip.alignment = BoxContainer.ALIGNMENT_CENTER
+	mod_strip.add_theme_constant_override("separation", 8)
+	mv.add_child(mod_strip)
+
+	_play_mode_living_lbl = Label.new()
+	_play_mode_living_lbl.text = Localization.t("play_living_arena", "ARÈNE VIVANTE :")
+	UITheme.apply_label_style(_play_mode_living_lbl, 14, Color(0.90, 0.92, 1.0), true, 3)
+	mod_strip.add_child(_play_mode_living_lbl)
+
+	_play_mode_living_btn = Button.new()
+	_play_mode_living_btn.custom_minimum_size = Vector2(264, 34)
+	_play_mode_living_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		GameState.arena_modifiers_enabled = not GameState.arena_modifiers_enabled
+		_refresh_play_mode_modal()
+	)
+	mod_strip.add_child(_play_mode_living_btn)
+
+	_play_mode_tut_btn = Button.new()
+	_play_mode_tut_btn.text = "🎓 Tutoriel (45s)"
+	_play_mode_tut_btn.custom_minimum_size = Vector2(168, 34)
+	UITheme.style_cyan_button(_play_mode_tut_btn, 13, 14)
+	_play_mode_tut_btn.pressed.connect(func():
+		AudioManager.play_sfx("gift")
+		_play_mode_modal.visible = false
+		GameState.prepare_tutorial_match()
+		_start_loading_to_arena("🎓 TUTORIEL INTERACTIF • 3 ÉTAPES")
+	)
+	mod_strip.add_child(_play_mode_tut_btn)
 
 	# --- VISUAL ARENA SELECTOR (WORLD + MATCHING PBR BOARD THEME!) ---
 	var arena_panel := PanelContainer.new()
@@ -2349,17 +2464,17 @@ func _build_play_mode_modal() -> void:
 	modes_row.add_child(_play_mode_ranked_btn)
 
 	# 3. Créer un Salon
-	var salon_btn := Button.new()
-	salon_btn.text = "CRÉER UN SALON\n(Règles perso)"
-	salon_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	salon_btn.custom_minimum_size = Vector2(0, 86)
-	UITheme.style_purple_button(salon_btn, 21, 22)
-	salon_btn.pressed.connect(func():
+	_play_mode_salon_btn = Button.new()
+	_play_mode_salon_btn.text = "CRÉER UN SALON\n(Règles perso)"
+	_play_mode_salon_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_play_mode_salon_btn.custom_minimum_size = Vector2(0, 76)
+	UITheme.style_purple_button(_play_mode_salon_btn, 20, 20)
+	_play_mode_salon_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		_play_mode_modal.visible = false
 		_switch_view(ScreenView.CREATE_SALON)
 	)
-	modes_row.add_child(salon_btn)
+	modes_row.add_child(_play_mode_salon_btn)
 
 	# 4. Combat de Bots (Spectateur)
 	_play_mode_bots_btn = Button.new()
@@ -2386,26 +2501,41 @@ func _build_play_mode_modal() -> void:
 	UITheme.apply_label_style(_play_mode_league_lbl, 16, Color(1.0, 0.90, 0.45), true, 2)
 	mv.add_child(_play_mode_league_lbl)
 
-	var cancel_btn := Button.new()
-	cancel_btn.text = "ANNULER"
-	cancel_btn.custom_minimum_size = Vector2(200, 48)
-	cancel_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	UITheme.style_purple_button(cancel_btn, 18, 24)
-	cancel_btn.pressed.connect(func():
+	_play_mode_cancel_btn = Button.new()
+	_play_mode_cancel_btn.text = "ANNULER"
+	_play_mode_cancel_btn.custom_minimum_size = Vector2(190, 42)
+	_play_mode_cancel_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	UITheme.style_purple_button(_play_mode_cancel_btn, 17, 22)
+	_play_mode_cancel_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		_play_mode_modal.visible = false
 	)
-	mv.add_child(cancel_btn)
+	mv.add_child(_play_mode_cancel_btn)
 
 func _refresh_play_mode_modal() -> void:
 	var n := clampi(GameState.player_count, 2, 4)
 	GameState.player_count = n
+	if _play_mode_pc_lbl != null:
+		_play_mode_pc_lbl.text = Localization.t("play_players", "JOUEURS :")
+	if _play_mode_diff_lbl != null:
+		_play_mode_diff_lbl.text = Localization.t("play_ai_level", "NIVEAU IA :")
+	if _play_mode_living_lbl != null:
+		_play_mode_living_lbl.text = Localization.t("play_living_arena", "ARÈNE VIVANTE :")
+	if _play_mode_salon_btn != null:
+		_play_mode_salon_btn.text = Localization.t("play_salon", "CRÉER UN SALON\n(Règles perso)")
+	if _play_mode_cancel_btn != null:
+		_play_mode_cancel_btn.text = Localization.t("btn_cancel", "ANNULER")
+	if _play_mode_tut_btn != null:
+		_play_mode_tut_btn.text = "🎓 Tutorial (45s)" if Localization.get_lang() != "Français" else "🎓 Tutoriel (45s)"
+	if _play_mode_arena_btns.has(ArenaCatalog.RANDOM_ID):
+		(_play_mode_arena_btns[ArenaCatalog.RANDOM_ID] as Button).text = Localization.t("play_random_arena", "🎲 Aléatoire")
 	for pc in _play_mode_player_btns:
 		var pcb: Button = _play_mode_player_btns[pc]
+		pcb.text = Localization.tf("play_players_btn", [int(pc)], "%d JOUEURS")
 		if int(pc) == n:
-			UITheme.style_gold_button(pcb, 16, 18)
+			UITheme.style_gold_button(pcb, 15, 16)
 		else:
-			UITheme.style_button(pcb, Color(0.18, 0.11, 0.42), Color(0.45, 0.32, 0.82), 16, 18)
+			UITheme.style_button(pcb, Color(0.18, 0.11, 0.42), Color(0.45, 0.32, 0.82), 15, 16)
 	var cur_diff: String = GameState.bot_difficulty
 	for did_raw in _play_mode_diff_btns:
 		var did_s: String = str(did_raw)
@@ -2413,16 +2543,24 @@ func _refresh_play_mode_modal() -> void:
 		var dinfo: Dictionary = GameState.BOT_DIFFICULTIES.get(did_s, GameState.BOT_DIFFICULTIES["stratege"])
 		var dcol: Color = dinfo["color"]
 		var is_sel_d: bool = (did_s == cur_diff)
+		db.text = Localization.t("diff_" + did_s, str(dinfo["label"]))
 		UITheme.style_button(db, dcol if is_sel_d else Color(0.16, 0.10, 0.40), Color.WHITE if is_sel_d else dcol, 14, 14)
+	if _play_mode_living_btn != null:
+		if GameState.arena_modifiers_enabled:
+			_play_mode_living_btn.text = Localization.t("play_living_on", "⚡ ACTIF (Mécanique d'arène)")
+			UITheme.style_green_button(_play_mode_living_btn, 13, 14)
+		else:
+			_play_mode_living_btn.text = Localization.t("play_living_off", "♟ CLASSIQUE PUR")
+			UITheme.style_purple_button(_play_mode_living_btn, 13, 14)
 	if _play_mode_local_btn != null:
-		_play_mode_local_btn.custom_minimum_size = Vector2(0, 86)
-		_play_mode_local_btn.text = "PARTIE RAPIDE\n(Locale • %dJ)" % n
+		_play_mode_local_btn.custom_minimum_size = Vector2(0, 80)
+		_play_mode_local_btn.text = Localization.tf("play_quick", [n], "PARTIE RAPIDE\n(Locale • %dJ)")
 	if _play_mode_ranked_btn != null:
-		_play_mode_ranked_btn.custom_minimum_size = Vector2(0, 86)
-		_play_mode_ranked_btn.text = "MODE CLASSÉ\n(Arène • %dJ)" % n
+		_play_mode_ranked_btn.custom_minimum_size = Vector2(0, 80)
+		_play_mode_ranked_btn.text = Localization.tf("play_ranked", [n], "MODE CLASSÉ\n(Arène • %dJ)")
 	if _play_mode_bots_btn != null:
-		_play_mode_bots_btn.custom_minimum_size = Vector2(0, 48)
-		_play_mode_bots_btn.text = "COMBAT DE BOTS  •  Regarder %d Bots s'affronter seuls" % n
+		_play_mode_bots_btn.custom_minimum_size = Vector2(0, 46)
+		_play_mode_bots_btn.text = Localization.tf("play_bots", [n], "COMBAT DE BOTS  •  Regarder %d Bots s'affronter seuls")
 
 	# Refresh Visual Arena Selector (World + Matching Board Theme description!)
 	var board_themes := {
@@ -2453,7 +2591,8 @@ func _refresh_play_mode_modal() -> void:
 		else:
 			var a := ArenaCatalog.get_arena(sel_aid)
 			var bdesc: String = str(board_themes.get(sel_aid, a["tagline"]))
-			_play_mode_arena_desc.text = "%s  %s\n%s" % [str(a["badge"]), str(a["name"]).to_upper(), bdesc]
+			var mod_txt: String = ("  |  " + Localization.t("mod_" + sel_aid, "")) if GameState.arena_modifiers_enabled else ""
+			_play_mode_arena_desc.text = "%s  %s\n%s%s" % [str(a["badge"]), str(a["name"]).to_upper(), bdesc, mod_txt]
 			var bp: String = str(a["backdrop_path"])
 			if ResourceLoader.exists(bp):
 				_play_mode_arena_thumb.texture = load(bp)
@@ -2464,6 +2603,143 @@ func _open_play_mode_modal() -> void:
 	_play_mode_league_lbl.text = "Ton rang actuel : Ligue %s • %d Trophées" % [str(lg["name"]), tr]
 	_refresh_play_mode_modal()
 	_play_mode_modal.visible = true
+
+func _build_missions_modal() -> void:
+	_missions_modal = Control.new()
+	_missions_modal.visible = false
+	_missions_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_missions_modal)
+
+	var dim := ColorRect.new()
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.04, 0.02, 0.14, 0.80)
+	_missions_modal.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_missions_modal.add_child(center)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(720, 460)
+	card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		Color(0.12, 0.06, 0.34, 0.98), UITheme.COL_BORDER_GOLD, 26, 3, 24, 18, 18
+	))
+	center.add_child(card)
+
+	var mv := VBoxContainer.new()
+	mv.add_theme_constant_override("separation", 12)
+	card.add_child(mv)
+
+	mv.add_child(UITheme.make_banner_header(Localization.t("missions_title_a", "MISSIONS &"), Localization.t("missions_title_b", "DÉFIS DE MATCH"), 25))
+
+	_missions_sub_lbl = Label.new()
+	_missions_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITheme.apply_label_style(_missions_sub_lbl, 14, Color(0.84, 0.92, 1.0), false, 1)
+	mv.add_child(_missions_sub_lbl)
+
+	_missions_list_box = VBoxContainer.new()
+	_missions_list_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_missions_list_box.add_theme_constant_override("separation", 10)
+	mv.add_child(_missions_list_box)
+
+	var close_btn := Button.new()
+	close_btn.text = Localization.t("btn_close", "FERMER")
+	close_btn.custom_minimum_size = Vector2(200, 46)
+	close_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	UITheme.style_gold_button(close_btn, 18, 22)
+	close_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		_missions_modal.visible = false
+	)
+	mv.add_child(close_btn)
+
+func _open_missions_modal() -> void:
+	_refresh_missions_list()
+	_missions_modal.visible = true
+
+func _refresh_missions_list() -> void:
+	if _missions_list_box == null:
+		return
+	_missions_sub_lbl.text = Localization.t("missions_sub")
+	for c in _missions_list_box.get_children():
+		c.queue_free()
+	var missions := GameState.get_active_missions()
+	for i in range(missions.size()):
+		var m: Dictionary = missions[i]
+		var def := MissionManager.get_mission_def(str(m.get("id", "")))
+		if def.is_empty():
+			continue
+		var prog := int(m.get("progress", 0))
+		var goal := int(def.get("goal", 1))
+		var can_claim := prog >= goal and not bool(m.get("claimed", false))
+		var mcol: Color = def.get("color", UITheme.COL_CYAN_TOP)
+
+		var row_card := PanelContainer.new()
+		row_card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+			Color(0.22, 0.14, 0.54, 0.96) if can_claim else Color(0.15, 0.09, 0.38, 0.92),
+			UITheme.COL_BORDER_GOLD if can_claim else mcol,
+			16, 3 if can_claim else 2, 14, 10, 6
+		))
+		_missions_list_box.add_child(row_card)
+
+		var rh := HBoxContainer.new()
+		rh.add_theme_constant_override("separation", 12)
+		row_card.add_child(rh)
+
+		var ico := TextureRect.new()
+		var ipath := str(def.get("icon", "res://assets/ui/icon_trophy.png"))
+		if ResourceLoader.exists(ipath):
+			ico.texture = load(ipath)
+		ico.custom_minimum_size = Vector2(46, 46)
+		ico.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		rh.add_child(ico)
+
+		var tv := VBoxContainer.new()
+		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tv.add_theme_constant_override("separation", 4)
+		rh.add_child(tv)
+
+		var tl := Label.new()
+		tl.text = "%s  •  💰 +%d  •  ⭐ +%d XP" % [MissionManager.get_localized_title(def), int(def["coins"]), int(def["xp"])]
+		UITheme.apply_label_style(tl, 15, Color(1.0, 0.90, 0.30) if can_claim else Color.WHITE, true, 2)
+		tv.add_child(tl)
+
+		var dl := Label.new()
+		dl.text = MissionManager.get_localized_desc(def, prog)
+		UITheme.apply_label_style(dl, 13, Color(0.88, 0.92, 1.0), false, 1)
+		tv.add_child(dl)
+
+		var pbar := ProgressBar.new()
+		pbar.min_value = 0.0
+		pbar.max_value = float(goal)
+		pbar.value = float(mini(prog, goal))
+		pbar.show_percentage = false
+		pbar.custom_minimum_size = Vector2(0, 10)
+		tv.add_child(pbar)
+
+		var act_btn := Button.new()
+		act_btn.custom_minimum_size = Vector2(138, 44)
+		act_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		if can_claim:
+			act_btn.text = Localization.t("missions_claim", "🎁 RÉCLAMER")
+			UITheme.style_gold_button(act_btn, 14, 16)
+			var idx_c := i
+			act_btn.pressed.connect(func():
+				AudioManager.play_sfx("victory")
+				GameState.trigger_haptic(35)
+				var res := GameState.claim_mission(idx_c)
+				if bool(res.get("ok", false)):
+					_show_toast(Localization.tf("missions_claimed_toast", [int(res["coins"]), int(res["xp"])]))
+				_refresh_missions_list()
+				_refresh_all_views()
+			)
+		else:
+			act_btn.text = "%d / %d" % [prog, goal]
+			act_btn.disabled = true
+			UITheme.style_purple_button(act_btn, 14, 16)
+		rh.add_child(act_btn)
 
 func _build_notifications_modal() -> void:
 	_notifications_modal = Control.new()

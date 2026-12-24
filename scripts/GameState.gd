@@ -1871,6 +1871,8 @@ const DEFAULT_PLAYER_PROFILE: Dictionary = {
 	},
 	"char_outfits": {},
 	"saved_looks": [],
+	"missions": [],
+	"tutorial_completed": false,
 	"favorite_emote": 0,
 	"title": "Maître du Labyrinthe",
 	"xp": 250,
@@ -1906,9 +1908,12 @@ const DEFAULT_APP_SETTINGS: Dictionary = {
 signal dialogue_settings_changed
 signal profile_loaded
 signal settings_changed
+signal missions_changed
 
 var game_mode: String = "local" # "local", "ranked", or "salon"
 var bot_difficulty: String = "stratege"
+var arena_modifiers_enabled: bool = true
+var tutorial_match_active: bool = false
 var player_count: int = 4
 var slot_configs: Array[Dictionary] = []
 
@@ -2077,9 +2082,13 @@ func _load_profiles() -> void:
 		if slooks.is_empty():
 			slooks = CustomizationCatalog.get_default_saved_looks()
 		pdata["saved_looks"] = slooks
-		pdata["schemaVersion"] = 7
+		pdata["missions"] = MissionManager.normalize_missions(praw.get("missions", null))
+		pdata["tutorial_completed"] = bool(praw.get("tutorial_completed", false))
+		pdata["schemaVersion"] = 8
 	else:
 		pdata["saved_looks"] = CustomizationCatalog.get_default_saved_looks()
+		pdata["missions"] = MissionManager.get_default_active_missions()
+		pdata["tutorial_completed"] = false
 	if _profile_modified_locally:
 		pdata["avatar_index"] = player_profile.get("avatar_index", pdata["avatar_index"])
 		pdata["equipped_cosmetics"] = (player_profile.get("equipped_cosmetics", pdata["equipped_cosmetics"]) as Dictionary).duplicate(true)
@@ -2087,6 +2096,9 @@ func _load_profiles() -> void:
 			pdata["char_outfits"] = (player_profile["char_outfits"] as Dictionary).duplicate(true)
 		if player_profile.get("saved_looks") is Array:
 			pdata["saved_looks"] = (player_profile["saved_looks"] as Array).duplicate(true)
+		if player_profile.get("missions") is Array and not (player_profile["missions"] as Array).is_empty():
+			pdata["missions"] = MissionManager.normalize_missions(player_profile["missions"])
+		pdata["tutorial_completed"] = bool(player_profile.get("tutorial_completed", pdata.get("tutorial_completed", false)))
 		pdata["mawa_coins"] = int(player_profile.get("mawa_coins", pdata.get("mawa_coins", 1200)))
 		if player_profile.get("owned_cosmetics") is Array:
 			pdata["owned_cosmetics"] = (player_profile["owned_cosmetics"] as Array).duplicate(true)
@@ -2183,6 +2195,64 @@ func trigger_haptic(duration_ms: int = 24) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	Input.vibrate_handheld(clampi(duration_ms, 8, 120))
+
+func get_active_missions() -> Array[Dictionary]:
+	var cur := MissionManager.normalize_missions(player_profile.get("missions", null))
+	player_profile["missions"] = cur
+	return cur
+
+func record_mission_event(event_key: String, amount: int = 1) -> Array[Dictionary]:
+	var missions := get_active_missions()
+	var completed := MissionManager.record_event(missions, event_key, amount)
+	player_profile["missions"] = missions
+	_profile_modified_locally = true
+	save_player_profile()
+	missions_changed.emit()
+	return completed
+
+func claim_mission(index: int) -> Dictionary:
+	var missions := get_active_missions()
+	var res := MissionManager.claim_and_rotate(missions, index)
+	if bool(res.get("ok", false)):
+		player_profile["missions"] = missions
+		player_profile["mawa_coins"] = get_mawa_coins() + int(res.get("coins", 0))
+		player_profile["xp"] = int(player_profile.get("xp", 250)) + int(res.get("xp", 0))
+		_profile_modified_locally = true
+		save_player_profile()
+		missions_changed.emit()
+	return res
+
+func get_claimable_missions_count() -> int:
+	return MissionManager.get_claimable_count(get_active_missions())
+
+func is_tutorial_completed() -> bool:
+	return bool(player_profile.get("tutorial_completed", false))
+
+func complete_tutorial(award_coins: bool = true) -> bool:
+	var first_time := not is_tutorial_completed()
+	player_profile["tutorial_completed"] = true
+	if first_time and award_coins:
+		player_profile["mawa_coins"] = get_mawa_coins() + 100
+		player_profile["xp"] = int(player_profile.get("xp", 250)) + 60
+	_profile_modified_locally = true
+	save_player_profile()
+	missions_changed.emit()
+	return first_time
+
+func prepare_tutorial_match() -> void:
+	tutorial_match_active = true
+	game_mode = "local"
+	player_count = 2
+	powers_enabled = true
+	arena_modifiers_enabled = false
+	salon_walls_override = 5
+	selected_arena_id = "ciel_eternel"
+	active_arena_id = "ciel_eternel"
+	clear_ranked_overrides()
+	slot_configs[0]["is_bot"] = false
+	slot_configs[1]["is_bot"] = true
+	sync_profile_to_slot0()
+	ensure_unique_slot_characters()
 
 func get_unread_notification_count() -> int:
 	var c := 0

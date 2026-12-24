@@ -233,6 +233,35 @@ func _build_ui() -> void:
 		tr_sub = "Ligue %s • %d" % [str(new_lg.get("name", "Bronze")), new_t]
 	cards_row.add_child(_make_reward_card("res://assets/ui/icon_trophy.png", tr_title, tr_sub))
 
+	# Compact Active Missions Progress Strip (retention loop!)
+	var missions := GameState.get_active_missions()
+	if not missions.is_empty():
+		var m_row := HBoxContainer.new()
+		m_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		m_row.add_theme_constant_override("separation", 8)
+		rv.add_child(m_row)
+		for m in missions:
+			var def := MissionManager.get_mission_def(str(m.get("id", "")))
+			if def.is_empty():
+				continue
+			var prog := int(m.get("progress", 0))
+			var goal := int(def.get("goal", 1))
+			var done := prog >= goal
+			var mpill := PanelContainer.new()
+			mpill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			mpill.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+				Color(0.14, 0.36, 0.24, 0.94) if done else Color(0.12, 0.08, 0.32, 0.90),
+				UITheme.COL_BORDER_GOLD if done else Color(0.42, 0.56, 0.96, 0.72),
+				10, 2, 8, 4, 2
+			))
+			var ml := Label.new()
+			ml.text = ("🎁 %s (Prête !)" % MissionManager.get_localized_title(def)) if done else ("🎯 %s (%d/%d)" % [MissionManager.get_localized_title(def), prog, goal])
+			ml.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			ml.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			UITheme.apply_label_style(ml, 11, Color(1.0, 0.92, 0.34) if done else Color(0.86, 0.92, 1.0), true, 1)
+			mpill.add_child(ml)
+			m_row.add_child(mpill)
+
 	# Celebratory XP Cosmetic Unlock Banner when player levels up!
 	if not newly_unlocked.is_empty():
 		var unlock_names: Array[String] = []

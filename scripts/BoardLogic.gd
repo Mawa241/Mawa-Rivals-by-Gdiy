@@ -28,6 +28,13 @@ var traps: Dictionary = {}
 # Auto-Turrets (Mitrailleuses): Dictionary mapping Vector2i -> { "owner": int, "ammo": int }
 var turrets: Dictionary = {}
 
+# Living Arena Special Modifiers (optional per-arena signature mechanics!)
+# Vector2i -> { "type": String, "pair": Vector2i, "active": bool, "used_by": Dictionary }
+var arena_id: String = "ciel_eternel"
+var arena_modifiers_enabled: bool = false
+var arena_specials: Dictionary = {}
+var modifier_turn_counter: int = 0
+
 const DIRS: Array[Vector2i] = [
 	Vector2i(0, -1), # Up / North
 	Vector2i(0, 1),  # Down / South
@@ -35,7 +42,13 @@ const DIRS: Array[Vector2i] = [
 	Vector2i(1, 0),  # Right / East
 ]
 
-func setup_game(slots: Array[Dictionary], walls_per_player: int, powers_enabled: bool = true) -> void:
+func setup_game(
+	slots: Array[Dictionary],
+	walls_per_player: int,
+	powers_enabled: bool = true,
+	p_arena_id: String = "ciel_eternel",
+	p_modifiers_enabled: bool = false
+) -> void:
 	h_walls.clear()
 	v_walls.clear()
 	laser_walls.clear()
@@ -44,6 +57,10 @@ func setup_game(slots: Array[Dictionary], walls_per_player: int, powers_enabled:
 	gifts.clear()
 	traps.clear()
 	turrets.clear()
+	arena_specials.clear()
+	arena_id = p_arena_id
+	arena_modifiers_enabled = p_modifiers_enabled
+	modifier_turn_counter = 0
 
 	var starts: Array[Dictionary] = [
 		{"pos": Vector2i(4, 0), "goal_axis": "y", "goal_val": 8},
@@ -91,8 +108,97 @@ func setup_game(slots: Array[Dictionary], walls_per_player: int, powers_enabled:
 			"finish_rank": 0,
 		})
 
+	if arena_modifiers_enabled:
+		_init_arena_specials()
+
 	if powers_enabled:
 		spawn_initial_gifts(8)
+
+func _init_arena_specials() -> void:
+	arena_specials.clear()
+	match arena_id:
+		"ciel_eternel":
+			for p in [Vector2i(2, 4), Vector2i(6, 4)]:
+				arena_specials[p] = {"type": "wind_boost", "pair": Vector2i(-1, -1), "active": true, "used_by": {}}
+		"mont_volcanique":
+			arena_specials[Vector2i(3, 4)] = {"type": "magma_geyser", "pair": Vector2i(-1, -1), "active": true, "used_by": {}}
+			arena_specials[Vector2i(5, 4)] = {"type": "magma_geyser", "pair": Vector2i(-1, -1), "active": false, "used_by": {}}
+		"neo_metropolis":
+			for p in [Vector2i(2, 2), Vector2i(6, 6)]:
+				arena_specials[p] = {"type": "cyber_charge", "pair": Vector2i(-1, -1), "active": true, "used_by": {}}
+		"royaume_glace":
+			for p in [Vector2i(4, 2), Vector2i(4, 6)]:
+				arena_specials[p] = {"type": "mirror_ice", "pair": Vector2i(-1, -1), "active": true, "used_by": {}}
+		"jungle_royale":
+			for p in [Vector2i(2, 6), Vector2i(6, 2)]:
+				arena_specials[p] = {"type": "spring_vine", "pair": Vector2i(-1, -1), "active": true, "used_by": {}}
+		"arene_galactique":
+			arena_specials[Vector2i(1, 4)] = {"type": "star_portal", "pair": Vector2i(7, 4), "active": true, "used_by": {}}
+			arena_specials[Vector2i(7, 4)] = {"type": "star_portal", "pair": Vector2i(1, 4), "active": true, "used_by": {}}
+
+func tick_arena_modifiers() -> bool:
+	if not arena_modifiers_enabled or arena_specials.is_empty():
+		return false
+	modifier_turn_counter += 1
+	var changed := false
+	if arena_id == "mont_volcanique" and modifier_turn_counter % 2 == 0:
+		for k in arena_specials:
+			arena_specials[k]["active"] = not bool(arena_specials[k]["active"])
+		changed = true
+	return changed
+
+func resolve_arena_special(player_id: int, tile: Vector2i, move_dir: Vector2i) -> Dictionary:
+	if not arena_modifiers_enabled or not arena_specials.has(tile):
+		return {"triggered": false}
+	var sp: Dictionary = arena_specials[tile]
+	var stype: String = str(sp.get("type", ""))
+	var pl := players[player_id]
+	var goal_dir := Vector2i.ZERO
+	if str(pl["goal_axis"]) == "y":
+		goal_dir = Vector2i(0, 1) if int(pl["goal_val"]) == 8 else Vector2i(0, -1)
+	else:
+		goal_dir = Vector2i(1, 0) if int(pl["goal_val"]) == 8 else Vector2i(-1, 0)
+
+	match stype:
+		"wind_boost":
+			var nxt := tile + goal_dir
+			if is_in_bounds(nxt) and not is_blocked_between(tile, nxt) and not is_tile_occupied(nxt, player_id):
+				return {"triggered": true, "type": stype, "new_pos": nxt, "wall_bonus": 0, "spawn_gift": false, "color": Color(0.28, 0.94, 1.0), "toast": "💨 Vent Ascendant ! %s bondit de +1 case !"}
+			return {"triggered": false}
+		"magma_geyser":
+			if not bool(sp.get("active", false)):
+				return {"triggered": false}
+			var back := tile - goal_dir
+			if is_in_bounds(back) and not is_blocked_between(tile, back) and not is_tile_occupied(back, player_id):
+				return {"triggered": true, "type": stype, "new_pos": back, "wall_bonus": 0, "spawn_gift": false, "color": Color(1.0, 0.36, 0.08), "toast": "🌋 Geyser de Magma ! %s est repoussé d'1 case !"}
+			return {"triggered": false}
+		"cyber_charge":
+			var used: Dictionary = sp["used_by"]
+			if used.has(player_id):
+				return {"triggered": false}
+			used[player_id] = true
+			pl["walls_left"] = int(pl["walls_left"]) + 1
+			return {"triggered": true, "type": stype, "new_pos": tile, "wall_bonus": 1, "spawn_gift": false, "color": Color(0.14, 0.94, 1.0), "toast": "⚡ Surcharge Cyber ! %s gagne +1 Mur gratuit !"}
+		"mirror_ice":
+			var slide_dir := Vector2i(signi(move_dir.x), signi(move_dir.y))
+			if slide_dir.x != 0 and slide_dir.y != 0:
+				slide_dir = goal_dir
+			if slide_dir == Vector2i.ZERO:
+				slide_dir = goal_dir
+			var nxt := tile + slide_dir
+			if is_in_bounds(nxt) and not is_blocked_between(tile, nxt) and not is_tile_occupied(nxt, player_id):
+				return {"triggered": true, "type": stype, "new_pos": nxt, "wall_bonus": 0, "spawn_gift": false, "color": Color(0.38, 0.94, 1.0), "toast": "❄ Glace Miroir ! %s glisse d'1 case supplémentaire !"}
+			return {"triggered": false}
+		"spring_vine":
+			var nxt := tile + goal_dir
+			var dest := nxt if (is_in_bounds(nxt) and not is_blocked_between(tile, nxt) and not is_tile_occupied(nxt, player_id)) else tile
+			return {"triggered": true, "type": stype, "new_pos": dest, "wall_bonus": 0, "spawn_gift": true, "color": Color(0.24, 0.96, 0.38), "toast": "🌿 Liane Ressort ! %s rebondit et fait éclore un cadeau !"}
+		"star_portal":
+			var pair: Vector2i = sp.get("pair", Vector2i(-1, -1))
+			if is_in_bounds(pair) and not is_tile_occupied(pair, player_id):
+				return {"triggered": true, "type": stype, "new_pos": pair, "wall_bonus": 0, "spawn_gift": false, "color": Color(0.76, 0.30, 1.0), "toast": "🪐 Portail Stellaire ! %s se téléporte de l'autre côté !"}
+			return {"triggered": false}
+	return {"triggered": false}
 
 func spawn_initial_gifts(count: int) -> void:
 	var candidates: Array[Vector2i] = []
@@ -101,7 +207,7 @@ func spawn_initial_gifts(count: int) -> void:
 			var p := Vector2i(x, y)
 			if p == Vector2i(4, 4):
 				continue
-			if not is_tile_occupied(p) and not gifts.has(p) and not traps.has(p) and not turrets.has(p):
+			if not is_tile_occupied(p) and not gifts.has(p) and not traps.has(p) and not turrets.has(p) and not arena_specials.has(p):
 				candidates.append(p)
 	# Always put one exciting center gift!
 	gifts[Vector2i(4, 4)] = ""
@@ -583,7 +689,7 @@ func can_place_trap_at(tile: Vector2i, viewer_id: int = -2) -> bool:
 	# Ignore hidden stealthed ninjas when viewer_id >= 0 so trap hovering NEVER leaks ninja position!
 	if is_tile_occupied(tile, -1, viewer_id):
 		return false
-	if traps.has(tile) or gifts.has(tile) or turrets.has(tile):
+	if traps.has(tile) or gifts.has(tile) or turrets.has(tile) or arena_specials.has(tile):
 		return false
 	return true
 
