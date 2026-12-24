@@ -1,0 +1,417 @@
+extends Control
+class_name SettingsModal
+
+signal settings_saved
+
+var _sound_btn: Button
+var _music_slider: HSlider
+var _sfx_slider: HSlider
+var _vib_btn: Button
+var _lang_btn: Button
+var _notif_inv_btn: Button
+var _notif_turn_btn: Button
+var _notif_rew_btn: Button
+var _cb_btn: Button
+var _large_txt_btn: Button
+
+# Chatter personality & character voice controls
+var _chatter_cards: Dictionary = {} # key -> PanelContainer
+var _chatter_title_lbls: Dictionary = {} # key -> Label
+var _chatter_desc_lbls: Dictionary = {} # key -> Label
+var _voices_btn: Button
+var _chatter_preview_lbl: Label
+
+const LANGUAGES: Array[String] = ["Français", "English", "Español"]
+
+const CHATTER_OPTIONS: Array[Dictionary] = [
+	{
+		"id": "discret",
+		"title": "Discret",
+		"desc": "Quelques réactions importantes seulement.",
+		"preview": "Silence privilégié, réactions majeures uniquement.",
+	},
+	{
+		"id": "equilibre",
+		"title": "Équilibré (recommandé)",
+		"desc": "Des dialogues spontanés, mais sans envahir la partie.",
+		"preview": "Conversations naturelles, réactions contextuelles et pauses.",
+	},
+	{
+		"id": "tres_bavard",
+		"title": "Très bavard",
+		"desc": "Davantage de provocations et de conversations.",
+		"preview": "Ambiance animée, provocations fréquentes et échanges vifs.",
+	},
+]
+
+func _ready() -> void:
+	visible = false
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	theme = UITheme.build_theme()
+	_build()
+
+func open_modal() -> void:
+	_sync_from_state()
+	visible = true
+
+func _build() -> void:
+	var dim := ColorRect.new()
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.04, 0.02, 0.14, 0.80)
+	add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(center)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(920, 0)
+	card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		Color(0.13, 0.06, 0.34, 0.98), UITheme.COL_BORDER_GOLD, 22, 3, 18, 10, 16
+	))
+	center.add_child(card)
+
+	var outer := VBoxContainer.new()
+	outer.add_theme_constant_override("separation", 7)
+	card.add_child(outer)
+
+	outer.add_child(UITheme.make_banner_header("PARAMÈTRES", "GÉNÉRAUX", 20))
+
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 12)
+	outer.add_child(cols)
+
+	# --- LEFT COLUMN: AUDIO & GÉNÉRAL ---
+	var left_panel := PanelContainer.new()
+	left_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		UITheme.COL_PANEL_INNER, UITheme.COL_BORDER_PURPLE, 14, 2, 12, 8, 4
+	))
+	cols.add_child(left_panel)
+
+	var lv := VBoxContainer.new()
+	lv.add_theme_constant_override("separation", 4)
+	left_panel.add_child(lv)
+
+	var audio_hdr := Label.new()
+	audio_hdr.text = "AUDIO & CONTRÔLES"
+	UITheme.apply_label_style(audio_hdr, 15, Color(1.0, 0.88, 0.30), true, 3)
+	lv.add_child(audio_hdr)
+
+	# Sound global toggle
+	_sound_btn = _add_toggle_row(lv, "Son général", func():
+		GameState.sound_enabled = not GameState.sound_enabled
+		GameState.app_settings["sound_enabled"] = GameState.sound_enabled
+		AudioManager.apply_audio_settings()
+		_sync_from_state()
+	)
+
+	# Music slider
+	var m_row := HBoxContainer.new()
+	m_row.add_theme_constant_override("separation", 10)
+	lv.add_child(m_row)
+	var ml := Label.new()
+	ml.text = "Musique"
+	ml.custom_minimum_size = Vector2(100, 0)
+	UITheme.apply_label_style(ml, 14, Color.WHITE, false, 2)
+	m_row.add_child(ml)
+	_music_slider = HSlider.new()
+	_music_slider.min_value = 0.0
+	_music_slider.max_value = 1.0
+	_music_slider.step = 0.05
+	_music_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_music_slider.value_changed.connect(func(v: float):
+		GameState.music_volume = v
+		GameState.app_settings["music_volume"] = v
+		AudioManager.apply_audio_settings()
+	)
+	m_row.add_child(_music_slider)
+
+	# SFX slider
+	var s_row := HBoxContainer.new()
+	s_row.add_theme_constant_override("separation", 10)
+	lv.add_child(s_row)
+	var sl := Label.new()
+	sl.text = "Effets"
+	sl.custom_minimum_size = Vector2(100, 0)
+	UITheme.apply_label_style(sl, 14, Color.WHITE, false, 2)
+	s_row.add_child(sl)
+	_sfx_slider = HSlider.new()
+	_sfx_slider.min_value = 0.0
+	_sfx_slider.max_value = 1.0
+	_sfx_slider.step = 0.05
+	_sfx_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sfx_slider.value_changed.connect(func(v: float):
+		GameState.sfx_volume = v
+		GameState.app_settings["sfx_volume"] = v
+		AudioManager.play_sfx("click", 0.0)
+	)
+	s_row.add_child(_sfx_slider)
+
+	# Vibrations toggle
+	_vib_btn = _add_toggle_row(lv, "Vibrations", func():
+		var cur := bool(GameState.app_settings.get("vibrations", true))
+		GameState.app_settings["vibrations"] = not cur
+		if not cur:
+			Input.vibrate_handheld(40)
+		_sync_from_state()
+	)
+
+	# Language selector
+	var lang_row := HBoxContainer.new()
+	lang_row.add_theme_constant_override("separation", 10)
+	lv.add_child(lang_row)
+	var lang_lbl := Label.new()
+	lang_lbl.text = "Langue"
+	lang_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITheme.apply_label_style(lang_lbl, 14, Color.WHITE, false, 2)
+	lang_row.add_child(lang_lbl)
+	_lang_btn = Button.new()
+	_lang_btn.custom_minimum_size = Vector2(118, 28)
+	_lang_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		var cur_lang := str(GameState.app_settings.get("language", "Français"))
+		var idx := LANGUAGES.find(cur_lang)
+		GameState.app_settings["language"] = LANGUAGES[(idx + 1) % LANGUAGES.size()]
+		_sync_from_state()
+	)
+	lang_row.add_child(_lang_btn)
+
+	# --- RIGHT COLUMN: NOTIFICATIONS & ACCESSIBILITÉ ---
+	var right_panel := PanelContainer.new()
+	right_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		UITheme.COL_PANEL_INNER, UITheme.COL_CYAN_TOP, 14, 2, 12, 8, 4
+	))
+	cols.add_child(right_panel)
+
+	var rv := VBoxContainer.new()
+	rv.add_theme_constant_override("separation", 4)
+	right_panel.add_child(rv)
+
+	var notif_hdr := Label.new()
+	notif_hdr.text = "NOTIFICATIONS"
+	UITheme.apply_label_style(notif_hdr, 15, Color(0.48, 0.94, 1.0), true, 3)
+	rv.add_child(notif_hdr)
+
+	_notif_inv_btn = _add_toggle_row(rv, "Invitations salon", func():
+		GameState.app_settings["notif_invites"] = not bool(GameState.app_settings.get("notif_invites", true))
+		_sync_from_state()
+	)
+	_notif_turn_btn = _add_toggle_row(rv, "Rappels de tour", func():
+		GameState.app_settings["notif_turn"] = not bool(GameState.app_settings.get("notif_turn", true))
+		_sync_from_state()
+	)
+	_notif_rew_btn = _add_toggle_row(rv, "Récompenses", func():
+		GameState.app_settings["notif_rewards"] = not bool(GameState.app_settings.get("notif_rewards", true))
+		_sync_from_state()
+	)
+
+	var acc_hdr := Label.new()
+	acc_hdr.text = "ACCESSIBILITÉ"
+	UITheme.apply_label_style(acc_hdr, 15, Color(1.0, 0.88, 0.30), true, 3)
+	rv.add_child(acc_hdr)
+
+	_cb_btn = _add_toggle_row(rv, "Mode daltonien", func():
+		GameState.app_settings["colorblind_mode"] = not bool(GameState.app_settings.get("colorblind_mode", false))
+		_sync_from_state()
+	)
+	_large_txt_btn = _add_toggle_row(rv, "Texte agrandi", func():
+		GameState.app_settings["large_text"] = not bool(GameState.app_settings.get("large_text", false))
+		_sync_from_state()
+	)
+
+	# --- FULL-WIDTH SECTION: PERSONNALITÉ SONORE & VOIX DES PERSONNAGES ---
+	var chatter_panel := PanelContainer.new()
+	chatter_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		UITheme.COL_PANEL_INNER, UITheme.COL_BORDER_GOLD, 14, 2, 12, 8, 4
+	))
+	outer.add_child(chatter_panel)
+
+	var cv := VBoxContainer.new()
+	cv.add_theme_constant_override("separation", 6)
+	chatter_panel.add_child(cv)
+
+	var c_top_row := HBoxContainer.new()
+	c_top_row.add_theme_constant_override("separation", 10)
+	cv.add_child(c_top_row)
+
+	var c_hdr := Label.new()
+	c_hdr.text = "PERSONNALITÉ SONORE DE LA PARTIE"
+	c_hdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITheme.apply_label_style(c_hdr, 15, Color(1.0, 0.88, 0.30), true, 3)
+	c_top_row.add_child(c_hdr)
+
+	var v_lbl := Label.new()
+	v_lbl.text = "Voix des personnages"
+	UITheme.apply_label_style(v_lbl, 14, Color.WHITE, false, 2)
+	c_top_row.add_child(v_lbl)
+
+	_voices_btn = Button.new()
+	_voices_btn.custom_minimum_size = Vector2(126, 28)
+	_voices_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		GameState.character_voices_enabled = not GameState.character_voices_enabled
+		GameState.app_settings["character_voices"] = GameState.character_voices_enabled
+		GameState.dialogue_settings_changed.emit()
+		_sync_from_state()
+	)
+	c_top_row.add_child(_voices_btn)
+
+	# 3 Preset Option Cards: Discret / Équilibré (recommandé) / Très bavard
+	var opt_row := HBoxContainer.new()
+	opt_row.add_theme_constant_override("separation", 10)
+	cv.add_child(opt_row)
+
+	for opt in CHATTER_OPTIONS:
+		var opt_id: String = str(opt["id"])
+		var opt_card := PanelContainer.new()
+		opt_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		opt_card.mouse_filter = Control.MOUSE_FILTER_STOP
+		opt_card.gui_input.connect(func(ev: InputEvent):
+			if (ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT) or (ev is InputEventScreenTouch and ev.pressed):
+				AudioManager.play_sfx("click")
+				GameState.chatter_level = opt_id
+				GameState.app_settings["chatter_level"] = opt_id
+				GameState.dialogue_settings_changed.emit()
+				_sync_from_state()
+		)
+		opt_row.add_child(opt_card)
+
+		var ov := VBoxContainer.new()
+		ov.add_theme_constant_override("separation", 2)
+		ov.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		opt_card.add_child(ov)
+
+		var t_lbl := Label.new()
+		t_lbl.text = str(opt["title"])
+		t_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		t_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		UITheme.apply_label_style(t_lbl, 14, Color.WHITE, true, 2)
+		ov.add_child(t_lbl)
+
+		var d_lbl := Label.new()
+		d_lbl.text = str(opt["desc"])
+		d_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		d_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		UITheme.apply_label_style(d_lbl, 12, Color(0.84, 0.82, 0.96), false, 1)
+		ov.add_child(d_lbl)
+
+		_chatter_cards[opt_id] = opt_card
+		_chatter_title_lbls[opt_id] = t_lbl
+		_chatter_desc_lbls[opt_id] = d_lbl
+
+	# Live Configuration Preview Bar
+	var prev_box := PanelContainer.new()
+	prev_box.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		Color(0.09, 0.05, 0.24, 0.94), Color(0.46, 0.88, 1.0, 0.72), 10, 1, 10, 5, 0
+	))
+	cv.add_child(prev_box)
+
+	var pr_row := HBoxContainer.new()
+	pr_row.add_theme_constant_override("separation", 10)
+	prev_box.add_child(pr_row)
+
+	var p_hdr := Label.new()
+	p_hdr.text = "Aperçu de la configuration :"
+	UITheme.apply_label_style(p_hdr, 13, Color(0.48, 0.94, 1.0), true, 2)
+	pr_row.add_child(p_hdr)
+
+	_chatter_preview_lbl = Label.new()
+	_chatter_preview_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_chatter_preview_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UITheme.apply_label_style(_chatter_preview_lbl, 13, Color(0.96, 0.96, 1.0), false, 1)
+	pr_row.add_child(_chatter_preview_lbl)
+
+	# --- BOTTOM ACTIONS ---
+	var btn_row := HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row.add_theme_constant_override("separation", 16)
+	outer.add_child(btn_row)
+
+	var close_btn := Button.new()
+	close_btn.text = "FERMER"
+	close_btn.custom_minimum_size = Vector2(170, 40)
+	UITheme.style_purple_button(close_btn, 17, 20)
+	close_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		visible = false
+	)
+	btn_row.add_child(close_btn)
+
+	var save_btn := Button.new()
+	save_btn.text = "SAUVEGARDER"
+	save_btn.custom_minimum_size = Vector2(220, 42)
+	UITheme.style_gold_button(save_btn, 19, 21)
+	save_btn.pressed.connect(func():
+		AudioManager.play_sfx("gift")
+		GameState.save_app_settings()
+		visible = false
+		settings_saved.emit()
+	)
+	btn_row.add_child(save_btn)
+
+func _add_toggle_row(parent: VBoxContainer, label_txt: String, on_press: Callable) -> Button:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	parent.add_child(row)
+
+	var lbl := Label.new()
+	lbl.text = label_txt
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITheme.apply_label_style(lbl, 14, Color.WHITE, false, 2)
+	row.add_child(lbl)
+
+	var btn := Button.new()
+	btn.custom_minimum_size = Vector2(104, 28)
+	btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		on_press.call()
+	)
+	row.add_child(btn)
+	return btn
+
+func _sync_from_state() -> void:
+	UITheme.style_toggle_button(_sound_btn, GameState.sound_enabled, "ON", "OFF", 13)
+	_music_slider.set_value_no_signal(GameState.music_volume)
+	_sfx_slider.set_value_no_signal(GameState.sfx_volume)
+	UITheme.style_toggle_button(_vib_btn, bool(GameState.app_settings.get("vibrations", true)), "ON", "OFF", 13)
+	_lang_btn.text = str(GameState.app_settings.get("language", "Français"))
+	UITheme.style_cyan_button(_lang_btn, 13, 14)
+	UITheme.style_toggle_button(_notif_inv_btn, bool(GameState.app_settings.get("notif_invites", true)), "ON", "OFF", 13)
+	UITheme.style_toggle_button(_notif_turn_btn, bool(GameState.app_settings.get("notif_turn", true)), "ON", "OFF", 13)
+	UITheme.style_toggle_button(_notif_rew_btn, bool(GameState.app_settings.get("notif_rewards", true)), "ON", "OFF", 13)
+	UITheme.style_toggle_button(_cb_btn, bool(GameState.app_settings.get("colorblind_mode", false)), "ON", "OFF", 13)
+	UITheme.style_toggle_button(_large_txt_btn, bool(GameState.app_settings.get("large_text", false)), "ON", "OFF", 13)
+
+	# Sync chatter level cards & voices toggle
+	var active_level := str(GameState.app_settings.get("chatter_level", "equilibre"))
+	var voices_on := bool(GameState.app_settings.get("character_voices", true))
+	UITheme.style_toggle_button(_voices_btn, voices_on, "Activées", "Désactivées", 13)
+
+	var preview_summary := "Conversations naturelles, réactions contextuelles et pauses."
+	for opt in CHATTER_OPTIONS:
+		var opt_id: String = str(opt["id"])
+		var is_sel := (opt_id == active_level)
+		if is_sel:
+			preview_summary = str(opt["preview"])
+		var card: PanelContainer = _chatter_cards.get(opt_id, null)
+		var t_lbl: Label = _chatter_title_lbls.get(opt_id, null)
+		var d_lbl: Label = _chatter_desc_lbls.get(opt_id, null)
+		if card != null:
+			if is_sel:
+				card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+					Color(0.28, 0.16, 0.62, 0.98), UITheme.COL_BORDER_GOLD, 12, 3, 10, 6, 4
+				))
+			else:
+				card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+					Color(0.14, 0.08, 0.34, 0.88), Color(0.46, 0.34, 0.78, 0.65), 12, 1, 10, 6, 0
+				))
+		if t_lbl != null:
+			UITheme.apply_label_style(t_lbl, 14, Color(1.0, 0.90, 0.34) if is_sel else Color(0.90, 0.88, 0.98), true, 2)
+		if d_lbl != null:
+			UITheme.apply_label_style(d_lbl, 12, Color.WHITE if is_sel else Color(0.76, 0.74, 0.88), false, 1)
+
+	if _chatter_preview_lbl != null:
+		var voice_str := "Voix : activées." if voices_on else "Voix : désactivées."
+		_chatter_preview_lbl.text = "%s  •  %s" % [preview_summary, voice_str]

@@ -1,0 +1,491 @@
+extends RefCounted
+class_name BoardLogic
+
+const GRID_SIZE: int = 9
+const WALL_GRID: int = 8
+
+# Wall sets: Dictionary mapping Vector2i(wx, wy) -> owner_id (int)
+# Horizontal wall at (wx, wy): sits between row wy and wy+1, spanning cols wx and wx+1
+# Vertical wall at (wx, wy): sits between col wx and wx+1, spanning rows wy and wy+1
+var h_walls: Dictionary = {}
+var v_walls: Dictionary = {}
+
+# Players: Array of Dictionary:
+# {id, name, display_name, color, accent, avatar, is_bot, pos: Vector2i, start_pos: Vector2i,
+#  goal_axis: String ("y" or "x"), goal_val: int (0 or 8), walls_left: int,
+#  powers: Array[String], stealth_turns: int, walls_placed: int, traps_triggered: int, powers_used: int}
+var players: Array[Dictionary] = []
+var finish_order: Array[int] = []
+
+# Gifts: Dictionary mapping Vector2i -> String ("" = mystery gift, or specific power_id if revealed)
+var gifts: Dictionary = {}
+
+# Traps: Dictionary mapping Vector2i -> { "type": String ("banana"|"blackhole"), "owner": int }
+var traps: Dictionary = {}
+
+# Auto-Turrets (Mitrailleuses): Dictionary mapping Vector2i -> { "owner": int, "ammo": int }
+var turrets: Dictionary = {}
+
+const DIRS: Array[Vector2i] = [
+	Vector2i(0, -1), # Up / North
+	Vector2i(0, 1),  # Down / South
+	Vector2i(-1, 0), # Left / West
+	Vector2i(1, 0),  # Right / East
+]
+
+func setup_game(slots: Array[Dictionary], walls_per_player: int, powers_enabled: bool = true) -> void:
+	h_walls.clear()
+	v_walls.clear()
+	players.clear()
+	finish_order.clear()
+	gifts.clear()
+	traps.clear()
+	turrets.clear()
+
+	var starts: Array[Dictionary] = [
+		{"pos": Vector2i(4, 0), "goal_axis": "y", "goal_val": 8},
+		{"pos": Vector2i(4, 8), "goal_axis": "y", "goal_val": 0},
+		{"pos": Vector2i(0, 4), "goal_axis": "x", "goal_val": 8},
+		{"pos": Vector2i(8, 4), "goal_axis": "x", "goal_val": 0},
+	]
+
+	for i in range(slots.size()):
+		var s := slots[i]
+		var st := starts[i]
+		players.append({
+			"id": i,
+			"char_id": s.get("char_id", "bleu"),
+			"name": s.get("name", "Joueur %d" % (i + 1)),
+			"display_name": s.get("display_name", "Joueur %d" % (i + 1)),
+			"color": s.get("color", Color.WHITE),
+			"accent": s.get("accent", Color.WHITE),
+			"avatar": s.get("avatar", ""),
+			"is_bot": bool(s.get("is_bot", false)),
+			"country": s.get("country", ""),
+			"trophies": int(s.get("trophies", 0)),
+			"ai_skill": float(s.get("ai_skill", 0.80)),
+			"think_min": float(s.get("think_min", 0.65)),
+			"think_max": float(s.get("think_max", 1.05)),
+			"reply_min": float(s.get("reply_min", 0.50)),
+			"reply_max": float(s.get("reply_max", 0.85)),
+			"anim_tempo": float(s.get("anim_tempo", 1.0)),
+			"wall_aggression": float(s.get("wall_aggression", 0.55)),
+			"trap_chance": float(s.get("trap_chance", 0.72)),
+			"cosmetics": (s.get("cosmetics", {}) as Dictionary).duplicate(true),
+			"pos": st["pos"],
+			"start_pos": st["pos"],
+			"goal_axis": st["goal_axis"],
+			"goal_val": st["goal_val"],
+			"walls_left": walls_per_player,
+			"powers": [],
+			"stealth_turns": 0,
+			"stunned_turns": 0,
+			"walls_placed": 0,
+			"traps_triggered": 0,
+			"powers_used": 0,
+			"finished": false,
+			"finish_rank": 0,
+		})
+
+	if powers_enabled:
+		spawn_initial_gifts(8)
+
+func spawn_initial_gifts(count: int) -> void:
+	var candidates: Array[Vector2i] = []
+	for x in range(1, GRID_SIZE - 1):
+		for y in range(1, GRID_SIZE - 1):
+			var p := Vector2i(x, y)
+			if p == Vector2i(4, 4):
+				continue
+			if not is_tile_occupied(p) and not gifts.has(p) and not traps.has(p) and not turrets.has(p):
+				candidates.append(p)
+	# Always put one exciting center gift!
+	gifts[Vector2i(4, 4)] = ""
+	candidates.shuffle()
+	var added := 1
+	for c in candidates:
+		if added >= count:
+			break
+		gifts[c] = ""
+		added += 1
+
+func maybe_respawn_gift() -> Vector2i:
+	if gifts.size() >= 4:
+		return Vector2i(-1, -1)
+	var candidates: Array[Vector2i] = []
+	for x in range(1, GRID_SIZE - 1):
+		for y in range(1, GRID_SIZE - 1):
+			var p := Vector2i(x, y)
+			if not is_tile_occupied(p) and not gifts.has(p) and not traps.has(p) and not turrets.has(p):
+				candidates.append(p)
+	if candidates.is_empty():
+		return Vector2i(-1, -1)
+	var chosen := candidates[randi() % candidates.size()]
+	gifts[chosen] = ""
+	return chosen
+
+func is_in_bounds(p: Vector2i) -> bool:
+	return p.x >= 0 and p.x < GRID_SIZE and p.y >= 0 and p.y < GRID_SIZE
+
+func is_player_finished(player_id: int) -> bool:
+	if player_id < 0 or player_id >= players.size():
+		return true
+	return bool(players[player_id].get("finished", false))
+
+func get_unfinished_player_ids() -> Array[int]:
+	var ids: Array[int] = []
+	for pl in players:
+		if not bool(pl.get("finished", false)):
+			ids.append(int(pl["id"]))
+	return ids
+
+func mark_player_finished(player_id: int) -> int:
+	if player_id < 0 or player_id >= players.size():
+		return 0
+	var pl := players[player_id]
+	if bool(pl.get("finished", false)):
+		return int(pl.get("finish_rank", 0))
+	pl["finished"] = true
+	finish_order.append(player_id)
+	var rank := finish_order.size()
+	pl["finish_rank"] = rank
+	# Move logical position off-grid so finished players never block remaining players!
+	pl["pos"] = Vector2i(-99, -99)
+	return rank
+
+func is_tile_occupied(p: Vector2i, ignore_player_id: int = -1) -> bool:
+	for pl in players:
+		if bool(pl.get("finished", false)):
+			continue
+		if pl["id"] != ignore_player_id and pl["pos"] == p:
+			return true
+	return false
+
+func get_player_at(p: Vector2i) -> int:
+	for pl in players:
+		if bool(pl.get("finished", false)):
+			continue
+		if pl["pos"] == p:
+			return pl["id"]
+	return -1
+
+func is_goal_tile(player_id: int, p: Vector2i) -> bool:
+	var pl := players[player_id]
+	if pl["goal_axis"] == "y":
+		return p.y == pl["goal_val"]
+	return p.x == pl["goal_val"]
+
+func is_blocked_between(a: Vector2i, b: Vector2i) -> bool:
+	var d := b - a
+	if absi(d.x) + absi(d.y) != 1:
+		return true
+	if d.y == 1:
+		# Moving South from (a.x, a.y) to (a.x, a.y+1): blocked by h_wall at (a.x, a.y) or (a.x-1, a.y)
+		return h_walls.has(Vector2i(a.x, a.y)) or h_walls.has(Vector2i(a.x - 1, a.y))
+	elif d.y == -1:
+		# Moving North from (a.x, a.y) to (a.x, a.y-1): blocked by h_wall at (a.x, a.y-1) or (a.x-1, a.y-1)
+		return h_walls.has(Vector2i(a.x, a.y - 1)) or h_walls.has(Vector2i(a.x - 1, a.y - 1))
+	elif d.x == 1:
+		# Moving East from (a.x, a.y) to (a.x+1, a.y): blocked by v_wall at (a.x, a.y) or (a.x, a.y-1)
+		return v_walls.has(Vector2i(a.x, a.y)) or v_walls.has(Vector2i(a.x, a.y - 1))
+	else:
+		# Moving West from (a.x, a.y) to (a.x-1, a.y): blocked by v_wall at (a.x-1, a.y) or (a.x-1, a.y-1)
+		return v_walls.has(Vector2i(a.x - 1, a.y)) or v_walls.has(Vector2i(a.x - 1, a.y - 1))
+
+func get_valid_moves(player_id: int) -> Array[Vector2i]:
+	var moves: Array[Vector2i] = []
+	var origin: Vector2i = players[player_id]["pos"]
+
+	for dir in DIRS:
+		var nxt := origin + dir
+		if not is_in_bounds(nxt):
+			continue
+		if is_blocked_between(origin, nxt):
+			continue
+		if not is_tile_occupied(nxt, player_id):
+			if not moves.has(nxt):
+				moves.append(nxt)
+		else:
+			# Jump over adjacent rival
+			var jump := nxt + dir
+			if is_in_bounds(jump) and not is_blocked_between(nxt, jump) and not is_tile_occupied(jump, player_id):
+				if not moves.has(jump):
+					moves.append(jump)
+			else:
+				# Diagonal side-step around blocked rival
+				var side_dirs: Array[Vector2i] = []
+				if dir.x == 0:
+					side_dirs = [Vector2i(-1, 0), Vector2i(1, 0)]
+				else:
+					side_dirs = [Vector2i(0, -1), Vector2i(0, 1)]
+				for sd in side_dirs:
+					var diag := nxt + sd
+					if is_in_bounds(diag) and not is_blocked_between(nxt, diag) and not is_tile_occupied(diag, player_id):
+						if not moves.has(diag):
+							moves.append(diag)
+	return moves
+
+func can_place_wall(wx: int, wy: int, is_horizontal: bool, player_id: int) -> Dictionary:
+	if players[player_id]["walls_left"] <= 0:
+		return {"ok": false, "reason": "Plus de murs disponibles !"}
+	if wx < 0 or wx >= WALL_GRID or wy < 0 or wy >= WALL_GRID:
+		return {"ok": false, "reason": "Hors du plateau."}
+	var key := Vector2i(wx, wy)
+	if is_horizontal:
+		if h_walls.has(key) or h_walls.has(Vector2i(wx - 1, wy)) or h_walls.has(Vector2i(wx + 1, wy)):
+			return {"ok": false, "reason": "Un mur occupe déjà cet emplacement."}
+		if v_walls.has(key):
+			return {"ok": false, "reason": "Impossible de croiser un autre mur."}
+	else:
+		if v_walls.has(key) or v_walls.has(Vector2i(wx, wy - 1)) or v_walls.has(Vector2i(wx, wy + 1)):
+			return {"ok": false, "reason": "Un mur occupe déjà cet emplacement."}
+		if h_walls.has(key):
+			return {"ok": false, "reason": "Impossible de croiser un autre mur."}
+
+	# Temporarily place and verify BFS reachability for EVERY player
+	if is_horizontal:
+		h_walls[key] = player_id
+	else:
+		v_walls[key] = player_id
+
+	var all_reachable := true
+	for pl in players:
+		if bool(pl.get("finished", false)):
+			continue
+		if shortest_distance_to_goal(pl["id"]) < 0:
+			all_reachable = false
+			break
+
+	# Revert temporary wall
+	if is_horizontal:
+		h_walls.erase(key)
+	else:
+		v_walls.erase(key)
+
+	if not all_reachable:
+		return {"ok": false, "reason": "Chemin bloqué ! Chaque joueur doit garder un accès."}
+	return {"ok": true, "reason": ""}
+
+func place_wall(wx: int, wy: int, is_horizontal: bool, player_id: int) -> bool:
+	var check := can_place_wall(wx, wy, is_horizontal, player_id)
+	if not check["ok"]:
+		return false
+	var key := Vector2i(wx, wy)
+	if is_horizontal:
+		h_walls[key] = player_id
+	else:
+		v_walls[key] = player_id
+	players[player_id]["walls_left"] -= 1
+	players[player_id]["walls_placed"] += 1
+	return true
+
+func get_adjacent_walls(pos: Vector2i) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var seen: Dictionary = {}
+	# Check horizontal walls touching pos (above: y-1, below: y)
+	for dy in [-1, 0]:
+		for dx in [-1, 0]:
+			var k := Vector2i(pos.x + dx, pos.y + dy)
+			if h_walls.has(k):
+				var tag := "h_%d_%d" % [k.x, k.y]
+				if not seen.has(tag):
+					seen[tag] = true
+					result.append({"key": k, "horizontal": true, "owner": h_walls[k]})
+	# Check vertical walls touching pos (left: x-1, right: x)
+	for dx in [-1, 0]:
+		for dy in [-1, 0]:
+			var k := Vector2i(pos.x + dx, pos.y + dy)
+			if v_walls.has(k):
+				var tag := "v_%d_%d" % [k.x, k.y]
+				if not seen.has(tag):
+					seen[tag] = true
+					result.append({"key": k, "horizontal": false, "owner": v_walls[k]})
+	return result
+
+func remove_wall(key: Vector2i, is_horizontal: bool) -> bool:
+	if is_horizontal and h_walls.has(key):
+		h_walls.erase(key)
+		return true
+	if not is_horizontal and v_walls.has(key):
+		v_walls.erase(key)
+		return true
+	return false
+
+func get_player_walls(player_id: int) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for k in h_walls:
+		if int(h_walls[k]) == player_id:
+			result.append({"key": k, "horizontal": true, "owner": player_id})
+	for k in v_walls:
+		if int(v_walls[k]) == player_id:
+			result.append({"key": k, "horizontal": false, "owner": player_id})
+	return result
+
+func retrieve_own_wall(key: Vector2i, is_horizontal: bool, player_id: int) -> bool:
+	if player_id < 0 or player_id >= players.size():
+		return false
+	if int(players[player_id]["walls_left"]) > 0:
+		return false
+	if is_horizontal and h_walls.has(key) and int(h_walls[key]) == player_id:
+		h_walls.erase(key)
+		players[player_id]["walls_left"] += 1
+		return true
+	if not is_horizontal and v_walls.has(key) and int(v_walls[key]) == player_id:
+		v_walls.erase(key)
+		players[player_id]["walls_left"] += 1
+		return true
+	return false
+
+func shortest_path_to_goal(player_id: int) -> Array[Vector2i]:
+	if player_id < 0 or player_id >= players.size() or bool(players[player_id].get("finished", false)):
+		return []
+	var start: Vector2i = players[player_id]["pos"]
+	if not is_in_bounds(start):
+		return []
+	if is_goal_tile(player_id, start):
+		return [start]
+	var queue: Array[Vector2i] = [start]
+	var came_from: Dictionary = {start: start}
+	var head := 0
+	var goal_found := Vector2i(-1, -1)
+
+	while head < queue.size():
+		var cur := queue[head]
+		head += 1
+		if is_goal_tile(player_id, cur):
+			goal_found = cur
+			break
+		for dir in DIRS:
+			var nxt := cur + dir
+			if not is_in_bounds(nxt):
+				continue
+			if came_from.has(nxt):
+				continue
+			if is_blocked_between(cur, nxt):
+				continue
+			came_from[nxt] = cur
+			queue.append(nxt)
+
+	if goal_found == Vector2i(-1, -1):
+		return []
+
+	var path: Array[Vector2i] = []
+	var node := goal_found
+	while node != start:
+		path.append(node)
+		node = came_from[node]
+	path.append(start)
+	path.reverse()
+	return path
+
+func shortest_distance_to_goal(player_id: int) -> int:
+	var path := shortest_path_to_goal(player_id)
+	if path.is_empty():
+		return -1
+	return path.size() - 1
+
+func compute_banana_slip_target(player_id: int, steps: int = 3) -> Vector2i:
+	var pl := players[player_id]
+	var cur: Vector2i = pl["pos"]
+	var back_dir := Vector2i.ZERO
+	if pl["goal_axis"] == "y":
+		back_dir = Vector2i(0, -1) if pl["goal_val"] == 8 else Vector2i(0, 1)
+	else:
+		back_dir = Vector2i(-1, 0) if pl["goal_val"] == 8 else Vector2i(1, 0)
+
+	var alt_dirs: Array[Vector2i] = []
+	if back_dir.x == 0:
+		alt_dirs = [back_dir, Vector2i(-1, 0), Vector2i(1, 0)]
+	else:
+		alt_dirs = [back_dir, Vector2i(0, -1), Vector2i(0, 1)]
+
+	for _i in range(steps):
+		var moved := false
+		for d in alt_dirs:
+			var nxt := cur + d
+			if is_in_bounds(nxt) and not is_blocked_between(cur, nxt) and not is_tile_occupied(nxt, player_id):
+				cur = nxt
+				moved = true
+				break
+		if not moved:
+			break
+	return cur
+
+func compute_blackhole_target(player_id: int) -> Vector2i:
+	var pl := players[player_id]
+	var start: Vector2i = pl["start_pos"]
+	if not is_tile_occupied(start, player_id):
+		return start
+	# Find nearest unoccupied tile on the starting edge
+	var best := start
+	var best_dist := 999
+	for i in range(GRID_SIZE):
+		var cand := Vector2i(i, start.y) if pl["goal_axis"] == "y" else Vector2i(start.x, i)
+		if not is_tile_occupied(cand, player_id):
+			var dist := absi(cand.x - start.x) + absi(cand.y - start.y)
+			if dist < best_dist:
+				best_dist = dist
+				best = cand
+	return best
+
+func can_place_trap_at(tile: Vector2i) -> bool:
+	if not is_in_bounds(tile):
+		return false
+	if is_tile_occupied(tile):
+		return false
+	if traps.has(tile) or gifts.has(tile) or turrets.has(tile):
+		return false
+	return true
+
+func get_turrets_in_range(pos: Vector2i, target_player_id: int) -> Array[Vector2i]:
+	var hits: Array[Vector2i] = []
+	for tpos in turrets:
+		var tinfo: Dictionary = turrets[tpos]
+		if int(tinfo["owner"]) == target_player_id:
+			continue
+		if absi(pos.x - tpos.x) <= 1 and absi(pos.y - tpos.y) <= 1:
+			hits.append(tpos)
+	return hits
+
+func get_rivals_in_turret_range(turret_tile: Vector2i, owner_id: int) -> Array[int]:
+	var targets: Array[int] = []
+	for pl in players:
+		if bool(pl.get("finished", false)):
+			continue
+		if int(pl["id"]) == owner_id:
+			continue
+		var p: Vector2i = pl["pos"]
+		if absi(p.x - turret_tile.x) <= 1 and absi(p.y - turret_tile.y) <= 1:
+			targets.append(int(pl["id"]))
+	return targets
+
+func compute_turret_knockback(player_id: int, turret_tile: Vector2i) -> Vector2i:
+	var pl := players[player_id]
+	var cur: Vector2i = pl["pos"]
+	var away := cur - turret_tile
+	var pref_dirs: Array[Vector2i] = []
+	if away.x != 0:
+		pref_dirs.append(Vector2i(signi(away.x), 0))
+	if away.y != 0:
+		pref_dirs.append(Vector2i(0, signi(away.y)))
+	# Also push back toward their starting edge as fallback
+	if pl["goal_axis"] == "y":
+		pref_dirs.append(Vector2i(0, -1) if pl["goal_val"] == 8 else Vector2i(0, 1))
+	else:
+		pref_dirs.append(Vector2i(-1, 0) if pl["goal_val"] == 8 else Vector2i(1, 0))
+	for d in DIRS:
+		if not pref_dirs.has(d):
+			pref_dirs.append(d)
+
+	# Try pushing 2 steps away from turret
+	for _step in range(2):
+		var moved := false
+		for d in pref_dirs:
+			var nxt := cur + d
+			if is_in_bounds(nxt) and not is_blocked_between(cur, nxt) and not is_tile_occupied(nxt, player_id) and not turrets.has(nxt):
+				cur = nxt
+				moved = true
+				break
+		if not moved:
+			break
+	return cur

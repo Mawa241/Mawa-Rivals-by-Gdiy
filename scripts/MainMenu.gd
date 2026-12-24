@@ -1,0 +1,3201 @@
+extends Control
+
+enum ScreenView {
+	HOME,
+	CREATE_SALON,
+	JOIN_SALON,
+	WAITING_LOBBY,
+	LOADING_MATCH,
+	PROFIL,
+	COLLECTION,
+	RULES,
+}
+
+var _current_view: ScreenView = ScreenView.HOME
+var _views: Dictionary = {} # ScreenView -> Control
+var _anim_time: float = 0.0
+var _is_searching: bool = false
+var _lobby_return_view: ScreenView = ScreenView.CREATE_SALON
+
+# Home dynamic refs
+var _home_avatar_tex: TextureRect
+var _home_level_lbl: Label
+var _home_pseudo_lbl: Label
+var _home_league_lbl: Label
+var _home_notif_badge: Label
+var _home_hero_preview: PawnPreview3D
+
+# Create Salon refs
+var _salon_code_lbl: Label
+var _salon_player_btns: Dictionary = {}
+var _salon_wall_btns: Dictionary = {}
+var _salon_time_btns: Dictionary = {}
+var _salon_arena_btns: Dictionary = {}
+var _salon_powers_btn: Button
+var _salon_role_btn: Button
+var _salon_pion_cards: Array[Button] = []
+var _salon_pion_checks: Array[Label] = []
+
+# Join Salon refs
+var _join_code_edit: LineEdit
+var _join_err_panel: PanelContainer
+
+# Waiting Lobby refs
+var _lobby_title_lbl: Label
+var _lobby_status_lbl: Label
+var _lobby_rules_lbl: Label
+var _lobby_player_btns: Dictionary = {}
+var _lobby_slots_box: VBoxContainer
+var _lobby_code_lbl: Label
+var _lobby_qr_holder: CenterContainer
+var _lobby_chat_box: VBoxContainer
+var _lobby_chat_scroll: ScrollContainer
+var _lobby_chat_edit: LineEdit
+var _lobby_host_ready: bool = true
+var _lobby_rivals_ready: Array[bool] = [true, true, true]
+const LOBBY_BOT_NAMES: Array[String] = ["NinjaAlex", "GameMaster", "BananaQueen"]
+const LOBBY_BOT_REPLIES: Array[String] = [
+	"Prêt à vous bloquer avec mes murs !",
+	"Attention à mes peaux de banane héhé !",
+	"On démarre quand vous voulez !",
+	"Bonne chance, vous allez en avoir besoin !",
+]
+
+# Loading Match refs
+var _load_mode_lbl: Label
+var _load_arena_panel: PanelContainer
+var _load_arena_thumb: TextureRect
+var _load_arena_lbl: Label
+var _load_status_lbl: Label
+var _load_tip_lbl: Label
+var _load_bar: ProgressBar
+var _load_rivals_row: HBoxContainer
+const LOADING_TIPS: Array[String] = [
+	"Astuce : Tu as 12 secondes par tour — anticipe ton prochain coup !",
+	"Astuce : À 0 mur, utilise « Retirer mur » pour récupérer un de tes murs.",
+	"Astuce : Le Marteau fracasse n'importe quel mur adjacent à ton pion.",
+	"Astuce : Les cases cadeaux (?) cachent Dynamite, Trou Noir, Banane et plus !",
+]
+
+# Profil ("Compose ton style") refs
+var _prof_preview_3d: PawnPreview3D
+var _prof_char_name_lbl: Label
+var _prof_equipped_row: HBoxContainer
+var _prof_pseudo_edit: LineEdit
+var _prof_title_lbl: Label
+var _prof_level_lbl: Label
+var _prof_xp_bar: ProgressBar
+var _prof_tab: String = "head" # "color", "hair", "head", "eyes", "audio", "bandana", "neck", "wrists", "back", "aura", "emotes"
+var _prof_tab_btns: Dictionary = {}
+var _prof_items_grid: GridContainer
+var _prof_stat_labels: Dictionary = {}
+
+# Collection refs
+var _col_tab: String = "trophees"
+var _col_tab_btns: Dictionary = {}
+var _col_grid: GridContainer
+var _col_progress_lbl: Label
+var _col_progress_bar: ProgressBar
+
+# Rules refs
+var _rules_tab: String = "steps" # "steps" or "mystery"
+var _rules_tab_btns: Dictionary = {}
+var _rules_steps_panel: Control
+var _rules_mystery_panel: Control
+
+# Modals & Overlays
+var _play_mode_modal: Control
+var _play_mode_league_lbl: Label
+var _play_mode_player_btns: Dictionary = {}
+var _play_mode_arena_btns: Dictionary = {}
+var _play_mode_arena_thumb: TextureRect
+var _play_mode_arena_desc: Label
+var _play_mode_local_btn: Button
+var _play_mode_ranked_btn: Button
+var _play_mode_bots_btn: Button
+var _settings_modal: SettingsModal
+var _notifications_modal: Control
+var _notif_list_box: VBoxContainer
+var _history_modal: Control
+var _history_list_box: VBoxContainer
+var _toast_panel: PanelContainer
+var _toast_lbl: Label
+var _toast_tween: Tween
+
+func _ready() -> void:
+	PillowfortGamepad.clear_controls()
+	AudioManager.play_menu_bgm()
+	theme = UITheme.build_theme()
+	_build_ui()
+	if not GameState.profile_loaded.is_connected(_refresh_all_views):
+		GameState.profile_loaded.connect(_refresh_all_views)
+	_switch_view(ScreenView.HOME)
+	await get_tree().process_frame
+	if is_inside_tree():
+		_refresh_all_views()
+
+func _process(delta: float) -> void:
+	_anim_time += delta
+
+func _build_ui() -> void:
+	UITheme.build_stadium_backdrop(self)
+
+	_views[ScreenView.HOME] = _build_home_view()
+	_views[ScreenView.CREATE_SALON] = _build_create_salon_view()
+	_views[ScreenView.JOIN_SALON] = _build_join_salon_view()
+	_views[ScreenView.WAITING_LOBBY] = _build_waiting_lobby_view()
+	_views[ScreenView.LOADING_MATCH] = _build_loading_match_view()
+	_views[ScreenView.PROFIL] = _build_profil_view()
+	_views[ScreenView.COLLECTION] = _build_collection_view()
+	_views[ScreenView.RULES] = _build_rules_view()
+
+	for v in _views.values():
+		add_child(v)
+
+	_build_play_mode_modal()
+	_build_notifications_modal()
+	_build_history_modal()
+	_settings_modal = SettingsModal.new()
+	_settings_modal.settings_saved.connect(func():
+		_show_toast("Paramètres sauvegardés !")
+	)
+	add_child(_settings_modal)
+	_build_toast()
+
+func _switch_view(view: ScreenView) -> void:
+	_current_view = view
+	for k in _views:
+		_views[k].visible = (k == view)
+	_refresh_active_view()
+
+func _refresh_active_view() -> void:
+	match _current_view:
+		ScreenView.HOME:
+			_refresh_home()
+		ScreenView.CREATE_SALON:
+			_refresh_create_salon()
+		ScreenView.WAITING_LOBBY:
+			_refresh_waiting_lobby()
+		ScreenView.PROFIL:
+			_refresh_profil()
+		ScreenView.COLLECTION:
+			_refresh_collection()
+		ScreenView.RULES:
+			_refresh_rules()
+
+func _refresh_all_views() -> void:
+	_refresh_active_view()
+
+# ==============================================================================
+# SHARED TOP BAR BUILDER (BACK ← + LOGO + SETTINGS ⚙)
+# ==============================================================================
+
+func _make_subscreen_topbar(on_back: Callable) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+
+	var left_box := HBoxContainer.new()
+	left_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_box.alignment = BoxContainer.ALIGNMENT_BEGIN
+	row.add_child(left_box)
+
+	var back_btn := Button.new()
+	back_btn.text = "←"
+	UITheme.style_circle_button(back_btn, 50)
+	back_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		on_back.call()
+	)
+	left_box.add_child(back_btn)
+
+	var logo := TextureRect.new()
+	if ResourceLoader.exists("res://assets/ui/logo_mawa_rivals.png"):
+		logo.texture = load("res://assets/ui/logo_mawa_rivals.png")
+	logo.custom_minimum_size = Vector2(180, 62)
+	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(logo)
+
+	var right_box := HBoxContainer.new()
+	right_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_box.alignment = BoxContainer.ALIGNMENT_END
+	row.add_child(right_box)
+
+	right_box.add_child(_make_gear_button())
+	return row
+
+func _make_gear_button() -> Button:
+	var btn := Button.new()
+	UITheme.style_circle_button(btn, 50)
+	if ResourceLoader.exists("res://assets/ui/icon_gear.png"):
+		btn.icon = load("res://assets/ui/icon_gear.png")
+		btn.expand_icon = true
+		btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	else:
+		btn.text = "⚙"
+	btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		_settings_modal.open_modal()
+	)
+	return btn
+
+# ==============================================================================
+# 1. HOME SCREEN (ACCUEIL)
+# ==============================================================================
+
+func _build_home_view() -> Control:
+	var root := Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var vbox := VBoxContainer.new()
+	vbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	vbox.add_theme_constant_override("separation", 0)
+	root.add_child(vbox)
+
+	var margin := MarginContainer.new()
+	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	margin.add_theme_constant_override("margin_left", 24)
+	margin.add_theme_constant_override("margin_right", 24)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
+	vbox.add_child(margin)
+
+	var inner := VBoxContainer.new()
+	inner.add_theme_constant_override("separation", 8)
+	margin.add_child(inner)
+
+	# --- TOP BAR: PLAYER BADGE | MAWA RIVALS LOGO | LEAGUE + NOTIFICATIONS + GEAR ---
+	var top_bar := HBoxContainer.new()
+	top_bar.add_theme_constant_override("separation", 12)
+	inner.add_child(top_bar)
+
+	# Left: Clickable Player Profile Badge
+	var left_wrap := HBoxContainer.new()
+	left_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_wrap.alignment = BoxContainer.ALIGNMENT_BEGIN
+	top_bar.add_child(left_wrap)
+
+	var prof_btn := Button.new()
+	prof_btn.flat = true
+	prof_btn.focus_mode = Control.FOCUS_NONE
+	prof_btn.custom_minimum_size = Vector2(215, 72)
+	prof_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		_switch_view(ScreenView.PROFIL)
+	)
+	left_wrap.add_child(prof_btn)
+
+	var badge_panel := PanelContainer.new()
+	badge_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	badge_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		Color(0.14, 0.08, 0.38, 0.90), UITheme.COL_BORDER_GOLD, 34, 3, 10, 6, 8
+	))
+	prof_btn.add_child(badge_panel)
+
+	var badge_row := HBoxContainer.new()
+	badge_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge_row.add_theme_constant_override("separation", 10)
+	badge_panel.add_child(badge_row)
+
+	_home_avatar_tex = TextureRect.new()
+	_home_avatar_tex.custom_minimum_size = Vector2(54, 54)
+	_home_avatar_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_home_avatar_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_home_avatar_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge_row.add_child(_home_avatar_tex)
+
+	var badge_txt := VBoxContainer.new()
+	badge_txt.alignment = BoxContainer.ALIGNMENT_CENTER
+	badge_txt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge_txt.add_theme_constant_override("separation", 1)
+	badge_row.add_child(badge_txt)
+
+	_home_pseudo_lbl = Label.new()
+	_home_pseudo_lbl.text = "BlueMaster"
+	UITheme.apply_label_style(_home_pseudo_lbl, 19, Color.WHITE, true, 3)
+	badge_txt.add_child(_home_pseudo_lbl)
+
+	_home_level_lbl = Label.new()
+	_home_level_lbl.text = "Niv. 2"
+	UITheme.apply_label_style(_home_level_lbl, 14, Color(1.0, 0.88, 0.34), true, 2)
+	badge_txt.add_child(_home_level_lbl)
+
+	# Center: MAWA RIVALS Logo
+	var logo := TextureRect.new()
+	if ResourceLoader.exists("res://assets/ui/logo_mawa_rivals.png"):
+		logo.texture = load("res://assets/ui/logo_mawa_rivals.png")
+	logo.custom_minimum_size = Vector2(280, 104)
+	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_bar.add_child(logo)
+
+	# Right: League Badge + Notifications Bell + Settings Gear
+	var right_wrap := HBoxContainer.new()
+	right_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_wrap.alignment = BoxContainer.ALIGNMENT_END
+	right_wrap.add_theme_constant_override("separation", 10)
+	top_bar.add_child(right_wrap)
+
+	var lg_btn := Button.new()
+	lg_btn.flat = true
+	lg_btn.focus_mode = Control.FOCUS_NONE
+	lg_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	lg_btn.custom_minimum_size = Vector2(168, 48)
+	lg_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		_switch_view(ScreenView.COLLECTION)
+	)
+	right_wrap.add_child(lg_btn)
+
+	var lg_panel := PanelContainer.new()
+	lg_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	lg_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lg_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		Color(0.14, 0.08, 0.38, 0.92), UITheme.COL_BORDER_GOLD, 18, 2, 12, 6, 6
+	))
+	lg_btn.add_child(lg_panel)
+
+	var lg_row := HBoxContainer.new()
+	lg_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	lg_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lg_row.add_theme_constant_override("separation", 6)
+	lg_panel.add_child(lg_row)
+
+	var lg_ico := TextureRect.new()
+	if ResourceLoader.exists("res://assets/ui/icon_trophy.png"):
+		lg_ico.texture = load("res://assets/ui/icon_trophy.png")
+	lg_ico.custom_minimum_size = Vector2(24, 24)
+	lg_ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	lg_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	lg_ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lg_row.add_child(lg_ico)
+
+	_home_league_lbl = Label.new()
+	_home_league_lbl.text = "Bronze • 120"
+	UITheme.apply_label_style(_home_league_lbl, 16, Color(1.0, 0.90, 0.45), true, 3)
+	lg_row.add_child(_home_league_lbl)
+
+	# Notifications Bell Button with unread badge
+	var notif_holder := Control.new()
+	notif_holder.custom_minimum_size = Vector2(52, 52)
+	notif_holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	right_wrap.add_child(notif_holder)
+
+	var bell_btn := Button.new()
+	bell_btn.text = "🔔"
+	UITheme.style_circle_button(bell_btn, 50)
+	bell_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		_open_notifications_modal()
+	)
+	notif_holder.add_child(bell_btn)
+
+	_home_notif_badge = Label.new()
+	_home_notif_badge.text = "3"
+	_home_notif_badge.position = Vector2(32, -2)
+	_home_notif_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UITheme.apply_label_style(_home_notif_badge, 14, Color(1.0, 0.28, 0.34), true, 3)
+	notif_holder.add_child(_home_notif_badge)
+
+	var gear_btn := _make_gear_button()
+	gear_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	right_wrap.add_child(gear_btn)
+
+	# --- CENTER HERO SHOWCASE: GOLDEN PODIUM + LIVE 3D CUSTOMIZED MASCOT ---
+	var stage_center := CenterContainer.new()
+	stage_center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	inner.add_child(stage_center)
+
+	var stage_box := Control.new()
+	stage_box.custom_minimum_size = Vector2(460, 290)
+	stage_center.add_child(stage_box)
+
+	var podium_rect := TextureRect.new()
+	if ResourceLoader.exists("res://assets/ui/podium_stage.png"):
+		podium_rect.texture = load("res://assets/ui/podium_stage.png")
+	podium_rect.position = Vector2(10, 152)
+	podium_rect.size = Vector2(440, 138)
+	podium_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	podium_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	podium_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stage_box.add_child(podium_rect)
+
+	_home_hero_preview = PawnPreview3D.new()
+	_home_hero_preview.configure_preview(340, true)
+	_home_hero_preview.position = Vector2(106, 12)
+	_home_hero_preview.size = Vector2(248, 232)
+	stage_box.add_child(_home_hero_preview)
+
+	var style_btn := Button.new()
+	style_btn.text = "✨ COMPOSE TON STYLE"
+	style_btn.position = Vector2(126, 240)
+	style_btn.size = Vector2(208, 38)
+	UITheme.style_cyan_button(style_btn, 15, 19)
+	style_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		_switch_view(ScreenView.PROFIL)
+	)
+	stage_box.add_child(style_btn)
+
+	# --- MAIN CTA BUTTONS: JOUER (GOLD) + REJOINDRE SALON (PURPLE) ---
+	var cta_row := HBoxContainer.new()
+	cta_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	cta_row.add_theme_constant_override("separation", 22)
+	inner.add_child(cta_row)
+
+	var play_btn := Button.new()
+	play_btn.text = "  JOUER"
+	play_btn.custom_minimum_size = Vector2(310, 88)
+	if ResourceLoader.exists("res://assets/ui/icon_play_sword.png"):
+		play_btn.icon = load("res://assets/ui/icon_play_sword.png")
+		play_btn.expand_icon = true
+	UITheme.style_gold_button(play_btn, 36, 26)
+	play_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		_open_play_mode_modal()
+	)
+	cta_row.add_child(play_btn)
+
+	var join_btn := Button.new()
+	join_btn.text = " REJOINDRE\n SALON"
+	join_btn.custom_minimum_size = Vector2(236, 88)
+	if ResourceLoader.exists("res://assets/ui/icon_join_arrows.png"):
+		join_btn.icon = load("res://assets/ui/icon_join_arrows.png")
+		join_btn.expand_icon = true
+	UITheme.style_purple_button(join_btn, 21, 24)
+	join_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		_join_code_edit.text = ""
+		_join_err_panel.visible = false
+		_switch_view(ScreenView.JOIN_SALON)
+	)
+	cta_row.add_child(join_btn)
+
+	# --- BOTTOM 3-TAB BAR (PROFIL BLUE | COLLECTION GREEN | RÈGLES PINK) ---
+	var tab_bar := HBoxContainer.new()
+	tab_bar.custom_minimum_size = Vector2(0, 80)
+	tab_bar.add_theme_constant_override("separation", 0)
+	vbox.add_child(tab_bar)
+
+	var tab_specs := [
+		["PROFIL", "res://assets/ui/icon_profile.png", UITheme.COL_CYAN_BTN, UITheme.COL_CYAN_TOP, ScreenView.PROFIL],
+		["COLLECTION", "res://assets/ui/icon_trophy.png", UITheme.COL_GREEN_BTN, UITheme.COL_GREEN_TOP, ScreenView.COLLECTION],
+		["RÈGLES", "res://assets/ui/icon_rules_book.png", UITheme.COL_PINK_BTN, UITheme.COL_PINK_TOP, ScreenView.RULES],
+	]
+	for spec in tab_specs:
+		var tb := Button.new()
+		tb.text = "  " + spec[0]
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		if ResourceLoader.exists(spec[1]):
+			tb.icon = load(spec[1])
+			tb.expand_icon = true
+		UITheme.style_button(tb, spec[2], spec[3], 6, 24, true, false)
+		var target_v: ScreenView = spec[4]
+		tb.pressed.connect(func():
+			AudioManager.play_sfx("click")
+			_switch_view(target_v)
+		)
+		tab_bar.add_child(tb)
+
+	return root
+
+func _refresh_home() -> void:
+	var ch := GameState.get_character(int(GameState.player_profile.get("avatar_index", 0)))
+	if ResourceLoader.exists(ch["avatar"]):
+		_home_avatar_tex.texture = load(ch["avatar"])
+	if _home_hero_preview != null:
+		_home_hero_preview.set_preview_character(str(ch["char_id"]), GameState.get_equipped_cosmetics(), false, true)
+	_home_pseudo_lbl.text = GameState.get_player_pseudo()
+	_home_level_lbl.text = "Niv. %d" % GameState.get_player_level()
+	var lg := GameState.get_league_info()
+	var trophies := int(GameState.ranked_profile.get("trophies", 120))
+	_home_league_lbl.text = "%s • %d" % [str(lg["name"]), trophies]
+	var unread := GameState.get_unread_notification_count()
+	_home_notif_badge.visible = unread > 0
+	_home_notif_badge.text = str(unread)
+
+# ==============================================================================
+# 2. CREATE SALON SCREEN (CRÉER UN SALON)
+# ==============================================================================
+
+func _build_create_salon_view() -> Control:
+	var root := Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.visible = false
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 28)
+	margin.add_theme_constant_override("margin_right", 28)
+	margin.add_theme_constant_override("margin_top", 8)
+	margin.add_theme_constant_override("margin_bottom", 10)
+	root.add_child(margin)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 6)
+	margin.add_child(vbox)
+
+	vbox.add_child(_make_subscreen_topbar(func(): _switch_view(ScreenView.HOME)))
+	vbox.add_child(UITheme.make_banner_header("CRÉER UN", "SALON", 26))
+
+	var cols := HBoxContainer.new()
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cols.add_theme_constant_override("separation", 16)
+	vbox.add_child(cols)
+
+	# --- LEFT COLUMN: CODE DE SALON + TON PION ---
+	var left_col := VBoxContainer.new()
+	left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_col.add_theme_constant_override("separation", 12)
+	cols.add_child(left_col)
+
+	var code_card := PanelContainer.new()
+	code_card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		UITheme.COL_PANEL_BG, UITheme.COL_BORDER_PURPLE, 22, 3, 18, 14, 10
+	))
+	left_col.add_child(code_card)
+
+	var cv := VBoxContainer.new()
+	cv.alignment = BoxContainer.ALIGNMENT_CENTER
+	cv.add_theme_constant_override("separation", 8)
+	code_card.add_child(cv)
+
+	var code_sub := Label.new()
+	code_sub.text = "— Ton code de salon —"
+	code_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITheme.apply_label_style(code_sub, 15, Color(0.84, 0.82, 1.0), false, 2)
+	cv.add_child(code_sub)
+
+	var code_box := PanelContainer.new()
+	code_box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	code_box.custom_minimum_size = Vector2(260, 64)
+	code_box.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		Color(0.24, 0.11, 0.56, 0.96), UITheme.COL_BORDER_LAVENDER, 18, 2, 20, 6, 4
+	))
+	cv.add_child(code_box)
+
+	_salon_code_lbl = Label.new()
+	_salon_code_lbl.text = "K7MA"
+	_salon_code_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITheme.apply_label_style(_salon_code_lbl, 40, Color.WHITE, true, 5)
+	code_box.add_child(_salon_code_lbl)
+
+	var code_btns := HBoxContainer.new()
+	code_btns.alignment = BoxContainer.ALIGNMENT_CENTER
+	code_btns.add_theme_constant_override("separation", 10)
+	cv.add_child(code_btns)
+
+	var copy_btn := Button.new()
+	copy_btn.text = "COPIER LE CODE"
+	copy_btn.custom_minimum_size = Vector2(180, 44)
+	UITheme.style_purple_button(copy_btn, 15, 20)
+	copy_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		DisplayServer.clipboard_set(GameState.salon_room_code)
+		_show_toast("Code « %s » copié !" % GameState.salon_room_code)
+	)
+	code_btns.add_child(copy_btn)
+
+	var share_btn := Button.new()
+	share_btn.text = "NOUVEAU CODE"
+	share_btn.custom_minimum_size = Vector2(170, 44)
+	UITheme.style_purple_button(share_btn, 15, 20)
+	share_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		GameState.generate_room_code()
+		_refresh_create_salon()
+		_show_toast("Nouveau code : %s" % GameState.salon_room_code)
+	)
+	code_btns.add_child(share_btn)
+
+	# Ton Pion card
+	var pion_card := PanelContainer.new()
+	pion_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pion_card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		UITheme.COL_PANEL_BG, UITheme.COL_BORDER_PURPLE, 22, 3, 18, 12, 10
+	))
+	left_col.add_child(pion_card)
+
+	var pv := VBoxContainer.new()
+	pv.alignment = BoxContainer.ALIGNMENT_CENTER
+	pv.add_theme_constant_override("separation", 10)
+	pion_card.add_child(pv)
+
+	var pion_hdr := Label.new()
+	pion_hdr.text = "TON PION (16 PERSONNAGES)"
+	UITheme.apply_label_style(pion_hdr, 20, Color(1.0, 0.88, 0.24), true, 4)
+	pv.add_child(pion_hdr)
+
+	var pion_scroll := ScrollContainer.new()
+	pion_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pion_scroll.custom_minimum_size = Vector2(0, 170)
+	pion_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	pv.add_child(pion_scroll)
+
+	var pion_grid := GridContainer.new()
+	pion_grid.columns = 4
+	pion_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pion_grid.add_theme_constant_override("h_separation", 8)
+	pion_grid.add_theme_constant_override("v_separation", 8)
+	pion_scroll.add_child(pion_grid)
+
+	_salon_pion_cards.clear()
+	_salon_pion_checks.clear()
+	for i in range(GameState.CHARACTERS.size()):
+		var ch := GameState.CHARACTERS[i]
+		var pb := Button.new()
+		pb.custom_minimum_size = Vector2(92, 92)
+		pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pb.focus_mode = Control.FOCUS_NONE
+		pb.tooltip_text = "%s — %s" % [str(ch["name"]), str(ch["style_label"])]
+
+		var iv := VBoxContainer.new()
+		iv.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		iv.alignment = BoxContainer.ALIGNMENT_CENTER
+		iv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		iv.add_theme_constant_override("separation", 2)
+		pb.add_child(iv)
+
+		var av := TextureRect.new()
+		if ResourceLoader.exists(ch["avatar"]):
+			av.texture = load(ch["avatar"])
+		av.custom_minimum_size = Vector2(58, 58)
+		av.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		av.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		av.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		av.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		iv.add_child(av)
+
+		var nl := Label.new()
+		nl.text = str(ch["name"])
+		nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		nl.clip_text = true
+		nl.custom_minimum_size = Vector2(82, 0)
+		nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		UITheme.apply_label_style(nl, 11, Color.WHITE, true, 2)
+		iv.add_child(nl)
+
+		var chk := Label.new()
+		chk.text = "✓"
+		chk.position = Vector2(6, 2)
+		UITheme.apply_label_style(chk, 18, Color(1.0, 0.90, 0.22), true, 4)
+		chk.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pb.add_child(chk)
+		_salon_pion_checks.append(chk)
+
+		var idx_copy := i
+		pb.pressed.connect(func():
+			AudioManager.play_sfx("click")
+			GameState.set_slot0_character(idx_copy)
+			GameState.save_player_profile()
+			_refresh_all_views()
+		)
+		pion_grid.add_child(pb)
+		_salon_pion_cards.append(pb)
+
+	# --- RIGHT COLUMN: PARAMÈTRES DE PARTIE ---
+	var right_col := VBoxContainer.new()
+	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_col.add_theme_constant_override("separation", 12)
+	cols.add_child(right_col)
+
+	var params_card := PanelContainer.new()
+	params_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	params_card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		UITheme.COL_PANEL_BG, UITheme.COL_BORDER_PURPLE, 22, 3, 16, 10, 10
+	))
+	right_col.add_child(params_card)
+
+	var params_scroll := ScrollContainer.new()
+	params_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	params_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	params_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	params_card.add_child(params_scroll)
+
+	var pmv := VBoxContainer.new()
+	pmv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pmv.add_theme_constant_override("separation", 6)
+	params_scroll.add_child(pmv)
+
+	var pm_hdr := Label.new()
+	pm_hdr.text = "PARAMÈTRES DE PARTIE"
+	UITheme.apply_label_style(pm_hdr, 19, Color(1.0, 0.88, 0.24), true, 4)
+	pmv.add_child(pm_hdr)
+
+	var j_lbl := Label.new()
+	j_lbl.text = "Nombre de joueurs (2 à 4)"
+	UITheme.apply_label_style(j_lbl, 13, Color(0.90, 0.92, 1.0), false, 2)
+	pmv.add_child(j_lbl)
+
+	var j_row := HBoxContainer.new()
+	j_row.add_theme_constant_override("separation", 8)
+	pmv.add_child(j_row)
+	for n in [2, 3, 4]:
+		var n_val: int = int(n)
+		var b := Button.new()
+		b.text = "%d joueurs" % n_val
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(0, 44)
+		b.pressed.connect(func():
+			AudioManager.play_sfx("click")
+			GameState.player_count = n_val
+			_refresh_create_salon()
+			_refresh_waiting_lobby()
+		)
+		j_row.add_child(b)
+		_salon_player_btns[n_val] = b
+
+	var w_lbl := Label.new()
+	w_lbl.text = "Murs de départ"
+	UITheme.apply_label_style(w_lbl, 13, Color(0.90, 0.92, 1.0), false, 2)
+	pmv.add_child(w_lbl)
+
+	var w_row := HBoxContainer.new()
+	w_row.add_theme_constant_override("separation", 8)
+	pmv.add_child(w_row)
+	for w in [5, 7, 10]:
+		var w_val: int = int(w)
+		var b := Button.new()
+		b.text = "%d murs" % w_val
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(0, 44)
+		b.pressed.connect(func():
+			AudioManager.play_sfx("click")
+			GameState.salon_walls_override = w_val
+			_refresh_create_salon()
+		)
+		w_row.add_child(b)
+		_salon_wall_btns[w_val] = b
+
+	var t_lbl := Label.new()
+	t_lbl.text = "Temps par tour"
+	UITheme.apply_label_style(t_lbl, 13, Color(0.90, 0.92, 1.0), false, 2)
+	pmv.add_child(t_lbl)
+
+	var t_row := HBoxContainer.new()
+	t_row.add_theme_constant_override("separation", 8)
+	pmv.add_child(t_row)
+	for sec in [8, 12, 15, 20]:
+		var sec_val: int = int(sec)
+		var b := Button.new()
+		b.text = "%ds" % sec_val
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(0, 44)
+		b.pressed.connect(func():
+			AudioManager.play_sfx("click")
+			GameState.salon_turn_duration = float(sec_val)
+			_refresh_create_salon()
+		)
+		t_row.add_child(b)
+		_salon_time_btns[sec_val] = b
+
+	var pow_row := HBoxContainer.new()
+	pow_row.add_theme_constant_override("separation", 10)
+	pmv.add_child(pow_row)
+
+	var pow_lbl := Label.new()
+	pow_lbl.text = "Pouvoirs & pièges"
+	pow_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITheme.apply_label_style(pow_lbl, 14, Color.WHITE, true, 3)
+	pow_row.add_child(pow_lbl)
+
+	_salon_powers_btn = Button.new()
+	_salon_powers_btn.text = "Activés"
+	_salon_powers_btn.custom_minimum_size = Vector2(142, 44)
+	_salon_powers_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		GameState.powers_enabled = not GameState.powers_enabled
+		_refresh_create_salon()
+	)
+	pow_row.add_child(_salon_powers_btn)
+
+	var role_row := HBoxContainer.new()
+	role_row.add_theme_constant_override("separation", 10)
+	pmv.add_child(role_row)
+
+	var role_lbl := Label.new()
+	role_lbl.text = "Ton rôle (J1)"
+	role_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITheme.apply_label_style(role_lbl, 14, Color.WHITE, true, 3)
+	role_row.add_child(role_lbl)
+
+	_salon_role_btn = Button.new()
+	_salon_role_btn.text = "Humain"
+	_salon_role_btn.custom_minimum_size = Vector2(142, 44)
+	_salon_role_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		var currently_bot := bool(GameState.slot_configs[0].get("is_bot", false))
+		GameState.set_all_bots_mode(not currently_bot)
+		_refresh_create_salon()
+		_refresh_waiting_lobby()
+	)
+	role_row.add_child(_salon_role_btn)
+
+	# --- ARENA SELECTOR (Aléatoire + 6 named arenas in a clean 3x2 grid) ---
+	var arena_hdr_row := HBoxContainer.new()
+	arena_hdr_row.add_theme_constant_override("separation", 8)
+	pmv.add_child(arena_hdr_row)
+
+	var arena_lbl := Label.new()
+	arena_lbl.text = "Arène de combat"
+	arena_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITheme.apply_label_style(arena_lbl, 14, Color(1.0, 0.90, 0.36), true, 3)
+	arena_hdr_row.add_child(arena_lbl)
+
+	_salon_arena_btns.clear()
+	var rand_arena_btn := Button.new()
+	rand_arena_btn.text = "🎲 Aléatoire"
+	rand_arena_btn.custom_minimum_size = Vector2(142, 44)
+	rand_arena_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		GameState.set_selected_arena(ArenaCatalog.RANDOM_ID)
+		_refresh_create_salon()
+		_refresh_waiting_lobby()
+	)
+	arena_hdr_row.add_child(rand_arena_btn)
+	_salon_arena_btns[ArenaCatalog.RANDOM_ID] = rand_arena_btn
+
+	var arena_grid := GridContainer.new()
+	arena_grid.columns = 3
+	arena_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	arena_grid.add_theme_constant_override("h_separation", 6)
+	arena_grid.add_theme_constant_override("v_separation", 6)
+	pmv.add_child(arena_grid)
+
+	for arena in ArenaCatalog.get_all_arenas():
+		var aid: String = str(arena["id"])
+		var ab := Button.new()
+		ab.text = "%s %s" % [str(arena["badge"]), str(arena["name"])]
+		ab.tooltip_text = "%s — %s" % [str(arena["name"]), str(arena["tagline"])]
+		ab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ab.custom_minimum_size = Vector2(0, 44)
+		ab.clip_text = true
+		ab.pressed.connect(func():
+			AudioManager.play_sfx("click")
+			GameState.set_selected_arena(aid)
+			_refresh_create_salon()
+			_refresh_waiting_lobby()
+		)
+		arena_grid.add_child(ab)
+		_salon_arena_btns[aid] = ab
+
+	# Bottom actions row -> Enters WAITING_LOBBY!
+	var bot_row := HBoxContainer.new()
+	bot_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	bot_row.add_theme_constant_override("separation", 18)
+	vbox.add_child(bot_row)
+
+	var back_btn := Button.new()
+	back_btn.text = "← RETOUR"
+	back_btn.custom_minimum_size = Vector2(200, 50)
+	UITheme.style_purple_button(back_btn, 20, 24)
+	back_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		_switch_view(ScreenView.HOME)
+	)
+	bot_row.add_child(back_btn)
+
+	var create_btn := Button.new()
+	create_btn.text = "+ OUVRIR LE SALON"
+	create_btn.custom_minimum_size = Vector2(340, 52)
+	UITheme.style_gold_button(create_btn, 23, 26)
+	create_btn.pressed.connect(func():
+		AudioManager.play_sfx("gift")
+		GameState.game_mode = "salon"
+		GameState.clear_ranked_overrides()
+		GameState.sync_profile_to_slot0()
+		_lobby_return_view = ScreenView.CREATE_SALON
+		_lobby_host_ready = true
+		_lobby_rivals_ready = [true, true, true]
+		_reset_lobby_chat()
+		_switch_view(ScreenView.WAITING_LOBBY)
+	)
+	bot_row.add_child(create_btn)
+
+	return root
+
+func _compact_btn_padding(btn: Button, pad_h: int = 10, pad_v: int = 4) -> void:
+	for state_name in ["normal", "hover", "pressed", "disabled"]:
+		var sb := btn.get_theme_stylebox(state_name)
+		if sb is StyleBoxFlat:
+			var flat: StyleBoxFlat = sb as StyleBoxFlat
+			flat.content_margin_left = pad_h
+			flat.content_margin_right = pad_h
+			flat.content_margin_top = pad_v
+			flat.content_margin_bottom = pad_v
+
+func _refresh_create_salon() -> void:
+	_salon_code_lbl.text = GameState.salon_room_code
+	for n in _salon_player_btns:
+		var b: Button = _salon_player_btns[n]
+		if n == GameState.player_count:
+			UITheme.style_cyan_button(b, 14, 14)
+		else:
+			UITheme.style_button(b, Color(0.18, 0.11, 0.42), Color(0.45, 0.32, 0.82), 14, 14)
+		_compact_btn_padding(b, 10, 4)
+
+	var eff_walls := GameState.salon_walls_override if GameState.salon_walls_override > 0 else GameState.get_starting_walls_per_player()
+	for w in _salon_wall_btns:
+		var b: Button = _salon_wall_btns[w]
+		if w == eff_walls:
+			UITheme.style_cyan_button(b, 14, 14)
+		else:
+			UITheme.style_button(b, Color(0.18, 0.11, 0.42), Color(0.45, 0.32, 0.82), 14, 14)
+		_compact_btn_padding(b, 10, 4)
+
+	var eff_sec := int(roundf(GameState.salon_turn_duration))
+	for sec in _salon_time_btns:
+		var b: Button = _salon_time_btns[sec]
+		if sec == eff_sec:
+			UITheme.style_cyan_button(b, 14, 14)
+		else:
+			UITheme.style_button(b, Color(0.18, 0.11, 0.42), Color(0.45, 0.32, 0.82), 14, 14)
+		_compact_btn_padding(b, 10, 4)
+
+	if GameState.powers_enabled:
+		_salon_powers_btn.text = "Activés"
+		UITheme.style_green_button(_salon_powers_btn, 15, 16)
+	else:
+		_salon_powers_btn.text = "Désactivés"
+		UITheme.style_red_button(_salon_powers_btn, 15, 16)
+	_compact_btn_padding(_salon_powers_btn, 12, 4)
+
+	if _salon_role_btn != null and not GameState.slot_configs.is_empty():
+		var slot0_bot := bool(GameState.slot_configs[0].get("is_bot", false))
+		if slot0_bot:
+			_salon_role_btn.text = "Bots seuls"
+			UITheme.style_cyan_button(_salon_role_btn, 15, 16)
+		else:
+			_salon_role_btn.text = "Humain"
+			UITheme.style_green_button(_salon_role_btn, 15, 16)
+		_compact_btn_padding(_salon_role_btn, 12, 4)
+
+	for aid in _salon_arena_btns:
+		var ab: Button = _salon_arena_btns[aid]
+		var is_sel: bool = (str(aid) == GameState.selected_arena_id)
+		if str(aid) == ArenaCatalog.RANDOM_ID:
+			if is_sel:
+				UITheme.style_gold_button(ab, 14, 14)
+			else:
+				UITheme.style_button(ab, Color(0.18, 0.11, 0.42), Color(0.55, 0.44, 0.88), 14, 14)
+			_compact_btn_padding(ab, 10, 4)
+		else:
+			var a := ArenaCatalog.get_arena(str(aid))
+			var col: Color = a["ui_color"]
+			var acc: Color = a["ui_accent"]
+			if is_sel:
+				UITheme.style_button(ab, col, acc, 12, 13, true, false)
+			else:
+				UITheme.style_button(ab, Color(0.16, 0.10, 0.38), Color(col.r, col.g, col.b, 0.65), 12, 13, false, false)
+			_compact_btn_padding(ab, 8, 4)
+
+	var sel_char := int(GameState.player_profile.get("avatar_index", 0))
+	for i in range(_salon_pion_cards.size()):
+		var is_sel := (i == sel_char)
+		_salon_pion_checks[i].visible = is_sel
+		var ch := GameState.CHARACTERS[i]
+		UITheme.style_button(
+			_salon_pion_cards[i],
+			Color(0.24, 0.14, 0.56) if is_sel else Color(0.16, 0.09, 0.36),
+			UITheme.COL_BORDER_GOLD if is_sel else Color(ch["color"].r, ch["color"].g, ch["color"].b, 0.55),
+			18, 16
+		)
+
+# ==============================================================================
+# 2B. JOIN SALON SCREEN (REJOINDRE UN SALON - CODE + QR)
+# ==============================================================================
+
+func _build_join_salon_view() -> Control:
+	var root := Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.visible = false
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 36)
+	margin.add_theme_constant_override("margin_right", 36)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 14)
+	root.add_child(margin)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	margin.add_child(vbox)
+
+	vbox.add_child(_make_subscreen_topbar(func(): _switch_view(ScreenView.HOME)))
+	vbox.add_child(UITheme.make_banner_header("REJOINDRE UN", "SALON", 30))
+
+	var sub_lbl := Label.new()
+	sub_lbl.text = "Entre le code à 4 caractères ou scanne le QR Code pour rejoindre tes amis !"
+	sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITheme.apply_label_style(sub_lbl, 16, Color(0.90, 0.92, 1.0), false, 2)
+	vbox.add_child(sub_lbl)
+
+	# Side-by-side cards: AVEC UN CODE | OU | AVEC UN QR CODE
+	var cards_row := HBoxContainer.new()
+	cards_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cards_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	cards_row.add_theme_constant_override("separation", 18)
+	vbox.add_child(cards_row)
+
+	# Left card: Code
+	var code_card := PanelContainer.new()
+	code_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	code_card.custom_minimum_size = Vector2(360, 0)
+	code_card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		UITheme.COL_PANEL_BG, UITheme.COL_BORDER_PURPLE, 24, 3, 24, 20, 12
+	))
+	cards_row.add_child(code_card)
+
+	var cv := VBoxContainer.new()
+	cv.alignment = BoxContainer.ALIGNMENT_CENTER
+	cv.add_theme_constant_override("separation", 14)
+	code_card.add_child(cv)
+
+	var chdr := Label.new()
+	chdr.text = "Avec un code"
+	chdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITheme.apply_label_style(chdr, 24, Color(1.0, 0.90, 0.30), true, 3)
+	cv.add_child(chdr)
+
+	_join_code_edit = LineEdit.new()
+	_join_code_edit.placeholder_text = "Ex : K7MA"
+	_join_code_edit.max_length = 4
+	_join_code_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_join_code_edit.custom_minimum_size = Vector2(240, 62)
+	_join_code_edit.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	cv.add_child(_join_code_edit)
+
+	var go_btn := Button.new()
+	go_btn.text = "REJOINDRE"
+	go_btn.custom_minimum_size = Vector2(240, 56)
+	go_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	UITheme.style_purple_button(go_btn, 22, 26)
+	go_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		var code := _join_code_edit.text.strip_edges().to_upper()
+		if code.length() < 4:
+			_join_err_panel.visible = true
+			return
+		_enter_lobby_with_code(code)
+	)
+	cv.add_child(go_btn)
+
+	# Middle OU badge
+	var ou_pill := PanelContainer.new()
+	ou_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ou_pill.custom_minimum_size = Vector2(58, 58)
+	ou_pill.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		Color(0.22, 0.11, 0.52, 0.98), UITheme.COL_BORDER_LAVENDER, 29, 3, 8, 8, 6
+	))
+	cards_row.add_child(ou_pill)
+	var ou_lbl := Label.new()
+	ou_lbl.text = "OU"
+	ou_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITheme.apply_label_style(ou_lbl, 20, Color.WHITE, true, 3)
+	ou_pill.add_child(ou_lbl)
+
+	# Right card: QR Code (gold neon border)
+	var qr_card := PanelContainer.new()
+	qr_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	qr_card.custom_minimum_size = Vector2(360, 0)
+	qr_card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		UITheme.COL_PANEL_BG, UITheme.COL_BORDER_GOLD, 24, 3, 24, 20, 12
+	))
+	cards_row.add_child(qr_card)
+
+	var qv := VBoxContainer.new()
+	qv.alignment = BoxContainer.ALIGNMENT_CENTER
+	qv.add_theme_constant_override("separation", 12)
+	qr_card.add_child(qv)
+
+	var qhdr := Label.new()
+	qhdr.text = "Avec un QR Code"
+	qhdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITheme.apply_label_style(qhdr, 24, Color(1.0, 0.90, 0.30), true, 3)
+	qv.add_child(qhdr)
+
+	qv.add_child(UITheme.make_qr_code_widget("K7MA", 118))
+
+	var scan_btn := Button.new()
+	scan_btn.text = "SCANNER QR (K7MA)"
+	scan_btn.custom_minimum_size = Vector2(240, 54)
+	scan_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	UITheme.style_gold_button(scan_btn, 19, 26)
+	scan_btn.pressed.connect(func():
+		AudioManager.play_sfx("gift")
+		_enter_lobby_with_code("K7MA")
+	)
+	qv.add_child(scan_btn)
+
+	# Inline invalid-code warning banner
+	_join_err_panel = PanelContainer.new()
+	_join_err_panel.visible = false
+	_join_err_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_join_err_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		Color(0.32, 0.08, 0.22, 0.96), Color(1.0, 0.34, 0.38), 18, 2, 22, 10, 6
+	))
+	vbox.add_child(_join_err_panel)
+
+	var err_lbl := Label.new()
+	err_lbl.text = "⚠  Code invalide ? Entre un code à 4 caractères (ex : K7MA) ou scanne le QR Code."
+	UITheme.apply_label_style(err_lbl, 15, Color(1.0, 0.84, 0.84), false, 2)
+	_join_err_panel.add_child(err_lbl)
+
+	var back_home := Button.new()
+	back_home.text = "← RETOUR À L'ACCUEIL"
+	back_home.custom_minimum_size = Vector2(280, 54)
+	back_home.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	UITheme.style_purple_button(back_home, 20, 26)
+	back_home.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		_switch_view(ScreenView.HOME)
+	)
+	vbox.add_child(back_home)
+
+	return root
+
+func _enter_lobby_with_code(code: String) -> void:
+	GameState.salon_room_code = code
+	GameState.game_mode = "salon"
+	GameState.clear_ranked_overrides()
+	GameState.sync_profile_to_slot0()
+	_join_err_panel.visible = false
+	_lobby_return_view = ScreenView.HOME
+	_lobby_host_ready = true
+	_lobby_rivals_ready = [true, true, true]
+	_reset_lobby_chat()
+	_switch_view(ScreenView.WAITING_LOBBY)
+	_show_toast("Salon %s rejoint !" % code)
+
+# ==============================================================================
+# 2C. WAITING LOBBY SCREEN (SALON D'ATTENTE K7MA)
+# ==============================================================================
+
+func _build_waiting_lobby_view() -> Control:
+	var root := Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.visible = false
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 28)
+	margin.add_theme_constant_override("margin_right", 28)
+	margin.add_theme_constant_override("margin_top", 10)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	root.add_child(margin)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+	margin.add_child(vbox)
+
+	vbox.add_child(_make_subscreen_topbar(func(): _switch_view(_lobby_return_view)))
+
+	# Title + status + rules summary strip
+	var hdr_strip := PanelContainer.new()
+	hdr_strip.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		Color(0.12, 0.06, 0.32, 0.96), UITheme.COL_BORDER_GOLD, 18, 2, 18, 8, 8
+	))
+	vbox.add_child(hdr_strip)
+
+	var hdr_row := HBoxContainer.new()
+	hdr_row.add_theme_constant_override("separation", 18)
+	hdr_strip.add_child(hdr_row)
+
+	_lobby_title_lbl = Label.new()
+	_lobby_title_lbl.text = "SALON K7MA"
+	UITheme.apply_label_style(_lobby_title_lbl, 26, Color(1.0, 0.88, 0.24), true, 4)
+	hdr_row.add_child(_lobby_title_lbl)
+
+	_lobby_status_lbl = Label.new()
+	_lobby_status_lbl.text = "● Tous prêts !"
+	_lobby_status_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITheme.apply_label_style(_lobby_status_lbl, 16, Color(0.45, 1.0, 0.62), true, 2)
+	hdr_row.add_child(_lobby_status_lbl)
+
+	_lobby_rules_lbl = Label.new()
+	_lobby_rules_lbl.text = "4 joueurs  •  5 murs  •  12s/tour  •  Pouvoirs Activés"
+	UITheme.apply_label_style(_lobby_rules_lbl, 15, Color(0.84, 0.92, 1.0), false, 2)
+	hdr_row.add_child(_lobby_rules_lbl)
+
+	# 2-column body: Left = Player Slots | Right = Invite & QR + Chat
+	var cols := HBoxContainer.new()
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cols.add_theme_constant_override("separation", 16)
+	vbox.add_child(cols)
+
+	# Left: Player Slots
+	var slots_card := PanelContainer.new()
+	slots_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slots_card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		UITheme.COL_PANEL_BG, UITheme.COL_BORDER_PURPLE, 22, 3, 16, 12, 10
+	))
+	cols.add_child(slots_card)
+
+	var sv := VBoxContainer.new()
+	sv.add_theme_constant_override("separation", 8)
+	slots_card.add_child(sv)
+
+	var shdr_row := HBoxContainer.new()
+	shdr_row.add_theme_constant_override("separation", 8)
+	sv.add_child(shdr_row)
+
+	var shdr := Label.new()
+	shdr.text = "JOUEURS DU SALON"
+	shdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITheme.apply_label_style(shdr, 18, Color(1.0, 0.88, 0.24), true, 3)
+	shdr_row.add_child(shdr)
+
+	_lobby_player_btns.clear()
+	for pcount in [2, 3, 4]:
+		var pc_val: int = int(pcount)
+		var pcb := Button.new()
+		pcb.text = "%dJ" % pc_val
+		pcb.custom_minimum_size = Vector2(56, 44)
+		pcb.pressed.connect(func():
+			AudioManager.play_sfx("click")
+			GameState.player_count = pc_val
+			_refresh_create_salon()
+			_refresh_waiting_lobby()
+		)
+		shdr_row.add_child(pcb)
+		_lobby_player_btns[pc_val] = pcb
+
+	_lobby_slots_box = VBoxContainer.new()
+	_lobby_slots_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_lobby_slots_box.add_theme_constant_override("separation", 8)
+	sv.add_child(_lobby_slots_box)
+
+	# Right: Invite card + Chat card
+	var right_col := VBoxContainer.new()
+	right_col.custom_minimum_size = Vector2(430, 0)
+	right_col.add_theme_constant_override("separation", 10)
+	cols.add_child(right_col)
+
+	var invite_card := PanelContainer.new()
+	invite_card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		UITheme.COL_PANEL_BG, UITheme.COL_CYAN_TOP, 20, 2, 14, 10, 8
+	))
+	right_col.add_child(invite_card)
+
+	var inv_row := HBoxContainer.new()
+	inv_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	inv_row.add_theme_constant_override("separation", 12)
+	invite_card.add_child(inv_row)
+
+	var inv_left := VBoxContainer.new()
+	inv_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inv_left.alignment = BoxContainer.ALIGNMENT_CENTER
+	inv_left.add_theme_constant_override("separation", 6)
+	inv_row.add_child(inv_left)
+
+	var inv_hdr := Label.new()
+	inv_hdr.text = "INVITER DES AMIS"
+	UITheme.apply_label_style(inv_hdr, 16, Color(0.55, 0.94, 1.0), true, 2)
+	inv_left.add_child(inv_hdr)
+
+	_lobby_code_lbl = Label.new()
+	_lobby_code_lbl.text = "Code : K7MA"
+	UITheme.apply_label_style(_lobby_code_lbl, 24, Color(1.0, 0.90, 0.28), true, 3)
+	inv_left.add_child(_lobby_code_lbl)
+
+	var inv_btns := HBoxContainer.new()
+	inv_btns.add_theme_constant_override("separation", 8)
+	inv_left.add_child(inv_btns)
+
+	var cp_btn := Button.new()
+	cp_btn.text = "COPIER"
+	cp_btn.custom_minimum_size = Vector2(115, 38)
+	UITheme.style_purple_button(cp_btn, 14, 16)
+	cp_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		DisplayServer.clipboard_set(GameState.salon_room_code)
+		_show_toast("Code %s copié !" % GameState.salon_room_code)
+	)
+	inv_btns.add_child(cp_btn)
+
+	var sh_btn := Button.new()
+	sh_btn.text = "PARTAGER"
+	sh_btn.custom_minimum_size = Vector2(125, 38)
+	UITheme.style_cyan_button(sh_btn, 14, 16)
+	sh_btn.pressed.connect(func():
+		AudioManager.play_sfx("gift")
+		DisplayServer.clipboard_set("Rejoins mon salon Mawa Rivals ! Code : %s" % GameState.salon_room_code)
+		_show_toast("Lien d'invitation copié !")
+	)
+	inv_btns.add_child(sh_btn)
+
+	_lobby_qr_holder = CenterContainer.new()
+	inv_row.add_child(_lobby_qr_holder)
+
+	# Chat card
+	var chat_card := PanelContainer.new()
+	chat_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	chat_card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		UITheme.COL_PANEL_BG, UITheme.COL_BORDER_PURPLE, 20, 2, 14, 10, 8
+	))
+	right_col.add_child(chat_card)
+
+	var chv := VBoxContainer.new()
+	chv.add_theme_constant_override("separation", 6)
+	chat_card.add_child(chv)
+
+	var ch_hdr := Label.new()
+	ch_hdr.text = "CHAT DU SALON"
+	UITheme.apply_label_style(ch_hdr, 15, Color(0.84, 0.88, 1.0), true, 2)
+	chv.add_child(ch_hdr)
+
+	_lobby_chat_scroll = ScrollContainer.new()
+	_lobby_chat_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_lobby_chat_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	chv.add_child(_lobby_chat_scroll)
+
+	_lobby_chat_box = VBoxContainer.new()
+	_lobby_chat_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_lobby_chat_box.add_theme_constant_override("separation", 4)
+	_lobby_chat_scroll.add_child(_lobby_chat_box)
+
+	var chat_in := HBoxContainer.new()
+	chat_in.add_theme_constant_override("separation", 8)
+	chv.add_child(chat_in)
+
+	_lobby_chat_edit = LineEdit.new()
+	_lobby_chat_edit.placeholder_text = "Écrire un message..."
+	_lobby_chat_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_lobby_chat_edit.custom_minimum_size = Vector2(0, 40)
+	_lobby_chat_edit.text_submitted.connect(func(_t: String): _send_lobby_chat())
+	chat_in.add_child(_lobby_chat_edit)
+
+	var send_btn := Button.new()
+	send_btn.text = "➤"
+	UITheme.style_circle_button(send_btn, 42)
+	send_btn.pressed.connect(_send_lobby_chat)
+	chat_in.add_child(send_btn)
+
+	# Bottom CTA: DÉMARRER LA PARTIE
+	var bot_row := HBoxContainer.new()
+	bot_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	bot_row.add_theme_constant_override("separation", 18)
+	vbox.add_child(bot_row)
+
+	var start_btn := Button.new()
+	start_btn.text = "🏁  DÉMARRER LA PARTIE"
+	start_btn.custom_minimum_size = Vector2(390, 62)
+	UITheme.style_gold_button(start_btn, 25, 30)
+	start_btn.pressed.connect(func():
+		AudioManager.play_sfx("victory", 0.05, 0.7)
+		GameState.game_mode = "salon"
+		GameState.sync_profile_to_slot0()
+		_start_loading_to_arena("SALON %s" % GameState.salon_room_code)
+	)
+	bot_row.add_child(start_btn)
+
+	return root
+
+func _reset_lobby_chat() -> void:
+	if _lobby_chat_box == null:
+		return
+	for c in _lobby_chat_box.get_children():
+		c.queue_free()
+	_append_lobby_chat("Système", "Bienvenue dans le salon %s !" % GameState.salon_room_code, Color(0.55, 0.94, 1.0))
+	_append_lobby_chat("NinjaAlex", "Prêt pour la bagarre !", Color(1.0, 0.56, 0.36))
+
+func _append_lobby_chat(sender: String, msg: String, col: Color) -> void:
+	var lbl := Label.new()
+	lbl.text = "%s : %s" % [sender, msg]
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITheme.apply_label_style(lbl, 14, col, false, 2)
+	_lobby_chat_box.add_child(lbl)
+
+func _send_lobby_chat() -> void:
+	var txt := _lobby_chat_edit.text.strip_edges()
+	if txt.is_empty():
+		return
+	AudioManager.play_sfx("click")
+	_lobby_chat_edit.text = ""
+	_append_lobby_chat(GameState.get_player_pseudo(), txt, Color(1.0, 0.96, 0.72))
+	var bot_name := LOBBY_BOT_NAMES[randi() % LOBBY_BOT_NAMES.size()]
+	var reply := LOBBY_BOT_REPLIES[randi() % LOBBY_BOT_REPLIES.size()]
+	_append_lobby_chat(bot_name, reply, Color(0.76, 0.92, 1.0))
+
+func _refresh_waiting_lobby() -> void:
+	if _lobby_slots_box == null:
+		return
+	_lobby_title_lbl.text = "SALON %s" % GameState.salon_room_code
+	_lobby_code_lbl.text = "Code : %s" % GameState.salon_room_code
+	var pow_txt := "Pouvoirs Activés" if GameState.powers_enabled else "Sans pouvoirs"
+	_lobby_rules_lbl.text = "%d joueurs  •  %d murs  •  %ds/tour  •  %s  •  Arène : %s" % [
+		GameState.player_count,
+		GameState.get_starting_walls_per_player(),
+		int(roundf(GameState.get_turn_duration())),
+		pow_txt,
+		GameState.get_selected_arena_label(),
+	]
+
+	for pc in _lobby_player_btns:
+		var pcb: Button = _lobby_player_btns[pc]
+		if int(pc) == GameState.player_count:
+			UITheme.style_cyan_button(pcb, 15, 14)
+		else:
+			UITheme.style_button(pcb, Color(0.18, 0.11, 0.42), Color(0.45, 0.32, 0.82), 15, 14)
+
+	for c in _lobby_qr_holder.get_children():
+		c.queue_free()
+	_lobby_qr_holder.add_child(UITheme.make_qr_code_widget(GameState.salon_room_code, 84))
+
+	for c in _lobby_slots_box.get_children():
+		c.queue_free()
+
+	var all_ready := _lobby_host_ready
+	var slots := GameState.get_active_slots()
+	for i in range(slots.size()):
+		var s: Dictionary = slots[i]
+		var is_host := (i == 0)
+		var is_ready := _lobby_host_ready if is_host else _lobby_rivals_ready[i - 1]
+		if not is_ready:
+			all_ready = false
+
+		var row_card := PanelContainer.new()
+		row_card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+			Color(0.18, 0.10, 0.44, 0.96), s["color"], 18, 2, 12, 8, 4
+		))
+		_lobby_slots_box.add_child(row_card)
+
+		var rh := HBoxContainer.new()
+		rh.add_theme_constant_override("separation", 12)
+		row_card.add_child(rh)
+
+		var bar := ColorRect.new()
+		bar.custom_minimum_size = Vector2(6, 52)
+		bar.color = s["color"]
+		rh.add_child(bar)
+
+		var av_3d := PawnPreview3D.new()
+		av_3d.configure_preview(128, false)
+		av_3d.custom_minimum_size = Vector2(60, 60)
+		rh.add_child(av_3d)
+		var slot_cos: Dictionary = s.get("cosmetics", GameState.get_cosmetics_for_slot_index(i))
+		av_3d.set_preview_character(str(s["char_id"]), slot_cos, false, false)
+
+		var nv := VBoxContainer.new()
+		nv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nv.alignment = BoxContainer.ALIGNMENT_CENTER
+		nv.add_theme_constant_override("separation", 2)
+		rh.add_child(nv)
+
+		var n_lbl := Label.new()
+		var slot_is_bot := bool(s["is_bot"])
+		if is_host:
+			n_lbl.text = ("Bot %s" % s["name"]) if slot_is_bot else GameState.get_player_pseudo()
+		else:
+			n_lbl.text = LOBBY_BOT_NAMES[(i - 1) % LOBBY_BOT_NAMES.size()] if slot_is_bot else ("Joueur %d" % (i + 1))
+		UITheme.apply_label_style(n_lbl, 19, Color.WHITE, true, 3)
+		nv.add_child(n_lbl)
+
+		var sub := Label.new()
+		if is_host:
+			sub.text = ("👑 Hôte (Bot)  •  %s" % s["name"]) if slot_is_bot else ("👑 Hôte (Humain)  •  %s" % s["name"])
+		else:
+			sub.text = ("🤖 Bot  •  %s" % s["name"]) if slot_is_bot else ("👤 Joueur local  •  %s" % s["name"])
+		UITheme.apply_label_style(sub, 13, Color(1.0, 0.88, 0.34) if is_host else Color(0.80, 0.86, 1.0), false, 2)
+		nv.add_child(sub)
+
+		if is_host:
+			var style_short := Button.new()
+			style_short.text = "✨"
+			style_short.tooltip_text = "Compose ton style"
+			style_short.custom_minimum_size = Vector2(44, 40)
+			UITheme.style_cyan_button(style_short, 16, 14)
+			style_short.pressed.connect(func():
+				AudioManager.play_sfx("click")
+				_switch_view(ScreenView.PROFIL)
+			)
+			rh.add_child(style_short)
+
+		var char_btn := Button.new()
+		char_btn.text = "🎭"
+		char_btn.tooltip_text = "Changer de personnage"
+		char_btn.custom_minimum_size = Vector2(44, 40)
+		UITheme.style_purple_button(char_btn, 16, 14)
+		var slot_char_idx := i
+		char_btn.pressed.connect(func():
+			AudioManager.play_sfx("click")
+			GameState.cycle_slot_character(slot_char_idx, 1)
+			if slot_char_idx == 0:
+				GameState.save_player_profile()
+			_refresh_all_views()
+		)
+		rh.add_child(char_btn)
+
+		var mode_btn := Button.new()
+		mode_btn.text = "Bot" if slot_is_bot else "Humain"
+		mode_btn.tooltip_text = "Basculer entre Humain et Bot"
+		mode_btn.custom_minimum_size = Vector2(88, 40)
+		if slot_is_bot:
+			UITheme.style_purple_button(mode_btn, 14, 16)
+		else:
+			UITheme.style_green_button(mode_btn, 14, 16)
+		var slot_idx := i
+		mode_btn.pressed.connect(func():
+			AudioManager.play_sfx("click")
+			GameState.slot_configs[slot_idx]["is_bot"] = not bool(GameState.slot_configs[slot_idx]["is_bot"])
+			_refresh_create_salon()
+			_refresh_waiting_lobby()
+		)
+		rh.add_child(mode_btn)
+
+		var rdy_btn := Button.new()
+		rdy_btn.custom_minimum_size = Vector2(124, 42)
+		UITheme.style_toggle_button(rdy_btn, is_ready, "✓ Prêt", "En attente", 15)
+		var idx_copy := i
+		rdy_btn.pressed.connect(func():
+			AudioManager.play_sfx("click")
+			if idx_copy == 0:
+				_lobby_host_ready = not _lobby_host_ready
+			else:
+				_lobby_rivals_ready[idx_copy - 1] = not _lobby_rivals_ready[idx_copy - 1]
+			_refresh_waiting_lobby()
+		)
+		rh.add_child(rdy_btn)
+
+	if GameState.is_spectator_match():
+		_lobby_status_lbl.text = "● Mode Spectateur (Bots seuls) — Prêt !" if all_ready else "● Mode Spectateur — En attente..."
+	else:
+		_lobby_status_lbl.text = "● Tous prêts !" if all_ready else "● En attente de joueurs..."
+
+# ==============================================================================
+# 2D. LOADING MATCH SCREEN (ÉCRAN DE CHARGEMENT AVANT L'ARÈNE 3D)
+# ==============================================================================
+
+func _build_loading_match_view() -> Control:
+	var root := Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.visible = false
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_child(center)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(820, 440)
+	card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		Color(0.12, 0.06, 0.34, 0.98), UITheme.COL_BORDER_GOLD, 26, 3, 28, 22, 18
+	))
+	center.add_child(card)
+
+	var lv := VBoxContainer.new()
+	lv.alignment = BoxContainer.ALIGNMENT_CENTER
+	lv.add_theme_constant_override("separation", 16)
+	card.add_child(lv)
+
+	var logo := TextureRect.new()
+	if ResourceLoader.exists("res://assets/ui/logo_mawa_rivals.png"):
+		logo.texture = load("res://assets/ui/logo_mawa_rivals.png")
+	logo.custom_minimum_size = Vector2(210, 74)
+	logo.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	lv.add_child(logo)
+
+	_load_mode_lbl = Label.new()
+	_load_mode_lbl.text = "PRÉPARATION DE L'ARÈNE"
+	_load_mode_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITheme.apply_label_style(_load_mode_lbl, 25, Color(1.0, 0.88, 0.24), true, 4)
+	lv.add_child(_load_mode_lbl)
+
+	_load_arena_panel = PanelContainer.new()
+	_load_arena_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_load_arena_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		Color(0.18, 0.10, 0.44, 0.96), UITheme.COL_BORDER_GOLD, 16, 2, 14, 6, 6
+	))
+	lv.add_child(_load_arena_panel)
+
+	var arena_row := HBoxContainer.new()
+	arena_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	arena_row.add_theme_constant_override("separation", 12)
+	_load_arena_panel.add_child(arena_row)
+
+	_load_arena_thumb = TextureRect.new()
+	_load_arena_thumb.custom_minimum_size = Vector2(72, 40)
+	_load_arena_thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_load_arena_thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	arena_row.add_child(_load_arena_thumb)
+
+	_load_arena_lbl = Label.new()
+	_load_arena_lbl.text = "☁  ARÈNE : CIEL ÉTERNEL"
+	UITheme.apply_label_style(_load_arena_lbl, 17, Color.WHITE, true, 3)
+	arena_row.add_child(_load_arena_lbl)
+
+	_load_rivals_row = HBoxContainer.new()
+	_load_rivals_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_load_rivals_row.add_theme_constant_override("separation", 14)
+	lv.add_child(_load_rivals_row)
+
+	_load_status_lbl = Label.new()
+	_load_status_lbl.text = "Chargement du labyrinthe 3D..."
+	_load_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITheme.apply_label_style(_load_status_lbl, 17, Color(0.68, 0.96, 1.0), true, 2)
+	lv.add_child(_load_status_lbl)
+
+	_load_bar = ProgressBar.new()
+	_load_bar.min_value = 0.0
+	_load_bar.max_value = 100.0
+	_load_bar.value = 0.0
+	_load_bar.show_percentage = false
+	_load_bar.custom_minimum_size = Vector2(580, 22)
+	_load_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	lv.add_child(_load_bar)
+
+	_load_tip_lbl = Label.new()
+	_load_tip_lbl.text = LOADING_TIPS[0]
+	_load_tip_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_load_tip_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UITheme.apply_label_style(_load_tip_lbl, 15, Color(0.90, 0.88, 1.0), false, 2)
+	lv.add_child(_load_tip_lbl)
+
+	return root
+
+func _start_loading_to_arena(mode_title: String) -> void:
+	if _is_searching:
+		return
+	_is_searching = true
+	var arena := GameState.resolve_active_arena()
+	_load_mode_lbl.text = mode_title
+	if _load_arena_lbl != null:
+		_load_arena_lbl.text = "%s  ARÈNE : %s  —  %s" % [
+			str(arena["badge"]),
+			str(arena["name"]).to_upper(),
+			str(arena["tagline"]),
+		]
+	if _load_arena_thumb != null:
+		var bp: String = str(arena["backdrop_path"])
+		if ResourceLoader.exists(bp):
+			_load_arena_thumb.texture = load(bp)
+	if _load_arena_panel != null:
+		var acol: Color = arena["ui_color"]
+		var aacc: Color = arena["ui_accent"]
+		_load_arena_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+			Color(acol.r * 0.35, acol.g * 0.35, acol.b * 0.35, 0.96), aacc, 16, 2, 14, 6, 6
+		))
+	_load_tip_lbl.text = LOADING_TIPS[randi() % LOADING_TIPS.size()]
+	_load_bar.value = 0.0
+	for c in _load_rivals_row.get_children():
+		c.queue_free()
+
+	_switch_view(ScreenView.LOADING_MATCH)
+
+	GameState.sync_profile_to_slot0()
+	GameState.ensure_unique_slot_characters()
+	var active := GameState.get_active_slots()
+	for idx in range(active.size()):
+		var p: Dictionary = active[idx]
+		var pcard := PanelContainer.new()
+		pcard.custom_minimum_size = Vector2(166, 140)
+		pcard.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+			Color(0.18, 0.10, 0.44, 0.96), p["color"], 18, 3, 10, 8, 6
+		))
+		var pv := VBoxContainer.new()
+		pv.alignment = BoxContainer.ALIGNMENT_CENTER
+		pv.add_theme_constant_override("separation", 4)
+		pcard.add_child(pv)
+
+		var av_3d := PawnPreview3D.new()
+		av_3d.configure_preview(144, false)
+		av_3d.custom_minimum_size = Vector2(72, 72)
+		av_3d.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		pv.add_child(av_3d)
+		var p_cos: Dictionary = p.get("cosmetics", GameState.get_cosmetics_for_slot_index(idx))
+		av_3d.set_preview_character(str(p["char_id"]), p_cos, false, true)
+
+		var nl := Label.new()
+		nl.text = str(p["display_name"])
+		nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		UITheme.apply_label_style(nl, 15, p["accent"], true, 2)
+		pv.add_child(nl)
+
+		var gl := Label.new()
+		gl.text = "Objectif : %s" % str(p["goal_label"])
+		gl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		UITheme.apply_label_style(gl, 12, Color(0.86, 0.90, 1.0), false, 1)
+		pv.add_child(gl)
+
+		_load_rivals_row.add_child(pcard)
+
+	var steps := [
+		[28.0, "Chargement de %s..." % str(arena["name"])],
+		[64.0, "Génération des cases cadeaux mystères (?)..."],
+		[100.0, "%s est prête ! C'est parti !" % str(arena["name"])],
+	]
+	for st in steps:
+		_load_status_lbl.text = str(st[1])
+		var tw := create_tween()
+		tw.tween_property(_load_bar, "value", float(st[0]), 0.34).set_ease(Tween.EASE_OUT)
+		await tw.finished
+		if not is_inside_tree():
+			return
+
+	await get_tree().create_timer(0.16).timeout
+	if is_inside_tree():
+		get_tree().change_scene_to_file("res://scenes/GameArena.tscn")
+
+# ==============================================================================
+# 3. MON PROFIL / COMPOSE TON STYLE (+ HISTORIQUE DES PARTIES)
+# ==============================================================================
+
+func _build_profil_view() -> Control:
+	var root := Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.visible = false
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 24)
+	margin.add_theme_constant_override("margin_right", 24)
+	margin.add_theme_constant_override("margin_top", 10)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	root.add_child(margin)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+	margin.add_child(vbox)
+
+	vbox.add_child(_make_subscreen_topbar(func(): _switch_view(ScreenView.HOME)))
+	vbox.add_child(UITheme.make_banner_header("COMPOSE", "TON STYLE", 28))
+
+	var cols := HBoxContainer.new()
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cols.add_theme_constant_override("separation", 16)
+	vbox.add_child(cols)
+
+	# --- LEFT: LIVE 3D ROTATABLE CHARACTER STUDIO + PSEUDO + XP ---
+	var left_card := PanelContainer.new()
+	left_card.custom_minimum_size = Vector2(396, 0)
+	left_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left_card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		UITheme.COL_PANEL_BG, UITheme.COL_BORDER_GOLD, 22, 3, 16, 10, 10
+	))
+	cols.add_child(left_card)
+
+	var lv := VBoxContainer.new()
+	lv.alignment = BoxContainer.ALIGNMENT_CENTER
+	lv.add_theme_constant_override("separation", 6)
+	left_card.add_child(lv)
+
+	_prof_char_name_lbl = Label.new()
+	_prof_char_name_lbl.text = "BlueMaster • Mascotte Bleue"
+	_prof_char_name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITheme.apply_label_style(_prof_char_name_lbl, 16, Color(1.0, 0.90, 0.42), true, 3)
+	lv.add_child(_prof_char_name_lbl)
+
+	var preview_row := HBoxContainer.new()
+	preview_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	preview_row.add_theme_constant_override("separation", 8)
+	lv.add_child(preview_row)
+
+	var prev_btn := Button.new()
+	prev_btn.text = "←"
+	prev_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	UITheme.style_circle_button(prev_btn, 44)
+	prev_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		var idx := posmod(int(GameState.player_profile.get("avatar_index", 0)) - 1, GameState.CHARACTERS.size())
+		GameState.set_slot0_character(idx)
+		GameState.save_player_profile()
+		_refresh_all_views()
+		if _prof_preview_3d != null:
+			_prof_preview_3d.play_equip_reaction("happy")
+	)
+	preview_row.add_child(prev_btn)
+
+	var stage_holder := Control.new()
+	stage_holder.custom_minimum_size = Vector2(236, 214)
+	stage_holder.clip_contents = true
+	preview_row.add_child(stage_holder)
+
+	var mini_podium := TextureRect.new()
+	if ResourceLoader.exists("res://assets/ui/podium_stage.png"):
+		mini_podium.texture = load("res://assets/ui/podium_stage.png")
+	mini_podium.position = Vector2(-12, 136)
+	mini_podium.size = Vector2(260, 82)
+	mini_podium.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	mini_podium.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	mini_podium.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stage_holder.add_child(mini_podium)
+
+	_prof_preview_3d = PawnPreview3D.new()
+	_prof_preview_3d.configure_preview(340, true)
+	_prof_preview_3d.position = Vector2(15, 2)
+	_prof_preview_3d.size = Vector2(206, 206)
+	stage_holder.add_child(_prof_preview_3d)
+
+	var next_btn := Button.new()
+	next_btn.text = "→"
+	next_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	UITheme.style_circle_button(next_btn, 44)
+	next_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		var idx := posmod(int(GameState.player_profile.get("avatar_index", 0)) + 1, GameState.CHARACTERS.size())
+		GameState.set_slot0_character(idx)
+		GameState.save_player_profile()
+		_refresh_all_views()
+		if _prof_preview_3d != null:
+			_prof_preview_3d.play_equip_reaction("happy")
+	)
+	preview_row.add_child(next_btn)
+
+	var spin_hint := Label.new()
+	spin_hint.text = "Glisse sur le perso pour tourner à 360°"
+	spin_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITheme.apply_label_style(spin_hint, 12, Color(0.76, 0.88, 1.0, 0.92), false, 1)
+	lv.add_child(spin_hint)
+
+	# Quick style actions: Aléatoire + Réinitialiser
+	var style_act_row := HBoxContainer.new()
+	style_act_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	style_act_row.add_theme_constant_override("separation", 10)
+	lv.add_child(style_act_row)
+
+	var rand_btn := Button.new()
+	rand_btn.text = "ALÉATOIRE"
+	rand_btn.custom_minimum_size = Vector2(146, 36)
+	UITheme.style_cyan_button(rand_btn, 14, 16)
+	rand_btn.pressed.connect(func():
+		AudioManager.play_sfx("gift")
+		GameState.randomize_player_cosmetics()
+		_refresh_all_views()
+		if _prof_preview_3d != null:
+			_prof_preview_3d.play_equip_reaction("happy")
+		_show_toast("Style aléatoire composé !")
+	)
+	style_act_row.add_child(rand_btn)
+
+	var clear_btn := Button.new()
+	clear_btn.text = "DÉFAUT"
+	clear_btn.custom_minimum_size = Vector2(118, 36)
+	UITheme.style_purple_button(clear_btn, 14, 16)
+	clear_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		GameState.reset_player_cosmetics()
+		_refresh_all_views()
+		if _prof_preview_3d != null:
+			_prof_preview_3d.reset_rotation()
+		_show_toast("Style d'origine rétabli !")
+	)
+	style_act_row.add_child(clear_btn)
+
+	_prof_equipped_row = HBoxContainer.new()
+	_prof_equipped_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_prof_equipped_row.add_theme_constant_override("separation", 4)
+	_prof_equipped_row.custom_minimum_size = Vector2(0, 28)
+	lv.add_child(_prof_equipped_row)
+
+	_prof_pseudo_edit = LineEdit.new()
+	_prof_pseudo_edit.placeholder_text = "Ton pseudo..."
+	_prof_pseudo_edit.max_length = 16
+	_prof_pseudo_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_prof_pseudo_edit.custom_minimum_size = Vector2(240, 38)
+	_prof_pseudo_edit.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	lv.add_child(_prof_pseudo_edit)
+
+	var badge_row := HBoxContainer.new()
+	badge_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	badge_row.add_theme_constant_override("separation", 8)
+	lv.add_child(badge_row)
+
+	var title_pill := PanelContainer.new()
+	title_pill.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		Color(0.26, 0.12, 0.58, 0.95), UITheme.COL_BORDER_GOLD, 14, 2, 10, 4, 3
+	))
+	badge_row.add_child(title_pill)
+	_prof_title_lbl = Label.new()
+	_prof_title_lbl.text = "Maître du Labyrinthe"
+	UITheme.apply_label_style(_prof_title_lbl, 13, Color(1.0, 0.90, 0.45), true, 2)
+	title_pill.add_child(_prof_title_lbl)
+
+	var lvl_pill := PanelContainer.new()
+	lvl_pill.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		Color(0.14, 0.34, 0.68, 0.95), UITheme.COL_CYAN_TOP, 14, 2, 10, 4, 3
+	))
+	badge_row.add_child(lvl_pill)
+	_prof_level_lbl = Label.new()
+	_prof_level_lbl.text = "Niv. 2 • 250 XP"
+	UITheme.apply_label_style(_prof_level_lbl, 13, Color.WHITE, true, 2)
+	lvl_pill.add_child(_prof_level_lbl)
+
+	_prof_xp_bar = ProgressBar.new()
+	_prof_xp_bar.min_value = 0
+	_prof_xp_bar.max_value = 250
+	_prof_xp_bar.value = 120
+	_prof_xp_bar.show_percentage = false
+	_prof_xp_bar.custom_minimum_size = Vector2(260, 12)
+	_prof_xp_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	lv.add_child(_prof_xp_bar)
+
+	# --- RIGHT: MODULAR BODY-PART CUSTOMIZER + COMPACT STATS ---
+	var right_col := VBoxContainer.new()
+	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_col.add_theme_constant_override("separation", 8)
+	cols.add_child(right_col)
+
+	var pers_card := PanelContainer.new()
+	pers_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pers_card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		UITheme.COL_PANEL_BG, UITheme.COL_BORDER_PURPLE, 22, 3, 14, 10, 8
+	))
+	right_col.add_child(pers_card)
+
+	var psv := VBoxContainer.new()
+	psv.add_theme_constant_override("separation", 8)
+	pers_card.add_child(psv)
+
+	var tabs_grid := GridContainer.new()
+	tabs_grid.columns = 6
+	tabs_grid.add_theme_constant_override("h_separation", 6)
+	tabs_grid.add_theme_constant_override("v_separation", 6)
+	psv.add_child(tabs_grid)
+	_prof_tab_btns.clear()
+	for tspec in [
+		["color", "Couleur"],
+		["hair", "Coiffure"],
+		["head", "Chapeaux"],
+		["eyes", "Lunettes"],
+		["audio", "Audio"],
+		["bandana", "Bandanas"],
+		["neck", "Bijoux"],
+		["wrists", "Bracelets"],
+		["back", "Capes"],
+		["aura", "Effets"],
+		["emotes", "Emotes"],
+	]:
+		var tb := Button.new()
+		tb.text = tspec[1]
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tb.custom_minimum_size = Vector2(0, 34)
+		var tk: String = tspec[0]
+		tb.pressed.connect(func():
+			AudioManager.play_sfx("click")
+			_prof_tab = tk
+			_refresh_profil()
+		)
+		tabs_grid.add_child(tb)
+		_prof_tab_btns[tk] = tb
+
+	var items_scroll := ScrollContainer.new()
+	items_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	items_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	items_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	psv.add_child(items_scroll)
+
+	_prof_items_grid = GridContainer.new()
+	_prof_items_grid.columns = 4
+	_prof_items_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_prof_items_grid.add_theme_constant_override("h_separation", 8)
+	_prof_items_grid.add_theme_constant_override("v_separation", 8)
+	items_scroll.add_child(_prof_items_grid)
+
+	# Compact Stats & Actions bar at bottom of right column
+	var stats_card := PanelContainer.new()
+	stats_card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		UITheme.COL_PANEL_BG, UITheme.COL_BORDER_PURPLE, 18, 2, 12, 8, 6
+	))
+	right_col.add_child(stats_card)
+
+	var st_row := HBoxContainer.new()
+	st_row.add_theme_constant_override("separation", 10)
+	stats_card.add_child(st_row)
+
+	var stat_defs := [
+		["matches_played", "Parties"],
+		["wins", "Victoires"],
+		["traps_placed", "Pièges"],
+	]
+	_prof_stat_labels.clear()
+	for sd in stat_defs:
+		var lbl := Label.new()
+		lbl.text = "%s : 0" % sd[1]
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UITheme.apply_label_style(lbl, 14, Color(1.0, 0.94, 0.72), true, 2)
+		st_row.add_child(lbl)
+		_prof_stat_labels[sd[0]] = {"label": lbl, "title": sd[1]}
+
+	var hist_btn := Button.new()
+	hist_btn.text = "HISTORIQUE"
+	hist_btn.custom_minimum_size = Vector2(138, 36)
+	UITheme.style_cyan_button(hist_btn, 13, 16)
+	hist_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		_open_history_modal()
+	)
+	st_row.add_child(hist_btn)
+
+	var save_btn := Button.new()
+	save_btn.text = "SAUVEGARDER"
+	save_btn.custom_minimum_size = Vector2(180, 40)
+	UITheme.style_gold_button(save_btn, 18, 20)
+	save_btn.pressed.connect(func():
+		AudioManager.play_sfx("gift")
+		var new_ps := _prof_pseudo_edit.text.strip_edges()
+		if not new_ps.is_empty():
+			GameState.player_profile["pseudo"] = new_ps.substr(0, 16)
+		GameState.save_player_profile()
+		_refresh_all_views()
+		_show_toast("Style & profil sauvegardés !")
+	)
+	st_row.add_child(save_btn)
+
+	return root
+
+func _refresh_profil() -> void:
+	var ch := GameState.get_character(int(GameState.player_profile.get("avatar_index", 0)))
+	var equipped := GameState.get_equipped_cosmetics()
+	if _prof_char_name_lbl != null:
+		_prof_char_name_lbl.text = "%s • %s" % [str(ch["name"]), str(ch["title"])]
+	if _prof_preview_3d != null:
+		_prof_preview_3d.set_preview_character(str(ch["char_id"]), equipped, false, true)
+	if _prof_equipped_row != null:
+		for c in _prof_equipped_row.get_children():
+			c.queue_free()
+		var any_eq := false
+		for slot_info in GameState.COSMETIC_SLOTS:
+			var cid: String = str(equipped.get(str(slot_info["id"]), "none"))
+			if cid == "none" or cid.is_empty():
+				continue
+			var citem := GameState.get_cosmetic_by_id(cid)
+			if citem.is_empty():
+				continue
+			any_eq = true
+			var pill := PanelContainer.new()
+			pill.tooltip_text = "%s : %s" % [str(slot_info["label"]), str(citem.get("name", ""))]
+			pill.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+				Color(0.20, 0.12, 0.46, 0.94), UITheme.COL_BORDER_GOLD, 9, 2, 4, 2, 2
+			))
+			var ico := TextureRect.new()
+			if ResourceLoader.exists(str(citem.get("icon", ""))):
+				ico.texture = load(str(citem["icon"]))
+			ico.custom_minimum_size = Vector2(20, 20)
+			ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			pill.add_child(ico)
+			_prof_equipped_row.add_child(pill)
+		if not any_eq:
+			var style_lbl := Label.new()
+			style_lbl.text = "Aucun accessoire équipé"
+			UITheme.apply_label_style(style_lbl, 12, Color(0.84, 0.88, 1.0, 0.85), false, 1)
+			_prof_equipped_row.add_child(style_lbl)
+	if _prof_pseudo_edit.text.is_empty() or _current_view != ScreenView.PROFIL:
+		_prof_pseudo_edit.text = GameState.get_player_pseudo()
+	_prof_title_lbl.text = str(GameState.player_profile.get("title", "Maître du Labyrinthe"))
+	var xp := int(GameState.player_profile.get("xp", 250))
+	_prof_level_lbl.text = "Niv. %d • %d XP" % [GameState.get_player_level(), xp]
+	_prof_xp_bar.value = xp % 250
+
+	for tk in _prof_tab_btns:
+		var b: Button = _prof_tab_btns[tk]
+		if tk == _prof_tab:
+			UITheme.style_gold_button(b, 13, 12)
+		else:
+			UITheme.style_button(b, Color(0.14, 0.08, 0.34), Color(0.42, 0.30, 0.78), 12, 13)
+
+	for c in _prof_items_grid.get_children():
+		c.queue_free()
+
+	if _prof_tab == "color":
+		var sel := int(GameState.player_profile.get("avatar_index", 0))
+		for i in range(GameState.CHARACTERS.size()):
+			var cinfo := GameState.CHARACTERS[i]
+			var b := Button.new()
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			b.custom_minimum_size = Vector2(0, 96)
+			b.tooltip_text = "%s — %s" % [str(cinfo["name"]), str(cinfo["style_label"])]
+			UITheme.style_button(b, Color(0.24, 0.14, 0.56) if i == sel else Color(0.16, 0.09, 0.36), UITheme.COL_BORDER_GOLD if i == sel else Color(cinfo["color"].r, cinfo["color"].g, cinfo["color"].b, 0.80), 14, 12)
+
+			var cv := VBoxContainer.new()
+			cv.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			cv.alignment = BoxContainer.ALIGNMENT_CENTER
+			cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			cv.add_theme_constant_override("separation", 4)
+			b.add_child(cv)
+
+			var av_ico := TextureRect.new()
+			if ResourceLoader.exists(str(cinfo["avatar"])):
+				av_ico.texture = load(str(cinfo["avatar"]))
+			av_ico.custom_minimum_size = Vector2(54, 54)
+			av_ico.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+			av_ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			av_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			av_ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			cv.add_child(av_ico)
+
+			var nl := Label.new()
+			nl.text = str(cinfo["name"])
+			nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			nl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			UITheme.apply_label_style(nl, 12, Color(1.0, 0.92, 0.42) if i == sel else Color.WHITE, true, 2)
+			cv.add_child(nl)
+
+			var idx_copy := i
+			b.pressed.connect(func():
+				AudioManager.play_sfx("click")
+				GameState.set_slot0_character(idx_copy)
+				GameState.save_player_profile()
+				_refresh_all_views()
+				if _prof_preview_3d != null:
+					_prof_preview_3d.play_equip_reaction("happy")
+			)
+			_prof_items_grid.add_child(b)
+	elif _prof_tab == "emotes":
+		var sel_em := int(GameState.player_profile.get("favorite_emote", 0))
+		for i in range(GameState.EMOTES.size()):
+			var em := GameState.EMOTES[i]
+			var b := Button.new()
+			b.text = em["text"]
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			b.custom_minimum_size = Vector2(0, 96)
+			var ep := GameState.get_expression_path(ch["char_id"], em["expr"])
+			if ResourceLoader.exists(ep):
+				b.icon = load(ep)
+				b.expand_icon = true
+			UITheme.style_button(b, Color(0.24, 0.14, 0.56) if i == sel_em else Color(0.16, 0.09, 0.36), UITheme.COL_BORDER_GOLD if i == sel_em else Color(0.45, 0.34, 0.80), 14, 14)
+			b.pressed.connect(func():
+				AudioManager.play_gibberish(ch["char_id"], em["expr"])
+				GameState.player_profile["favorite_emote"] = i
+				GameState.save_player_profile()
+				_refresh_profil()
+				if _prof_preview_3d != null:
+					_prof_preview_3d.play_equip_reaction(str(em["expr"]))
+			)
+			_prof_items_grid.add_child(b)
+	else:
+		# Modular body-part & accessory selector!
+		var slot_id: String = _prof_tab
+		var cur_equipped: String = str(equipped.get(slot_id, "none"))
+
+		# "Aucun" (Unequip) option
+		var none_btn := Button.new()
+		none_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		none_btn.custom_minimum_size = Vector2(0, 102)
+		var is_none := (cur_equipped == "none")
+		UITheme.style_button(none_btn, Color(0.26, 0.14, 0.58) if is_none else Color(0.15, 0.08, 0.34), UITheme.COL_BORDER_GOLD if is_none else Color(0.45, 0.34, 0.80), 14, 14)
+		var nv_none := VBoxContainer.new()
+		nv_none.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		nv_none.alignment = BoxContainer.ALIGNMENT_CENTER
+		nv_none.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		none_btn.add_child(nv_none)
+		var x_lbl := Label.new()
+		x_lbl.text = "✕"
+		x_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		x_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		UITheme.apply_label_style(x_lbl, 24, Color(0.86, 0.84, 1.0), true, 2)
+		nv_none.add_child(x_lbl)
+		var none_lbl := Label.new()
+		none_lbl.text = "Aucun"
+		none_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		none_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		UITheme.apply_label_style(none_lbl, 13, Color(1.0, 0.92, 0.36) if is_none else Color.WHITE, true, 2)
+		nv_none.add_child(none_lbl)
+		none_btn.pressed.connect(func():
+			AudioManager.play_sfx("click")
+			GameState.equip_cosmetic(slot_id, "none")
+			_refresh_all_views()
+		)
+		_prof_items_grid.add_child(none_btn)
+
+		for item in GameState.get_cosmetics_for_slot(slot_id):
+			var cid: String = str(item["id"])
+			var req_lvl: int = int(item.get("unlock_level", 1))
+			var unlocked := GameState.is_cosmetic_unlocked(cid)
+			var is_sel := (cur_equipped == cid)
+
+			var card_btn := Button.new()
+			card_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			card_btn.custom_minimum_size = Vector2(0, 102)
+			card_btn.tooltip_text = str(item.get("desc", ""))
+			var bg_c: Color = Color(0.26, 0.14, 0.58) if is_sel else (Color(0.17, 0.10, 0.38) if unlocked else Color(0.13, 0.12, 0.22))
+			var item_col: Color = item.get("color", Color(0.55, 0.44, 0.90))
+			var item_col2: Color = item.get("color2", item_col.lightened(0.25))
+			var bd_c: Color = UITheme.COL_BORDER_GOLD if is_sel else (item_col if unlocked else Color(0.42, 0.40, 0.54))
+			UITheme.style_button(card_btn, bg_c, bd_c, 14, 12)
+
+			var iv := VBoxContainer.new()
+			iv.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			iv.alignment = BoxContainer.ALIGNMENT_CENTER
+			iv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			iv.add_theme_constant_override("separation", 3)
+			card_btn.add_child(iv)
+
+			var top_visual := HBoxContainer.new()
+			top_visual.alignment = BoxContainer.ALIGNMENT_CENTER
+			top_visual.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			top_visual.add_theme_constant_override("separation", 6)
+			iv.add_child(top_visual)
+
+			var ico := TextureRect.new()
+			var ico_path: String = str(item["icon"]) if unlocked else "res://assets/ui/icon_lock.png"
+			if ResourceLoader.exists(ico_path):
+				ico.texture = load(ico_path)
+			ico.custom_minimum_size = Vector2(34, 34)
+			ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			top_visual.add_child(ico)
+
+			if unlocked:
+				var sw := PanelContainer.new()
+				sw.custom_minimum_size = Vector2(20, 20)
+				sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+				sw.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				sw.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+					item_col, item_col2, 10, 3, 0, 0, 0
+				))
+				top_visual.add_child(sw)
+
+			var nl := Label.new()
+			nl.text = str(item["name"])
+			nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			nl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			UITheme.apply_label_style(nl, 11, Color.WHITE if unlocked else Color(0.70, 0.70, 0.80), true, 2)
+			iv.add_child(nl)
+
+			var sub := Label.new()
+			sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			if is_sel:
+				sub.text = "✓ ÉQUIPÉ"
+				UITheme.apply_label_style(sub, 10, Color(1.0, 0.90, 0.28), true, 2)
+			elif unlocked:
+				sub.text = "Libre" if req_lvl <= 1 else ("Niv. %d" % req_lvl)
+				UITheme.apply_label_style(sub, 10, Color(0.58, 1.0, 0.72), false, 1)
+			else:
+				sub.text = "🔒 Niv. %d" % req_lvl
+				UITheme.apply_label_style(sub, 10, Color(1.0, 0.62, 0.44), true, 1)
+			iv.add_child(sub)
+
+			card_btn.pressed.connect(func():
+				if unlocked:
+					AudioManager.play_sfx("gift")
+					GameState.equip_cosmetic(slot_id, cid)
+					_refresh_all_views()
+					if _prof_preview_3d != null:
+						_prof_preview_3d.play_equip_reaction("happy")
+					_show_toast("%s équipé !" % str(item["name"]))
+				else:
+					AudioManager.play_sfx("click")
+					_show_toast("Débloqué au Niveau %d (%d XP) — Joue des parties pour progresser !" % [req_lvl, GameState.get_xp_for_level(req_lvl)])
+			)
+			_prof_items_grid.add_child(card_btn)
+
+	for k in _prof_stat_labels:
+		var entry: Dictionary = _prof_stat_labels[k]
+		var val := GameState.get_stat_value(k)
+		entry["label"].text = "%s : %d" % [entry["title"], val]
+
+# ==============================================================================
+# 4. COLLECTION & RÉCOMPENSES SCREEN
+# ==============================================================================
+
+func _build_collection_view() -> Control:
+	var root := Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.visible = false
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 36)
+	margin.add_theme_constant_override("margin_right", 36)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 14)
+	root.add_child(margin)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	margin.add_child(vbox)
+
+	vbox.add_child(_make_subscreen_topbar(func(): _switch_view(ScreenView.HOME)))
+	vbox.add_child(UITheme.make_banner_header("", "COLLECTION & RÉCOMPENSES", 28))
+
+	var card := PanelContainer.new()
+	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		UITheme.COL_PANEL_BG, UITheme.COL_CYAN_TOP, 22, 3, 20, 14, 12
+	))
+	vbox.add_child(card)
+
+	var cv := VBoxContainer.new()
+	cv.add_theme_constant_override("separation", 12)
+	card.add_child(cv)
+
+	var tab_row := HBoxContainer.new()
+	tab_row.add_theme_constant_override("separation", 10)
+	cv.add_child(tab_row)
+	for tspec in [["trophees", "Trophées"], ["badges", "Badges"], ["cosmetiques", "Cosmétiques XP"]]:
+		var tb := Button.new()
+		tb.text = tspec[1]
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tb.custom_minimum_size = Vector2(0, 46)
+		var tk: String = tspec[0]
+		tb.pressed.connect(func():
+			AudioManager.play_sfx("click")
+			_col_tab = tk
+			_refresh_collection()
+		)
+		tab_row.add_child(tb)
+		_col_tab_btns[tk] = tb
+
+	var col_scroll := ScrollContainer.new()
+	col_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	cv.add_child(col_scroll)
+
+	_col_grid = GridContainer.new()
+	_col_grid.columns = 3
+	_col_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_col_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_col_grid.add_theme_constant_override("h_separation", 14)
+	_col_grid.add_theme_constant_override("v_separation", 12)
+	col_scroll.add_child(_col_grid)
+
+	var prog_row := HBoxContainer.new()
+	prog_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	prog_row.add_theme_constant_override("separation", 18)
+	vbox.add_child(prog_row)
+
+	var pv := VBoxContainer.new()
+	pv.custom_minimum_size = Vector2(440, 0)
+	pv.add_theme_constant_override("separation", 4)
+	prog_row.add_child(pv)
+
+	_col_progress_lbl = Label.new()
+	_col_progress_lbl.text = "6 / 21 DÉBLOQUÉS"
+	_col_progress_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITheme.apply_label_style(_col_progress_lbl, 18, Color.WHITE, true, 3)
+	pv.add_child(_col_progress_lbl)
+
+	_col_progress_bar = ProgressBar.new()
+	_col_progress_bar.min_value = 0
+	_col_progress_bar.max_value = GameState.COLLECTION_ITEMS.size()
+	_col_progress_bar.value = 6
+	_col_progress_bar.show_percentage = false
+	_col_progress_bar.custom_minimum_size = Vector2(440, 16)
+	pv.add_child(_col_progress_bar)
+
+	var style_col_btn := Button.new()
+	style_col_btn.text = "✨ COMPOSE TON STYLE"
+	style_col_btn.custom_minimum_size = Vector2(246, 56)
+	UITheme.style_cyan_button(style_col_btn, 18, 28)
+	style_col_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		_switch_view(ScreenView.PROFIL)
+	)
+	prog_row.add_child(style_col_btn)
+
+	var ret_btn := Button.new()
+	ret_btn.text = "RETOUR"
+	ret_btn.custom_minimum_size = Vector2(180, 56)
+	UITheme.style_gold_button(ret_btn, 22, 28)
+	ret_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		_switch_view(ScreenView.HOME)
+	)
+	prog_row.add_child(ret_btn)
+
+	return root
+
+func _refresh_collection() -> void:
+	for tk in _col_tab_btns:
+		var b: Button = _col_tab_btns[tk]
+		if tk == _col_tab:
+			UITheme.style_gold_button(b, 18, 16)
+		else:
+			UITheme.style_button(b, Color(0.18, 0.10, 0.42), Color(0.46, 0.34, 0.82), 16, 18)
+
+	for c in _col_grid.get_children():
+		c.queue_free()
+
+	var equipped := GameState.get_equipped_cosmetics()
+	for item in GameState.COLLECTION_ITEMS:
+		if item["tab"] != _col_tab:
+			continue
+		var unlocked := GameState.is_collection_item_unlocked(item)
+		var icard := PanelContainer.new()
+		icard.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		icard.custom_minimum_size = Vector2(0, 146)
+		if unlocked:
+			icard.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+				Color(0.22, 0.13, 0.52, 0.96), UITheme.COL_BORDER_GOLD, 18, 3, 12, 8, 6
+			))
+		else:
+			icard.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+				Color(0.18, 0.16, 0.28, 0.92), Color(0.46, 0.44, 0.56, 0.72), 18, 2, 12, 8, 2
+			))
+		_col_grid.add_child(icard)
+
+		var iv := VBoxContainer.new()
+		iv.alignment = BoxContainer.ALIGNMENT_CENTER
+		iv.add_theme_constant_override("separation", 4)
+		icard.add_child(iv)
+
+		var ico_box := CenterContainer.new()
+		iv.add_child(ico_box)
+
+		var ico := TextureRect.new()
+		var path: String = item["icon"] if unlocked else "res://assets/ui/icon_lock.png"
+		if ResourceLoader.exists(path):
+			ico.texture = load(path)
+		ico.custom_minimum_size = Vector2(52, 52)
+		ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ico_box.add_child(ico)
+
+		var nl := Label.new()
+		nl.text = item["name"]
+		nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		UITheme.apply_label_style(nl, 16, Color.WHITE if unlocked else Color(0.74, 0.74, 0.82), true, 3)
+		iv.add_child(nl)
+
+		var cos_id: String = str(item.get("cosmetic_id", ""))
+		if unlocked and not cos_id.is_empty():
+			var cinfo := GameState.get_cosmetic_by_id(cos_id)
+			var cslot: String = str(cinfo.get("slot", "head"))
+			var is_eq: bool = (str(equipped.get(cslot, "none")) == cos_id)
+			var eq_btn := Button.new()
+			eq_btn.text = "✓ ÉQUIPÉ" if is_eq else "ÉQUIPER"
+			eq_btn.custom_minimum_size = Vector2(120, 30)
+			eq_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+			if is_eq:
+				UITheme.style_green_button(eq_btn, 13, 12)
+			else:
+				UITheme.style_gold_button(eq_btn, 13, 12)
+			eq_btn.pressed.connect(func():
+				AudioManager.play_sfx("gift")
+				GameState.equip_cosmetic(cslot, cos_id)
+				_refresh_all_views()
+				_show_toast("%s équipé sur ton héros !" % str(item["name"]))
+			)
+			iv.add_child(eq_btn)
+		else:
+			var dl := Label.new()
+			dl.text = "Débloqué !" if unlocked else item["desc"]
+			dl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			UITheme.apply_label_style(dl, 13, Color(0.55, 1.0, 0.68) if unlocked else Color(0.72, 0.70, 0.84), false, 2)
+			iv.add_child(dl)
+
+	var u_count := GameState.get_collection_unlock_count()
+	var total := GameState.COLLECTION_ITEMS.size()
+	_col_progress_lbl.text = "%d / %d DÉBLOQUÉS" % [u_count, total]
+	_col_progress_bar.max_value = total
+	_col_progress_bar.value = u_count
+
+# ==============================================================================
+# 5. RÈGLES & CASES MYSTÈRES SCREEN (3-STEP GUIDE + 8 MYSTERY POWERS)
+# ==============================================================================
+
+func _build_rules_view() -> Control:
+	var root := Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.visible = false
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 32)
+	margin.add_theme_constant_override("margin_right", 32)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 14)
+	root.add_child(margin)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	margin.add_child(vbox)
+
+	vbox.add_child(_make_subscreen_topbar(func(): _switch_view(ScreenView.HOME)))
+	vbox.add_child(UITheme.make_banner_header("RÈGLES &", "CASES MYSTÈRES", 28))
+
+	var card := PanelContainer.new()
+	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		UITheme.COL_PANEL_BG, UITheme.COL_PINK_TOP, 22, 3, 20, 14, 10
+	))
+	vbox.add_child(card)
+
+	var rv := VBoxContainer.new()
+	rv.add_theme_constant_override("separation", 12)
+	card.add_child(rv)
+
+	# Sub-tabs: Comment Jouer (3 étapes) | Cases Mystères (8 pouvoirs)
+	var rtabs := HBoxContainer.new()
+	rtabs.add_theme_constant_override("separation", 12)
+	rv.add_child(rtabs)
+	for tspec in [["steps", "1. Comment Jouer (3 Étapes)"], ["mystery", "2. Cases Mystères (8 Pouvoirs)"]]:
+		var tb := Button.new()
+		tb.text = tspec[1]
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tb.custom_minimum_size = Vector2(0, 44)
+		var tk: String = tspec[0]
+		tb.pressed.connect(func():
+			AudioManager.play_sfx("click")
+			_rules_tab = tk
+			_refresh_rules()
+		)
+		rtabs.add_child(tb)
+		_rules_tab_btns[tk] = tb
+
+	# Panel A: 3-step visual guide
+	var steps_row := HBoxContainer.new()
+	steps_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	steps_row.add_theme_constant_override("separation", 14)
+	rv.add_child(steps_row)
+	_rules_steps_panel = steps_row
+
+	var step_defs := [
+		["ÉTAPE 1", "Atteins le camp opposé", "res://assets/ui/icon_trophy.png", UITheme.COL_BORDER_GOLD, "Sois le premier joueur à atteindre n'importe quelle case du bord opposé pour décrocher la victoire instantanée !"],
+		["ÉTAPE 2", "12 secondes par tour", "res://assets/ui/icon_wall.png", UITheme.COL_CYAN_TOP, "Avance d'une case, pose un mur pour bloquer tes rivaux, ou récupère un de tes murs si tu es à 0 (toujours laisser un chemin)."],
+		["ÉTAPE 3", "Cases Cadeaux Mystères", "res://assets/ui/icon_hammer.png", UITheme.COL_PINK_TOP, "Ramasse les cadeaux (?) sur le plateau pour obtenir des pouvoirs et pièges explosifs capables de renverser la partie !"],
+	]
+	for sd in step_defs:
+		var sc := PanelContainer.new()
+		sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		sc.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+			UITheme.COL_PANEL_INNER, sd[3], 20, 3, 16, 14, 6
+		))
+		steps_row.add_child(sc)
+
+		var scv := VBoxContainer.new()
+		scv.alignment = BoxContainer.ALIGNMENT_CENTER
+		scv.add_theme_constant_override("separation", 10)
+		sc.add_child(scv)
+
+		var badge := Label.new()
+		badge.text = sd[0]
+		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		UITheme.apply_label_style(badge, 15, sd[3], true, 2)
+		scv.add_child(badge)
+
+		var ico := TextureRect.new()
+		if ResourceLoader.exists(sd[2]):
+			ico.texture = load(sd[2])
+		ico.custom_minimum_size = Vector2(72, 72)
+		ico.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		scv.add_child(ico)
+
+		var tl := Label.new()
+		tl.text = sd[1]
+		tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		UITheme.apply_label_style(tl, 20, Color.WHITE, true, 3)
+		scv.add_child(tl)
+
+		var dl := Label.new()
+		dl.text = sd[4]
+		dl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		UITheme.apply_label_style(dl, 14, Color(0.90, 0.92, 1.0), false, 2)
+		scv.add_child(dl)
+
+	# Panel B: 8 Cases Mystères Showcase (4x2 Grid)
+	var m_grid := GridContainer.new()
+	m_grid.columns = 4
+	m_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	m_grid.add_theme_constant_override("h_separation", 10)
+	m_grid.add_theme_constant_override("v_separation", 10)
+	rv.add_child(m_grid)
+	_rules_mystery_panel = m_grid
+
+	var mystery_defs := [
+		["Fumigène Ninja", "res://assets/ui/icon_ninja.png", Color(0.62, 0.45, 1.0), "Rend ton pion furtif et semi-transparent pendant 3 tours."],
+		["Peau de Banane", "res://assets/ui/icon_banana.png", Color(1.0, 0.84, 0.15), "Fait glisser le prochain rival de 3 cases en arrière !"],
+		["Trou Noir", "res://assets/ui/icon_blackhole.png", Color(0.78, 0.26, 1.0), "Téléporte le rival qui marche dessus sur son bord de départ."],
+		["Mur Laser", "res://assets/ui/icon_wall.png", Color(0.18, 0.88, 1.0), "Pose une barrière néon infranchissable pour détourner l'adversaire."],
+		["Dynamite", "res://assets/ui/icon_dynamite.png", Color(1.0, 0.28, 0.16), "Explose une zone : détruit les murs et repousse les rivaux !"],
+		["Échange", "res://assets/ui/icon_swap.png", Color(0.18, 0.88, 0.98), "Inverse instantanément ta position avec le rival choisi."],
+		["Marteau", "res://assets/ui/icon_hammer.png", Color(1.0, 0.50, 0.14), "Fracasse un mur adjacent pour ouvrir un raccourci direct."],
+		["Mitrailleuse", "res://assets/ui/icon_turret.png", Color(0.14, 0.88, 0.82), "Tourelle auto qui tire sur tout rival à 1 case autour !"],
+	]
+	for md in mystery_defs:
+		var mc := PanelContainer.new()
+		mc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		mc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		mc.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+			UITheme.COL_PANEL_INNER, md[2], 16, 2, 10, 8, 4
+		))
+		m_grid.add_child(mc)
+
+		var mcv := VBoxContainer.new()
+		mcv.alignment = BoxContainer.ALIGNMENT_CENTER
+		mcv.add_theme_constant_override("separation", 4)
+		mc.add_child(mcv)
+
+		var ico := TextureRect.new()
+		if ResourceLoader.exists(md[1]):
+			ico.texture = load(md[1])
+		ico.custom_minimum_size = Vector2(46, 46)
+		ico.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		mcv.add_child(ico)
+
+		var nl := Label.new()
+		nl.text = md[0]
+		nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		UITheme.apply_label_style(nl, 15, Color.WHITE, true, 2)
+		mcv.add_child(nl)
+
+		var dl := Label.new()
+		dl.text = md[3]
+		dl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		UITheme.apply_label_style(dl, 12, Color(0.86, 0.90, 1.0), false, 1)
+		mcv.add_child(dl)
+
+	var ret_btn := Button.new()
+	ret_btn.text = "C'EST COMPRIS !"
+	ret_btn.custom_minimum_size = Vector2(260, 54)
+	ret_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	UITheme.style_gold_button(ret_btn, 23, 28)
+	ret_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		_switch_view(ScreenView.HOME)
+	)
+	vbox.add_child(ret_btn)
+
+	return root
+
+func _refresh_rules() -> void:
+	if _rules_steps_panel == null:
+		return
+	_rules_steps_panel.visible = (_rules_tab == "steps")
+	_rules_mystery_panel.visible = (_rules_tab == "mystery")
+	for tk in _rules_tab_btns:
+		var b: Button = _rules_tab_btns[tk]
+		if tk == _rules_tab:
+			UITheme.style_gold_button(b, 17, 16)
+		else:
+			UITheme.style_button(b, Color(0.18, 0.10, 0.42), Color(0.46, 0.34, 0.82), 16, 17)
+
+# ==============================================================================
+# MODALS: PLAY MODE SELECTOR, NOTIFICATIONS, MATCH HISTORY, TOAST
+# ==============================================================================
+
+func _build_play_mode_modal() -> void:
+	_play_mode_modal = Control.new()
+	_play_mode_modal.visible = false
+	_play_mode_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_play_mode_modal)
+
+	var dim := ColorRect.new()
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.04, 0.02, 0.14, 0.78)
+	_play_mode_modal.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_play_mode_modal.add_child(center)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(840, 0)
+	card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		Color(0.13, 0.06, 0.34, 0.98), UITheme.COL_BORDER_GOLD, 26, 3, 24, 16, 14
+	))
+	center.add_child(card)
+
+	var mv := VBoxContainer.new()
+	mv.add_theme_constant_override("separation", 11)
+	card.add_child(mv)
+
+	mv.add_child(UITheme.make_banner_header("CHOISIS", "TON ARÈNE & MODE", 25))
+
+	# Player count selector (2, 3, or 4 players) — large mobile-first touch targets
+	var pc_strip := HBoxContainer.new()
+	pc_strip.alignment = BoxContainer.ALIGNMENT_CENTER
+	pc_strip.add_theme_constant_override("separation", 10)
+	mv.add_child(pc_strip)
+
+	var pc_lbl := Label.new()
+	pc_lbl.text = "JOUEURS :"
+	UITheme.apply_label_style(pc_lbl, 15, Color(0.90, 0.92, 1.0), true, 3)
+	pc_strip.add_child(pc_lbl)
+
+	_play_mode_player_btns.clear()
+	for pc in [2, 3, 4]:
+		var pc_val: int = int(pc)
+		var pcb := Button.new()
+		pcb.text = "%d JOUEURS" % pc_val
+		pcb.custom_minimum_size = Vector2(138, 44)
+		pcb.pressed.connect(func():
+			AudioManager.play_sfx("click")
+			GameState.player_count = pc_val
+			_refresh_play_mode_modal()
+		)
+		pc_strip.add_child(pcb)
+		_play_mode_player_btns[pc_val] = pcb
+
+	# --- VISUAL ARENA SELECTOR (WORLD + MATCHING PBR BOARD THEME!) ---
+	var arena_panel := PanelContainer.new()
+	arena_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		Color(0.09, 0.04, 0.24, 0.92), Color(0.48, 0.36, 0.88, 0.85), 18, 2, 12, 10, 10
+	))
+	mv.add_child(arena_panel)
+
+	var arena_v := VBoxContainer.new()
+	arena_v.add_theme_constant_override("separation", 8)
+	arena_panel.add_child(arena_v)
+
+	var a_top := HBoxContainer.new()
+	a_top.add_theme_constant_override("separation", 12)
+	arena_v.add_child(a_top)
+
+	_play_mode_arena_thumb = TextureRect.new()
+	_play_mode_arena_thumb.custom_minimum_size = Vector2(96, 52)
+	_play_mode_arena_thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_play_mode_arena_thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	a_top.add_child(_play_mode_arena_thumb)
+
+	_play_mode_arena_desc = Label.new()
+	_play_mode_arena_desc.text = "Arène : Ciel Éternel — Marbre céleste & cascades"
+	_play_mode_arena_desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_play_mode_arena_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UITheme.apply_label_style(_play_mode_arena_desc, 14, Color(0.95, 0.94, 1.0), true, 2)
+	a_top.add_child(_play_mode_arena_desc)
+
+	_play_mode_arena_btns.clear()
+	var rand_ab := Button.new()
+	rand_ab.text = "🎲 Aléatoire"
+	rand_ab.custom_minimum_size = Vector2(126, 44)
+	rand_ab.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		GameState.set_selected_arena(ArenaCatalog.RANDOM_ID)
+		_refresh_play_mode_modal()
+	)
+	a_top.add_child(rand_ab)
+	_play_mode_arena_btns[ArenaCatalog.RANDOM_ID] = rand_ab
+
+	var a_grid := GridContainer.new()
+	a_grid.columns = 3
+	a_grid.add_theme_constant_override("h_separation", 8)
+	a_grid.add_theme_constant_override("v_separation", 6)
+	arena_v.add_child(a_grid)
+
+	for arena in ArenaCatalog.get_all_arenas():
+		var aid: String = str(arena["id"])
+		var ab := Button.new()
+		ab.text = "%s %s" % [str(arena["badge"]), str(arena["short_name"])]
+		ab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ab.custom_minimum_size = Vector2(0, 44)
+		ab.pressed.connect(func():
+			AudioManager.play_sfx("click")
+			GameState.set_selected_arena(aid)
+			_refresh_play_mode_modal()
+		)
+		a_grid.add_child(ab)
+		_play_mode_arena_btns[aid] = ab
+
+	var modes_row := HBoxContainer.new()
+	modes_row.add_theme_constant_override("separation", 14)
+	mv.add_child(modes_row)
+
+	# 1. Partie Rapide (Locale)
+	_play_mode_local_btn = Button.new()
+	_play_mode_local_btn.text = "PARTIE RAPIDE\n(Locale • 4J)"
+	_play_mode_local_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_play_mode_local_btn.custom_minimum_size = Vector2(0, 112)
+	UITheme.style_gold_button(_play_mode_local_btn, 21, 22)
+	_play_mode_local_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		_play_mode_modal.visible = false
+		GameState.game_mode = "local"
+		GameState.player_count = clampi(GameState.player_count, 2, 4)
+		GameState.powers_enabled = true
+		GameState.salon_walls_override = 0
+		GameState.clear_ranked_overrides()
+		GameState.slot_configs[0]["is_bot"] = false
+		GameState.sync_profile_to_slot0()
+		GameState.ensure_unique_slot_characters()
+		_start_loading_to_arena("PARTIE RAPIDE • %d JOUEURS" % GameState.player_count)
+	)
+	modes_row.add_child(_play_mode_local_btn)
+
+	# 2. Mode Classé (Monde)
+	_play_mode_ranked_btn = Button.new()
+	_play_mode_ranked_btn.text = "MODE CLASSÉ\n(Arène • 4J)"
+	_play_mode_ranked_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_play_mode_ranked_btn.custom_minimum_size = Vector2(0, 112)
+	UITheme.style_cyan_button(_play_mode_ranked_btn, 21, 22)
+	_play_mode_ranked_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		_play_mode_modal.visible = false
+		GameState.prepare_ranked_match(GameState.player_count)
+		_start_loading_to_arena("MODE CLASSÉ • %d JOUEURS" % GameState.player_count)
+	)
+	modes_row.add_child(_play_mode_ranked_btn)
+
+	# 3. Créer un Salon
+	var salon_btn := Button.new()
+	salon_btn.text = "CRÉER UN SALON\n(Règles perso)"
+	salon_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	salon_btn.custom_minimum_size = Vector2(0, 86)
+	UITheme.style_purple_button(salon_btn, 21, 22)
+	salon_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		_play_mode_modal.visible = false
+		_switch_view(ScreenView.CREATE_SALON)
+	)
+	modes_row.add_child(salon_btn)
+
+	# 4. Combat de Bots (Spectateur)
+	_play_mode_bots_btn = Button.new()
+	_play_mode_bots_btn.text = "COMBAT DE BOTS  •  Regarder 4 Bots s'affronter seuls"
+	_play_mode_bots_btn.custom_minimum_size = Vector2(0, 56)
+	UITheme.style_green_button(_play_mode_bots_btn, 18, 22)
+	_play_mode_bots_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		_play_mode_modal.visible = false
+		GameState.game_mode = "local"
+		GameState.player_count = clampi(GameState.player_count, 2, 4)
+		GameState.powers_enabled = true
+		GameState.salon_walls_override = 0
+		GameState.clear_ranked_overrides()
+		GameState.set_all_bots_mode(true)
+		GameState.sync_profile_to_slot0()
+		GameState.ensure_unique_slot_characters()
+		_start_loading_to_arena("COMBAT DE BOTS • %d BOTS" % GameState.player_count)
+	)
+	mv.add_child(_play_mode_bots_btn)
+
+	_play_mode_league_lbl = Label.new()
+	_play_mode_league_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITheme.apply_label_style(_play_mode_league_lbl, 16, Color(1.0, 0.90, 0.45), true, 2)
+	mv.add_child(_play_mode_league_lbl)
+
+	var cancel_btn := Button.new()
+	cancel_btn.text = "ANNULER"
+	cancel_btn.custom_minimum_size = Vector2(200, 48)
+	cancel_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	UITheme.style_purple_button(cancel_btn, 18, 24)
+	cancel_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		_play_mode_modal.visible = false
+	)
+	mv.add_child(cancel_btn)
+
+func _refresh_play_mode_modal() -> void:
+	var n := clampi(GameState.player_count, 2, 4)
+	GameState.player_count = n
+	for pc in _play_mode_player_btns:
+		var pcb: Button = _play_mode_player_btns[pc]
+		if int(pc) == n:
+			UITheme.style_gold_button(pcb, 16, 18)
+		else:
+			UITheme.style_button(pcb, Color(0.18, 0.11, 0.42), Color(0.45, 0.32, 0.82), 16, 18)
+	if _play_mode_local_btn != null:
+		_play_mode_local_btn.custom_minimum_size = Vector2(0, 86)
+		_play_mode_local_btn.text = "PARTIE RAPIDE\n(Locale • %dJ)" % n
+	if _play_mode_ranked_btn != null:
+		_play_mode_ranked_btn.custom_minimum_size = Vector2(0, 86)
+		_play_mode_ranked_btn.text = "MODE CLASSÉ\n(Arène • %dJ)" % n
+	if _play_mode_bots_btn != null:
+		_play_mode_bots_btn.custom_minimum_size = Vector2(0, 48)
+		_play_mode_bots_btn.text = "COMBAT DE BOTS  •  Regarder %d Bots s'affronter seuls" % n
+
+	# Refresh Visual Arena Selector (World + Matching Board Theme description!)
+	var board_themes := {
+		"ciel_eternel": "Plateau Marbre céleste & dorures • Îles & cascades animées",
+		"mont_volcanique": "Plateau Basalte & fissures de magma • Cascades de lave",
+		"neo_metropolis": "Plateau Métal Cyber & circuits néon • Tours holo & trafic",
+		"royaume_glace": "Plateau Glace polaire miroir & givre • Aurores boréales",
+		"jungle_royale": "Plateau Dalles Mayas moussues • Cascades & canopée",
+		"arene_galactique": "Plateau Alliage stellaire hexagonal • Portails & astéroïdes",
+	}
+	var sel_aid: String = GameState.selected_arena_id
+	for aid_key in _play_mode_arena_btns:
+		var ab: Button = _play_mode_arena_btns[aid_key]
+		var is_sel := (str(aid_key) == sel_aid)
+		if str(aid_key) == ArenaCatalog.RANDOM_ID:
+			UITheme.style_button(ab, Color(0.95, 0.72, 0.14) if is_sel else Color(0.20, 0.12, 0.44), Color.WHITE if is_sel else Color(0.55, 0.44, 0.90), 14, 14)
+		else:
+			var ainfo := ArenaCatalog.get_arena(str(aid_key))
+			var ucol: Color = ainfo["ui_color"]
+			var uacc: Color = ainfo["ui_accent"]
+			UITheme.style_button(ab, ucol if is_sel else ucol.darkened(0.55), uacc if is_sel else ucol, 14, 14)
+	if _play_mode_arena_desc != null and _play_mode_arena_thumb != null:
+		if sel_aid == ArenaCatalog.RANDOM_ID:
+			_play_mode_arena_desc.text = "ARÈNE ALÉATOIRE\nUn des 6 mondes 3D animés & son plateau thématique PBR !"
+			var def_bp: String = str(ArenaCatalog.get_arena("ciel_eternel")["backdrop_path"])
+			if ResourceLoader.exists(def_bp):
+				_play_mode_arena_thumb.texture = load(def_bp)
+		else:
+			var a := ArenaCatalog.get_arena(sel_aid)
+			var bdesc: String = str(board_themes.get(sel_aid, a["tagline"]))
+			_play_mode_arena_desc.text = "%s  %s\n%s" % [str(a["badge"]), str(a["name"]).to_upper(), bdesc]
+			var bp: String = str(a["backdrop_path"])
+			if ResourceLoader.exists(bp):
+				_play_mode_arena_thumb.texture = load(bp)
+
+func _open_play_mode_modal() -> void:
+	var lg := GameState.get_league_info()
+	var tr := int(GameState.ranked_profile.get("trophies", 120))
+	_play_mode_league_lbl.text = "Ton rang actuel : Ligue %s • %d Trophées" % [str(lg["name"]), tr]
+	_refresh_play_mode_modal()
+	_play_mode_modal.visible = true
+
+func _build_notifications_modal() -> void:
+	_notifications_modal = Control.new()
+	_notifications_modal.visible = false
+	_notifications_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_notifications_modal)
+
+	var dim := ColorRect.new()
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.04, 0.02, 0.14, 0.80)
+	_notifications_modal.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_notifications_modal.add_child(center)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(620, 440)
+	card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		Color(0.13, 0.06, 0.34, 0.98), UITheme.COL_BORDER_GOLD, 26, 3, 24, 18, 18
+	))
+	center.add_child(card)
+
+	var nv := VBoxContainer.new()
+	nv.add_theme_constant_override("separation", 12)
+	card.add_child(nv)
+
+	nv.add_child(UITheme.make_banner_header("CENTRE DE", "NOTIFICATIONS", 26))
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	nv.add_child(scroll)
+
+	_notif_list_box = VBoxContainer.new()
+	_notif_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_notif_list_box.add_theme_constant_override("separation", 8)
+	scroll.add_child(_notif_list_box)
+
+	var bot := HBoxContainer.new()
+	bot.alignment = BoxContainer.ALIGNMENT_CENTER
+	bot.add_theme_constant_override("separation", 14)
+	nv.add_child(bot)
+
+	var read_btn := Button.new()
+	read_btn.text = "TOUT MARQUER LU"
+	read_btn.custom_minimum_size = Vector2(210, 48)
+	UITheme.style_purple_button(read_btn, 16, 22)
+	read_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		GameState.mark_all_notifications_read()
+		_refresh_notifications_list()
+		_refresh_home()
+	)
+	bot.add_child(read_btn)
+
+	var close_btn := Button.new()
+	close_btn.text = "FERMER"
+	close_btn.custom_minimum_size = Vector2(180, 48)
+	UITheme.style_gold_button(close_btn, 19, 24)
+	close_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		_notifications_modal.visible = false
+	)
+	bot.add_child(close_btn)
+
+func _open_notifications_modal() -> void:
+	_refresh_notifications_list()
+	_notifications_modal.visible = true
+
+func _refresh_notifications_list() -> void:
+	for c in _notif_list_box.get_children():
+		c.queue_free()
+	for n in GameState.notifications:
+		var is_read := bool(n.get("read", false))
+		var ncard := PanelContainer.new()
+		ncard.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+			Color(0.20, 0.11, 0.46, 0.96) if not is_read else Color(0.15, 0.09, 0.34, 0.85),
+			UITheme.COL_BORDER_GOLD if not is_read else Color(0.45, 0.36, 0.78, 0.65),
+			16, 2, 14, 10, 4
+		))
+		_notif_list_box.add_child(ncard)
+
+		var nh := HBoxContainer.new()
+		nh.add_theme_constant_override("separation", 12)
+		ncard.add_child(nh)
+
+		var tv := VBoxContainer.new()
+		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tv.add_theme_constant_override("separation", 2)
+		nh.add_child(tv)
+
+		var tl := Label.new()
+		tl.text = ("%s  •  %s" % [str(n.get("title", "")), str(n.get("time", ""))])
+		UITheme.apply_label_style(tl, 16, Color(1.0, 0.90, 0.36) if not is_read else Color(0.84, 0.84, 0.94), true, 2)
+		tv.add_child(tl)
+
+		var bl := Label.new()
+		bl.text = str(n.get("body", ""))
+		bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		UITheme.apply_label_style(bl, 14, Color.WHITE, false, 1)
+		tv.add_child(bl)
+
+		var act := str(n.get("action", ""))
+		if not act.is_empty():
+			var ab := Button.new()
+			ab.custom_minimum_size = Vector2(116, 40)
+			if act == "join_salon":
+				ab.text = "REJOINDRE"
+				UITheme.style_green_button(ab, 14, 16)
+			elif act == "open_collection":
+				ab.text = "VOIR"
+				UITheme.style_cyan_button(ab, 14, 16)
+			else:
+				ab.text = "JOUER"
+				UITheme.style_gold_button(ab, 14, 16)
+			var notif_ref: Dictionary = n
+			ab.pressed.connect(func():
+				AudioManager.play_sfx("click")
+				notif_ref["read"] = true
+				_notifications_modal.visible = false
+				_refresh_home()
+				if act == "join_salon":
+					_enter_lobby_with_code(str(notif_ref.get("code", "K7MA")))
+				elif act == "open_collection":
+					_switch_view(ScreenView.COLLECTION)
+				else:
+					_open_play_mode_modal()
+			)
+			nh.add_child(ab)
+
+func _build_history_modal() -> void:
+	_history_modal = Control.new()
+	_history_modal.visible = false
+	_history_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_history_modal)
+
+	var dim := ColorRect.new()
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.04, 0.02, 0.14, 0.80)
+	_history_modal.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_history_modal.add_child(center)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(660, 460)
+	card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		Color(0.13, 0.06, 0.34, 0.98), UITheme.COL_CYAN_TOP, 26, 3, 24, 18, 18
+	))
+	center.add_child(card)
+
+	var hv := VBoxContainer.new()
+	hv.add_theme_constant_override("separation", 12)
+	card.add_child(hv)
+
+	hv.add_child(UITheme.make_banner_header("HISTORIQUE", "DES PARTIES", 26))
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	hv.add_child(scroll)
+
+	_history_list_box = VBoxContainer.new()
+	_history_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_history_list_box.add_theme_constant_override("separation", 8)
+	scroll.add_child(_history_list_box)
+
+	var close_btn := Button.new()
+	close_btn.text = "FERMER"
+	close_btn.custom_minimum_size = Vector2(200, 50)
+	close_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	UITheme.style_gold_button(close_btn, 20, 25)
+	close_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		_history_modal.visible = false
+	)
+	hv.add_child(close_btn)
+
+func _open_history_modal() -> void:
+	for c in _history_list_box.get_children():
+		c.queue_free()
+	if GameState.match_history.is_empty():
+		var empty_lbl := Label.new()
+		empty_lbl.text = "Aucune partie enregistrée pour le moment.\nLance une partie pour voir ton historique apparaître ici !"
+		empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		empty_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		UITheme.apply_label_style(empty_lbl, 16, Color(0.84, 0.88, 1.0), false, 2)
+		_history_list_box.add_child(empty_lbl)
+	else:
+		for entry in GameState.match_history:
+			var won := bool(entry.get("human_won", false))
+			var hcard := PanelContainer.new()
+			hcard.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+				Color(0.14, 0.28, 0.24, 0.94) if won else Color(0.28, 0.10, 0.24, 0.94),
+				UITheme.COL_GREEN_TOP if won else UITheme.COL_RED_TOP,
+				16, 2, 14, 10, 4
+			))
+			_history_list_box.add_child(hcard)
+
+			var row := HBoxContainer.new()
+			row.add_theme_constant_override("separation", 12)
+			hcard.add_child(row)
+
+			var res_lbl := Label.new()
+			res_lbl.text = "VICTOIRE" if won else "DÉFAITE"
+			res_lbl.custom_minimum_size = Vector2(105, 0)
+			UITheme.apply_label_style(res_lbl, 17, Color(0.55, 1.0, 0.68) if won else Color(1.0, 0.56, 0.58), true, 2)
+			row.add_child(res_lbl)
+
+			var info_lbl := Label.new()
+			info_lbl.text = "%s  •  Vainqueur : %s  •  %d tours" % [
+				str(entry.get("mode_label", "Partie")),
+				str(entry.get("winner_name", "Rival")),
+				int(entry.get("turns_played", 0)),
+			]
+			info_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			UITheme.apply_label_style(info_lbl, 14, Color.WHITE, false, 2)
+			row.add_child(info_lbl)
+
+			var xp_lbl := Label.new()
+			xp_lbl.text = "+%d XP" % int(entry.get("xp_gained", 150))
+			UITheme.apply_label_style(xp_lbl, 15, Color(1.0, 0.90, 0.36), true, 2)
+			row.add_child(xp_lbl)
+	_history_modal.visible = true
+
+func _build_toast() -> void:
+	_toast_panel = PanelContainer.new()
+	_toast_panel.visible = false
+	_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_toast_panel.offset_top = 86
+	_toast_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		Color(0.14, 0.06, 0.36, 0.96), UITheme.COL_BORDER_GOLD, 18, 2, 20, 8, 8
+	))
+	add_child(_toast_panel)
+
+	_toast_lbl = Label.new()
+	_toast_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITheme.apply_label_style(_toast_lbl, 17, Color(1.0, 0.94, 0.65), true, 3)
+	_toast_panel.add_child(_toast_lbl)
+
+func _show_toast(msg: String) -> void:
+	_toast_lbl.text = msg
+	_toast_panel.visible = true
+	_toast_panel.modulate.a = 1.0
+	if _toast_tween and _toast_tween.is_valid():
+		_toast_tween.kill()
+	_toast_tween = create_tween()
+	_toast_tween.tween_interval(1.8)
+	_toast_tween.tween_property(_toast_panel, "modulate:a", 0.0, 0.35)
+	_toast_tween.tween_callback(func(): _toast_panel.visible = false)

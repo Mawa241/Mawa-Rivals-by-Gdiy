@@ -1,0 +1,6 @@
+.godot/
+*.tmp
+*.log
+_tmp_qa*
+.import/
+

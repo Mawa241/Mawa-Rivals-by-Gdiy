@@ -1,0 +1,2804 @@
+extends Node
+
+const TURN_DURATION: float = 12.0
+const MAX_POWERS_HELD: int = 2
+const NINJA_DURATION_TURNS: int = 3
+
+const CHARACTERS: Array[Dictionary] = [
+	{
+		"char_id": "bleu",
+		"name": "BlueMaster",
+		"title": "Mascotte Bleue",
+		"style_label": "Prétentieux • Sarcastique",
+		"personality": "cool",
+		"color": Color(0.03, 0.34, 1.0),
+		"accent": Color(0.28, 0.86, 1.0),
+		"avatar": "res://assets/ui/avatar_bleu.png",
+		"think_min": 0.70,
+		"think_max": 1.10,
+		"reply_min": 0.55,
+		"reply_max": 0.80,
+		"anim_tempo": 1.00,
+		"wall_aggression": 0.56,
+		"trap_chance": 0.72,
+	},
+	{
+		"char_id": "rouge",
+		"name": "Rouge-1X1",
+		"title": "Roi Rouge",
+		"style_label": "Colérique • Impulsif",
+		"personality": "fiery",
+		"color": Color(0.95, 0.06, 0.08),
+		"accent": Color(1.0, 0.42, 0.22),
+		"avatar": "res://assets/ui/avatar_rouge.png",
+		"think_min": 0.35,
+		"think_max": 0.65,
+		"reply_min": 0.40,
+		"reply_max": 0.60,
+		"anim_tempo": 1.24,
+		"wall_aggression": 0.76,
+		"trap_chance": 0.80,
+	},
+	{
+		"char_id": "vert",
+		"name": "Vert-1X1",
+		"title": "Rival Vert",
+		"style_label": "Manipulateur • Fourbe",
+		"personality": "sneaky",
+		"color": Color(0.08, 0.78, 0.08),
+		"accent": Color(0.42, 1.0, 0.24),
+		"avatar": "res://assets/ui/avatar_vert.png",
+		"think_min": 1.00,
+		"think_max": 1.50,
+		"reply_min": 0.70,
+		"reply_max": 1.00,
+		"anim_tempo": 0.90,
+		"wall_aggression": 0.68,
+		"trap_chance": 0.88,
+	},
+	{
+		"char_id": "jaune",
+		"name": "Jaune-1X1",
+		"title": "Rigolo Jaune",
+		"style_label": "Clown • Imprévisible",
+		"personality": "clown",
+		"color": Color(1.0, 0.74, 0.02),
+		"accent": Color(1.0, 0.92, 0.32),
+		"avatar": "res://assets/ui/avatar_jaune.png",
+		"think_min": 0.40,
+		"think_max": 1.30,
+		"reply_min": 0.45,
+		"reply_max": 0.95,
+		"anim_tempo": 1.15,
+		"wall_aggression": 0.48,
+		"trap_chance": 0.86,
+	},
+	{
+		"char_id": "noir",
+		"name": "Noir",
+		"title": "Ombre Royale",
+		"style_label": "Cool • Mystérieux",
+		"personality": "cool",
+		"color": Color(0.11, 0.11, 0.15),
+		"accent": Color(1.0, 0.82, 0.20),
+		"avatar": "res://assets/ui/avatar_noir.png",
+		"think_min": 0.65,
+		"think_max": 1.05,
+		"reply_min": 0.50,
+		"reply_max": 0.80,
+		"anim_tempo": 0.95,
+		"wall_aggression": 0.70,
+		"trap_chance": 0.78,
+	},
+	{
+		"char_id": "blanc",
+		"name": "Blanc",
+		"title": "As de Platine",
+		"style_label": "Serein • Classe",
+		"personality": "cool",
+		"color": Color(0.95, 0.96, 0.99),
+		"accent": Color(1.0, 0.84, 0.26),
+		"avatar": "res://assets/ui/avatar_blanc.png",
+		"think_min": 0.55,
+		"think_max": 0.95,
+		"reply_min": 0.50,
+		"reply_max": 0.78,
+		"anim_tempo": 1.04,
+		"wall_aggression": 0.60,
+		"trap_chance": 0.74,
+	},
+	{
+		"char_id": "orange",
+		"name": "Orange",
+		"title": "Flamme Solaire",
+		"style_label": "Énergique • Flamboyant",
+		"personality": "fiery",
+		"color": Color(1.0, 0.48, 0.08),
+		"accent": Color(1.0, 0.80, 0.24),
+		"avatar": "res://assets/ui/avatar_orange.png",
+		"think_min": 0.38,
+		"think_max": 0.72,
+		"reply_min": 0.42,
+		"reply_max": 0.68,
+		"anim_tempo": 1.22,
+		"wall_aggression": 0.64,
+		"trap_chance": 0.82,
+	},
+	{
+		"char_id": "violet",
+		"name": "Violet",
+		"title": "Grognon Néon",
+		"style_label": "Boudeur • Solitaire",
+		"personality": "grumpy",
+		"color": Color(0.56, 0.16, 0.92),
+		"accent": Color(0.84, 0.50, 1.0),
+		"avatar": "res://assets/ui/avatar_violet.png",
+		"think_min": 0.75,
+		"think_max": 1.25,
+		"reply_min": 0.60,
+		"reply_max": 0.90,
+		"anim_tempo": 0.88,
+		"wall_aggression": 0.74,
+		"trap_chance": 0.76,
+	},
+	{
+		"char_id": "cyan",
+		"name": "Cyan",
+		"title": "Éclair Glacé",
+		"style_label": "Futuriste • Vif",
+		"personality": "cool",
+		"color": Color(0.08, 0.84, 0.98),
+		"accent": Color(0.58, 0.96, 1.0),
+		"avatar": "res://assets/ui/avatar_cyan.png",
+		"think_min": 0.42,
+		"think_max": 0.80,
+		"reply_min": 0.45,
+		"reply_max": 0.72,
+		"anim_tempo": 1.18,
+		"wall_aggression": 0.58,
+		"trap_chance": 0.80,
+	},
+	{
+		"char_id": "magenta",
+		"name": "Magenta",
+		"title": "Star Pétillante",
+		"style_label": "Pétillante • Malicieuse",
+		"personality": "bubbly",
+		"color": Color(0.96, 0.16, 0.68),
+		"accent": Color(1.0, 0.58, 0.86),
+		"avatar": "res://assets/ui/avatar_magenta.png",
+		"think_min": 0.48,
+		"think_max": 0.92,
+		"reply_min": 0.45,
+		"reply_max": 0.75,
+		"anim_tempo": 1.16,
+		"wall_aggression": 0.54,
+		"trap_chance": 0.84,
+	},
+	{
+		"char_id": "vert_lime",
+		"name": "Vert Lime",
+		"title": "Volt Combatif",
+		"style_label": "Combatif • Survolté",
+		"personality": "fiery",
+		"color": Color(0.62, 0.96, 0.12),
+		"accent": Color(0.84, 1.0, 0.42),
+		"avatar": "res://assets/ui/avatar_vert_lime.png",
+		"think_min": 0.36,
+		"think_max": 0.68,
+		"reply_min": 0.38,
+		"reply_max": 0.65,
+		"anim_tempo": 1.26,
+		"wall_aggression": 0.78,
+		"trap_chance": 0.79,
+	},
+	{
+		"char_id": "rose_saumon",
+		"name": "Rose Saumon",
+		"title": "Fleur d'Été",
+		"style_label": "Douce • Rusée",
+		"personality": "bubbly",
+		"color": Color(1.0, 0.44, 0.54),
+		"accent": Color(1.0, 0.74, 0.78),
+		"avatar": "res://assets/ui/avatar_rose_saumon.png",
+		"think_min": 0.62,
+		"think_max": 1.05,
+		"reply_min": 0.52,
+		"reply_max": 0.84,
+		"anim_tempo": 1.06,
+		"wall_aggression": 0.62,
+		"trap_chance": 0.86,
+	},
+	{
+		"char_id": "marron_chocolat",
+		"name": "Marron Chocolat",
+		"title": "Baron Moustache",
+		"style_label": "Gentleman • Stratège",
+		"personality": "gentleman",
+		"color": Color(0.46, 0.24, 0.10),
+		"accent": Color(0.88, 0.60, 0.32),
+		"avatar": "res://assets/ui/avatar_marron_chocolat.png",
+		"think_min": 0.85,
+		"think_max": 1.35,
+		"reply_min": 0.65,
+		"reply_max": 0.95,
+		"anim_tempo": 0.92,
+		"wall_aggression": 0.76,
+		"trap_chance": 0.74,
+	},
+	{
+		"char_id": "gris_anthracite",
+		"name": "Gris Anthracite",
+		"title": "Roc Sombre",
+		"style_label": "Renfrogné • Implacable",
+		"personality": "grumpy",
+		"color": Color(0.26, 0.27, 0.31),
+		"accent": Color(0.70, 0.74, 0.82),
+		"avatar": "res://assets/ui/avatar_gris_anthracite.png",
+		"think_min": 0.78,
+		"think_max": 1.20,
+		"reply_min": 0.60,
+		"reply_max": 0.88,
+		"anim_tempo": 0.86,
+		"wall_aggression": 0.80,
+		"trap_chance": 0.70,
+	},
+	{
+		"char_id": "indigo",
+		"name": "Indigo",
+		"title": "Diva Solaire",
+		"style_label": "Diva • Charismatique",
+		"personality": "diva",
+		"color": Color(0.96, 0.64, 0.12),
+		"accent": Color(0.44, 0.52, 1.0),
+		"avatar": "res://assets/ui/avatar_indigo.png",
+		"think_min": 0.58,
+		"think_max": 1.00,
+		"reply_min": 0.50,
+		"reply_max": 0.80,
+		"anim_tempo": 1.08,
+		"wall_aggression": 0.66,
+		"trap_chance": 0.82,
+	},
+	{
+		"char_id": "turquoise",
+		"name": "Turquoise",
+		"title": "DJ Lagon",
+		"style_label": "Funky • Décontracté",
+		"personality": "clown",
+		"color": Color(0.08, 0.76, 0.78),
+		"accent": Color(1.0, 0.88, 0.22),
+		"avatar": "res://assets/ui/avatar_turquoise.png",
+		"think_min": 0.45,
+		"think_max": 0.95,
+		"reply_min": 0.45,
+		"reply_max": 0.80,
+		"anim_tempo": 1.14,
+		"wall_aggression": 0.52,
+		"trap_chance": 0.84,
+	},
+]
+
+const SLOT_GOALS: Array[String] = [
+	"Bord Sud",
+	"Bord Nord",
+	"Bord Est",
+	"Bord Ouest",
+]
+
+const POWERS: Dictionary = {
+	"hammer": {
+		"id": "hammer",
+		"name": "Marteau Brise-Mur",
+		"short_name": "Marteau",
+		"desc": "Fracasse un mur adjacent à ton pion pour ouvrir un passage !",
+		"icon": "res://assets/ui/icon_hammer.png",
+		"target": "wall",
+		"color": Color(1.0, 0.48, 0.14),
+	},
+	"dynamite": {
+		"id": "dynamite",
+		"name": "Dynamite",
+		"short_name": "Dynamite",
+		"desc": "Explose une case : détruit les murs autour et repousse tout rival proche !",
+		"icon": "res://assets/ui/icon_dynamite.png",
+		"target": "tile",
+		"color": Color(1.0, 0.28, 0.16),
+	},
+	"banana": {
+		"id": "banana",
+		"name": "Peau de Banane",
+		"short_name": "Banane",
+		"desc": "Piège une case : fait glisser le prochain rival de 3 cases en arrière !",
+		"icon": "res://assets/ui/icon_banana.png",
+		"target": "tile",
+		"color": Color(1.0, 0.84, 0.15),
+	},
+	"blackhole": {
+		"id": "blackhole",
+		"name": "Trou Noir",
+		"short_name": "Trou Noir",
+		"desc": "Piège une case : renvoie le prochain rival sur son bord de départ !",
+		"icon": "res://assets/ui/icon_blackhole.png",
+		"target": "tile",
+		"color": Color(0.78, 0.26, 1.0),
+	},
+	"swap": {
+		"id": "swap",
+		"name": "Échange",
+		"short_name": "Échange",
+		"desc": "Échange instantanément ta position avec le rival de ton choix !",
+		"icon": "res://assets/ui/icon_swap.png",
+		"target": "rival",
+		"color": Color(0.18, 0.88, 0.98),
+	},
+	"ninja": {
+		"id": "ninja",
+		"name": "Fumigène Ninja",
+		"short_name": "Fumigène",
+		"desc": "Rend ton pion furtif et semi-transparent pendant 3 tours !",
+		"icon": "res://assets/ui/icon_ninja.png",
+		"target": "instant",
+		"color": Color(0.62, 0.45, 1.0),
+	},
+	"turret": {
+		"id": "turret",
+		"name": "Mitrailleuse Auto",
+		"short_name": "Mitrailleuse",
+		"desc": "Pose une tourelle auto : tire sur tout rival à 1 case autour et le repousse !",
+		"icon": "res://assets/ui/icon_turret.png",
+		"target": "tile",
+		"color": Color(0.14, 0.88, 0.82),
+	},
+}
+
+# Weight action-packed powers nicely
+const POWER_KEYS: Array[String] = [
+	"hammer", "hammer",
+	"dynamite", "dynamite",
+	"turret", "turret",
+	"banana", "blackhole", "swap", "ninja"
+]
+
+const EMOTES: Array[Dictionary] = [
+	{"text": "Hahaha !", "expr": "happy"},
+	{"text": "Trop facile !", "expr": "smug"},
+	{"text": "Oups...", "expr": "surprised"},
+	{"text": "Grrr !!!", "expr": "angry"},
+]
+
+# Contextual Call & Response Rivalry Dialogues (French, per character personality)
+# Placeholders: {target}, {ally}, {leader}, {actor}, {dist}, {item}
+const DIALOGUE_CALLS: Dictionary = {
+	"wall_block": {
+		"bleu": [
+			"Route barrée, {target} ! Prends le chemin touristique, la vue est sympa.",
+			"Beau mur, non ? Je l'ai posé rien que pour admirer ta tête, {target}.",
+			"Demi-tour conseillé, {target} ! Le péage est fermé aujourd'hui.",
+			"Oups, un embouteillage surprise devant {target}. Quel dommage !",
+		],
+		"rouge": [
+			"Tu ne passes PAS, {target} ! Le Roi ferme l'autoroute !",
+			"Hors de ma vue, {target} ! Va faire le tour du château !",
+			"Bim, un mur royal dans les dents de {target} ! Remercie-moi plus tard !",
+			"Tu croyais filer en douce, {target} ? Raté, demi-tour immédiat !",
+		],
+		"vert": [
+			"Petit détour surprise pour {target}... tout était calculé depuis 3 tours, héhé !",
+			"Je t'ai construit un joli labyrinthe perso, {target}. Bonne balade !",
+			"C'est drôle, {target}, ton chemin vient mystérieusement de rallonger !",
+			"Un mur ici, un soupir chez {target}... la stratégie, c'est un art.",
+		],
+		"jaune": [
+			"Coucou le mur ! Pardon {target}, il est tombé de ma poche juste devant ton nez !",
+			"Et hop, un mur cadeau pour {target} ! Pas besoin de me remercier, hihi !",
+			"Boum, porte fermée ! T'as pensé à prendre un GPS, {target} ?",
+			"Regardez tous : {target} vient de se prendre un mur tout neuf ! Trop marrant !",
+		],
+	},
+	"trap_hit_banana": {
+		"bleu": [
+			"10/10 pour le triple salto, {target} ! Ma banane te salue bien bas.",
+			"Attention, sol glissant ! Surtout quand on marche comme {target}.",
+			"Quelle glissade artistique, {target} ! On dirait un pingouin sur patins.",
+		],
+		"rouge": [
+			"HAHAHA ! À terre, {target} ! Une simple banane a terrassé mon rival !",
+			"Regarde où tu mets tes pieds, {target} ! Le Roi t'offre un voyage arrière !",
+			"Pathétique glissade, {target} ! Tout le stade se moque de toi !",
+		],
+		"vert": [
+			"En plein dans ma banane, {target} ! Tellement prévisible, c'en est touchant.",
+			"Héhé, {target} a testé la gravité pour nous. Résultat : 3 cases en arrière !",
+			"Piège à 100% de réussite ! Merci d'être aussi naïf, {target}.",
+		],
+		"jaune": [
+			"WOUHOUUU ! {target} a fait un strike en glissant ! Banane magique activée !",
+			"Hahaha ! T'as vu tes pieds partir devant ta tête, {target} ?! Encore !",
+			"Oups, j'avais oublié ma banane là ! Ça glisse bien, hein {target} ?",
+		],
+	},
+	"trap_hit_blackhole": {
+		"bleu": [
+			"Bon voyage vers la case départ, {target} ! Envoie-nous une carte postale !",
+			"Téléportation express en classe économique pour {target}. Adieu !",
+			"Toute cette avance partie dans mon Trou Noir... dur, hein {target} ?",
+		],
+		"rouge": [
+			"RETOUR À LA CASE DÉPART, {target} ! Éjecté par la puissance du Roi !",
+			"Disparais de ma vue, {target} ! Mon Trou Noir fait le ménage !",
+			"Adieu ton avance, {target} ! Reviens quand tu sauras marcher !",
+		],
+		"vert": [
+			"Le vide t'appelle, {target}, héhé ! Quelle chute tragique et délicieuse !",
+			"Mon Trou Noir a avalé tous les espoirs de {target}. Magnifique.",
+			"Retour au tout début pour {target} ! Ne pleure pas, c'est juste de la physique.",
+		],
+		"jaune": [
+			"ASPIRÉ ! Chomp chomp ! Coucou le point de départ, {target} !",
+			"Oups, {target} a disparu dans le trou ! Bon ben bon retour, hihi !",
+			"Zouuup ! T'étais presque arrivé en plus, {target} ! C'est trop drôle !",
+		],
+	},
+	"turret_hit": {
+		"bleu": [
+			"Ma tourelle te passe le bonjour, {target} ! Zone VIP, accès refusé.",
+			"Sécurité maximale ! Ma mitrailleuse ne laisse pas passer {target}.",
+			"Rat-tat-tat ! Tu aurais dû lire le panneau « Danger » avant d'approcher, {target}.",
+		],
+		"rouge": [
+			"FEU À VOLONTÉ sur {target} ! Goûte à l'artillerie royale !",
+			"Ne t'approche plus de mon territoire, {target} ! Ma tourelle veille !",
+			"Bim ! Ma mitrailleuse a remis {target} à sa place : loin derrière !",
+		],
+		"vert": [
+			"Tir chirurgical sur {target}, héhé ! Ma sentinelle est une vraie merveille.",
+			"Cible verrouillée, {target} repoussé ! Exactement comme prévu.",
+			"Tu pensais passer discret devant ma tourelle, {target} ? Raté !",
+		],
+		"jaune": [
+			"Rat-tat-tat ! Ma tourelle t'adore tellement qu'elle te renvoie en arrière, {target} !",
+			"Bim bam boum ! Surprise ! Elle est chatouilleuse ma mitrailleuse, hein {target} ?",
+			"Hihi ! {target} a pris une douche d'étincelles ! Regardez sa tête !",
+		],
+	},
+	"dynamite_hit": {
+		"bleu": [
+			"Feu d'artifice tactique ! Un peu de ménage explosif autour de {target} !",
+			"BOUM ! Désolé pour le brushing, {target}, j'avais besoin de place.",
+			"Explosion propre, efficace, stylée. Tout le contraire de la trajectoire de {target}.",
+		],
+		"rouge": [
+			"EXPLOSION ROYALE ! Je rase tout sur mon passage, {target} compris !",
+			"KABOUM ! Personne ne résiste à la dynamite du Roi !",
+			"Faites place ! {target} vient d'apprendre à voler grâce à moi !",
+		],
+		"vert": [
+			"Démolition calculée au millimètre ! Adieu tes murs et ton équilibre, {target} !",
+			"Un grand boum bien placé vaut mieux qu'un long discours, n'est-ce pas {target} ?",
+			"Nettoyage express ! J'espère que {target} n'était pas attaché à cette case.",
+		],
+		"jaune": [
+			"KABOUM !! Trop drôle ! {target} a fait un vol plané gratuit !",
+			"J'adore la dynamite ! Ça fait des étincelles partout et {target} tourne en rond !",
+			"BOUM ! Oups, j'ai peut-être mis un peu trop de poudre... hihi !",
+		],
+	},
+	"trap_placed": {
+		"bleu": [
+			"Petit piège discret... je ne dirai pas où, mais bonne chance pour deviner !",
+			"J'ai laissé un petit souvenir sur le plateau. Celui qui marche dessus va adorer.",
+		],
+		"rouge": [
+			"Un piège digne d'un Roi ! Osez avancer pour voir qui saute en premier !",
+			"J'ai miné le terrain ! Que les lâches tremblent !",
+		],
+		"vert": [
+			"Piège armé... patience. Voyons quel naïf va tomber droit dedans, héhé.",
+			"J'adore poser des surprises invisibles. Ne regardez surtout pas où je clique.",
+		],
+		"jaune": [
+			"Chut, c'est un secret ! J'ai caché un truc super marrant par terre !",
+			"Hihi, personne ne m'a vu poser ça ! (Enfin j'espère...)",
+		],
+	},
+	"turret_placed": {
+		"bleu": [
+			"Tourelle en ligne ! Merci de respecter les distances de sécurité.",
+			"Défense automatique activée. Qui veut tester son détecteur de mouvement ?",
+		],
+		"rouge": [
+			"Ma mitrailleuse garde le trône ! Approchez si vous osez !",
+			"Zone sous contrôle royal ! Le premier qui frôle cette case va voler !",
+		],
+		"vert": [
+			"Sentinelle déployée, héhé ! Ce couloir est officiellement condamné.",
+			"Un verrouillage parfait. Voyons qui aura le courage de passer par là...",
+		],
+		"jaune": [
+			"Regardez mon nouveau jouet ! Elle fait rat-tat-tat sur tout le monde !",
+			"Coucou la tourelle ! Attention, elle mord très fort si on s'approche !",
+		],
+	},
+	"hammer_smash": {
+		"bleu": [
+			"Ton joli mur, {target} ? Pulvérisé. Passage VIP ouvert !",
+			"Un mur devant moi ? Mon Marteau dit non, merci {target} !",
+		],
+		"rouge": [
+			"RIEN NE M'ARRÊTE ! Ton mur est en miettes, {target} !",
+			"CRAC ! Le Roi passe à travers les murs comme dans du beurre !",
+		],
+		"vert": [
+			"Brèche ouverte ! Désolé pour ton chef-d'œuvre, {target}, il me gênait.",
+			"Ton mur ne sert plus à grand-chose en poussière, hein {target} ?",
+		],
+		"jaune": [
+			"CRAC BOUM ! Trop satisfaisant ! Désolé {target}, j'ai cassé ton mur !",
+			"Marteau géant en action ! Plus de mur, plus de problème, youpi !",
+		],
+	},
+	"gift_steal": {
+		"bleu": [
+			"Merci pour le bonus, {target} ! Premier arrivé, premier servi.",
+			"Tu le voulais vraiment, {target} ? Trop lent, il est déjà dans ma poche !",
+		],
+		"rouge": [
+			"Ce cadeau revient de droit au Roi ! Bas les pattes, {target} !",
+			"Trop lent, {target} ! Ce bonus est à MOI !",
+		],
+		"vert": [
+			"Pris juste sous le nez de {target}, héhé ! Exactement ce qu'il me fallait.",
+			"Merci d'avoir chauffé la case cadeau pour moi, {target} !",
+		],
+		"jaune": [
+			"Youpiii, un cadeau ! Désolé {target}, j'ai couru plus vite que toi !",
+			"C'est mon anniversaire ! Et toi t'as rien, {target}, hihi !",
+		],
+	},
+	"swap_used": {
+		"bleu": [
+			"Merci pour la place de VIP, {target} ! Tu gardes ma vieille case au fond ?",
+			"Échange de génie ! Profite bien de la vue depuis là-bas, {target} !",
+		],
+		"rouge": [
+			"Ta place m'appartient désormais, {target} ! Le Roi passe devant !",
+			"Dégage de là, {target}, c'est MOI qui prends la tête !",
+		],
+		"vert": [
+			"Petit échange tactique avec {target}... merci d'avoir fait tout le trajet pour moi !",
+			"Tu gardes ma place, {target}, moi je prends ton avance. Équitable, non ?",
+		],
+		"jaune": [
+			"Abracadabra ! On inverse, {target} ! Coucou, je suis devant maintenant !",
+			"Hihi, merci pour le raccourci gratuit, {target} ! Bonne route depuis le fond !",
+		],
+	},
+	"wall_recycle": {
+		"bleu": ["Recyclage tactique ! Ce mur va servir à gâcher le tour de quelqu'un d'autre."],
+		"rouge": ["Je reprends mon mur royal ! Quelqu'un va bientôt le recevoir sur le nez !"],
+		"vert": ["Optimisation maximale ! Je récupère ce mur pour un meilleur coup bas."],
+		"jaune": ["Hop, dans ma poche ! Je le repose bientôt, promis, hihi !"],
+	},
+	"jump_over": {
+		"bleu": [
+			"Pardon {target}, je passe au-dessus ! Fais attention à ta coiffure.",
+			"Saut stylé par-dessus {target} ! Trop bas pour m'arrêter.",
+		],
+		"rouge": [
+			"Baisse la tête, {target} ! Le Roi te saute par-dessus !",
+			"Écarte-toi de mon chemin, {target}, tu me sers de tremplin !",
+		],
+		"vert": [
+			"Hop, doublé par les airs ! Merci pour le coup de pouce, {target} !",
+			"Trop lent pour me bloquer, {target} ! Je passe en mode kangourou.",
+		],
+		"jaune": [
+			"Saute-mouton sur {target} ! Youpiii, coucou d'en haut !",
+			"Boing ! Merci d'avoir fait le tabouret, {target}, hihi !",
+		],
+	},
+	"ninja_used": {
+		"bleu": ["Mode fantôme activé. Bonne chance pour me suivre, bande de curieux."],
+		"rouge": ["Le Roi disparaît dans l'ombre ! Tremblez, vous ne saurez pas d'où je frappe !"],
+		"vert": ["Fumigène ninja... héhé, faites comme si je n'étais pas là."],
+		"jaune": ["Pfiou ! Je suis invisible ! Personne ne me voit... sauf peut-être mes pieds !"],
+	},
+	# --- NOUVELLES CATÉGORIES : DÉNONCIATION, ALLIANCES FOURBES & TRAHISONS ---
+	"snitch_leader": {
+		"bleu": [
+			"ALERTE ! {target} n'est plus qu'à {dist} cases de la ligne, bloquez-le tout de suite !",
+			"Hé la table, ouvrez les yeux ! {target} est à {dist} cases de gagner pendant que vous dormez !",
+			"Je dénonce officiellement {target} : {dist} cases du bord ! Posez un mur devant lui !",
+			"Psst, tout le monde ! Si personne n'arrête {target} ({dist} cases !), on a tous perdu !",
+		],
+		"rouge": [
+			"SCANDALE ! {target} file vers la victoire à {dist} cases ! BLOQUEZ-LE IMMÉDIATEMENT !",
+			"HÉ ! Regardez {target} ! Il est à {dist} cases de voler la couronne ! Tous sur lui !",
+			"IMPOSSIBLE ! {target} est à {dist} cases de la ligne ! Mettez-lui tous vos murs dans la face !",
+			"Réveillez-vous, bande de mous ! {target} va gagner dans {dist} cases si vous ne faites rien !",
+		],
+		"vert": [
+			"Je dis ça, je dis rien... mais {target} est à {dist} cases de gagner. Juste pour info, héhé.",
+			"Alerte rouge ! {target} essaie de passer en douce à {dist} cases du bord ! Fermez sa route !",
+			"Petit rappel amical : {target} est à {dist} cases de la victoire. Visez-le, pas moi !",
+			"Regardez bien {target} : encore {dist} cases et c'est fini ! Quelqu'un le stoppe ?",
+		],
+		"jaune": [
+			"AU SECOURS ! {target} est à {dist} cases de la ligne ! Quelqu'un lui colle un mur sur le nez ?!",
+			"OH OH ! Balance activée : {target} va gagner dans {dist} cases ! Arrêtez-le vite !",
+			"HÉ TOUT LE MONDE ! {target} triche, il avance trop vite ! Il est à {dist} cases du bord !",
+			"Vite vite vite ! {target} est à {dist} cases de gagner ! Moi j'ai rien dit mais bloquez-le !",
+		],
+	},
+	"snitch_item": {
+		"bleu": [
+			"Méfiez-vous de {target}, il cache {item} dans sa poche ! Moi je préviens, c'est tout.",
+			"Info sécurité : {target} vient de récupérer {item}. Ne lui tournez pas le dos !",
+			"Regardez le sourire louche de {target}... il a {item} et il va s'en servir !",
+		],
+		"rouge": [
+			"ALERTE ARME DANGEREUSE ! {target} a {item} ! Tout le monde le bloque !",
+			"Hé ! {target} planque {item} ! Confisquez-lui ça avant qu'il ne vise le Roi !",
+			"Méfiance totale ! {target} se balade avec {item} comme si de rien n'était !",
+		],
+		"vert": [
+			"Dénonciation gratuite : {target} garde {item} en réserve. Très suspect, non ?",
+			"Psst, la table ! {target} a {item}. Ce serait bête de le laisser approcher...",
+			"Je balance sans aucune honte : {target} prépare un sale coup avec {item} !",
+		],
+		"jaune": [
+			"HEEEY ! J'ai vu {target} cacher {item} ! J'ai pas balancé hein, ça dépassait de sa poche !",
+			"Attention tout le monde, {target} a {item} ! Ne me regarde pas comme ça {target}, hihi !",
+			"Ouh là là ! {target} a chopé {item} ! Protégez vos murs et vos fesses !",
+		],
+	},
+	"alliance_propose": {
+		"bleu": [
+			"{ally}, on fait équipe contre {target} ? Promis je ne te bloque pas... juste après.",
+			"Pacte temporaire, {ally} : on enferme {target}, et ensuite on règle nos comptes entre pros.",
+			"Tous sur {target} ! {ally}, tu poses le mur, moi je... sécurise la victoire. Deal ?",
+			"{ally}, alliance de 2 tours contre {target} ! Promis juré, zéro coup bas (ou presque).",
+		],
+		"rouge": [
+			"{ally}, le Roi t'accorde l'honneur de bloquer {target} avec moi ! En échange, tu finis deuxième !",
+			"Tous sur {target} ! {ally}, sacrifie tes murs contre lui pendant que je fonce !",
+			"Alliance royale, {ally} ! On écrase {target} d'abord, je t'écraserai ensuite !",
+			"{ally}, aide-moi à stopper {target} ! Si tu refuses, je te bloque aussi !",
+		],
+		"vert": [
+			"{ally}, on s'allie contre {target} ! Toi tu le bloques, moi je... couvre tes arrières, héhé.",
+			"Écoute {ally} : si on laisse {target} passer, on perd tous. Unissons nos coups bas !",
+			"Tous sur {target} ! (Enfin surtout toi {ally}, moi j'ai un petit raccourci à prendre...)",
+			"Pacte secret, {ally} : on muraille {target} jusqu'à demain, promis je ne te trahis pas !",
+		],
+		"jaune": [
+			"Tous sur {target} ! (Enfin surtout toi {ally}, moi j'avance un tout petit peu, hihi !)",
+			"{ally}, on fait une super équipe contre {target} ? Promis je te pose pas de banane... aujourd'hui !",
+			"Hey {ally}, si tu bloques {target}, je deviens ton meilleur ami pour au moins 10 secondes !",
+			"Alliance anti-{target}, {ally} ! Par contre si je gagne par accident, c'est pas de la triche !",
+		],
+	},
+	"alliance_betrayal": {
+		"bleu": [
+			"HÉ ! C'est {leader} qui va gagner, pourquoi tu me bloques MOI, {actor} ?!",
+			"Et notre alliance, {actor} ?! Traître un jour, traître toujours ! Je note ton nom.",
+			"Sérieux {actor} ?! {leader} est à deux doigts du bord et c'est MOI que tu vises ?!",
+		],
+		"rouge": [
+			"TRAHISON !! {actor} m'attaque dans le dos pendant que {leader} file vers la victoire !",
+			"COMPLOT ! {actor} travaille en secret pour {leader} ! Vous allez tous le payer !",
+			"QUOI ?! Tu me bloques MOI, {actor}, alors que {leader} est juste devant la ligne ?!",
+		],
+		"vert": [
+			"Oh, la belle trahison de {actor} ! Pendant que {leader} rigole et avance tout seul...",
+			"Bravo {actor}, magnifique coup de couteau dans le dos ! {leader} te dit merci !",
+			"J'aurais dû me douter qu'une alliance avec {actor} durerait moins de 5 secondes...",
+		],
+		"jaune": [
+			"HÉÉÉ ! On avait dit tous sur {leader}, pas sur moi, {actor} !! C'est pas du jeu !",
+			"Aïe, trahi par {actor} ! En plus {leader} est en train de gagner là-bas !",
+			"Traître ! Fourbe ! Vilain {actor} ! Je romps notre alliance de 3 secondes !",
+		],
+	},
+	"near_win_call": {
+		"bleu": [
+			"ALERTE ! {target} est à deux doigts de gagner, posez TOUT devant lui !",
+			"Urgence absolue ! Si personne ne bloque {target}, il franchit la ligne !",
+		],
+		"rouge": [
+			"IMPOSSIBLE ! Bloquez {target} tout de suite, hors de question qu'il gagne !",
+			"TOUT LE MONDE SUR {target} ! Sauvez l'honneur de l'arène !",
+		],
+		"vert": [
+			"Alerte rouge ! Fermez la route de {target} ou c'est terminé pour nous tous !",
+			"C'est maintenant ou jamais : murez {target} avant son prochain tour !",
+		],
+		"jaune": [
+			"AU SECOURS ! {target} va gagner ! Vite, balancez des murs, des bananes, n'importe quoi !",
+			"PANIQUE TOTALE ! {target} touche presque la ligne ! Arrêtez-le !",
+		],
+	},
+	"tactical_alliance_wall": {
+		"bleu": [
+			"Psst {ally} ! Pose un mur devant {target} côté {goal_dir} ! Moi je bloque sa sortie au tour d'après.",
+			"Plan génial {ally} : ferme le passage {goal_dir} de {target} avec ton mur ! Il ne passera jamais !",
+			"{ally}, réveille-toi ! {target} file vers le {goal_dir} ({dist} cases !). Colle-lui un mur sous le nez !",
+		],
+		"rouge": [
+			"ORDRE ROYAL, {ally} ! Plante un mur devant {target} vers le {goal_dir} pendant que je contourne !",
+			"HÉ {ally} ! Ne gaspille pas ton tour : mure {target} côté {goal_dir}, il est à {dist} cases !",
+			"{ally} ! Tu fermes la gauche de {target}, je ferme la droite ! On l'enferme pour de bon !",
+		],
+		"vert": [
+			"Conseil stratégique {ally} : un mur bien placé devant {target} côté {goal_dir} et sa course est foutue, héhé !",
+			"Psst {ally}... sacrifie un mur pour bloquer {target} vers le {goal_dir}. Je te jure que je ne t'enferme pas après !",
+			"{ally}, alliance express ! Coupe l'accès {goal_dir} de {target} maintenant, on se battra après !",
+		],
+		"jaune": [
+			"HÉ {ally} ! Pose un mur géant devant {target} vers le {goal_dir} ! Moi je fais le guet... en avançant, hihi !",
+			"Vite {ally} ! {target} est à {dist} cases du {goal_dir} ! Claque un mur sur son chemin !",
+			"Stratégie secrète {ally} : tu bloques {target} côté {goal_dir}, et on lui rigole au nez !",
+		],
+	},
+	"tactical_alliance_item": {
+		"bleu": [
+			"{ally}, tu as {ally_item} ! Balance-le sur le chemin de {target} vers le {goal_dir}, c'est le moment !",
+			"Hé {ally}, sors {ally_item} contre {target} ! Il est à {dist} cases de nous humilier tous !",
+			"Astuce pro {ally} : vise {target} avec {ally_item} côté {goal_dir}, sinon il gagne au prochain tour !",
+		],
+		"rouge": [
+			"{ally} ! Utilise {ally_item} sur {target} TOUT DE SUITE ! Le Roi exige son sabotage !",
+			"Tu attends quoi {ally} ?! Claque {ally_item} sur {target} avant qu'il n'atteigne le {goal_dir} !",
+			"HÉ {ally} ! Envoie {ally_item} dans les pieds de {target}, il file vers le {goal_dir} !",
+		],
+		"vert": [
+			"Dis donc {ally}, {ally_item} serait PARFAIT contre {target} côté {goal_dir}... je dis ça, je dis rien, héhé.",
+			"Psst {ally} ! Si tu gardes {ally_item}, {target} va gagner dans {dist} cases. Frappe-le maintenant !",
+			"Alliance tactique {ally} : déchaîne {ally_item} sur {target}, je m'occupe de fermer derrière lui !",
+		],
+		"jaune": [
+			"OUH ! {ally}, t'as {ally_item} !! Balance-le sur {target} vers le {goal_dir}, ça va être trop drôle !",
+			"Vite {ally} ! Sors {ally_item} contre {target}, il est presque au {goal_dir} ! Boum !",
+			"Hey {ally}, fais-lui goûter à {ally_item} ! {target} avance trop vite, c'est pas juste !",
+		],
+	},
+	"tactical_sabotage_tip": {
+		"bleu": [
+			"Petit conseil malicieux, {ally} : arrête de me suivre et va plutôt piéger {leader} !",
+			"Tu perds ton temps là-bas, {ally} ! C'est {leader} qui rigole en tête vers le {goal_dir} !",
+		],
+		"rouge": [
+			"Ouvre les yeux {ally} ! {leader} se moque de nous tous ! Allez, bloque-le au lieu de dormir !",
+			"Tu veux vraiment laisser {leader} gagner, {ally} ?! Pose un mur devant lui ou subis ma colère !",
+		],
+		"vert": [
+			"Hé {ally}, entre nous... si tu bloques {leader} maintenant, tu auras peut-être une chance. Peut-être.",
+			"Stratégie gratuite pour {ally} : oublie-moi et sabote la route de {leader} vers le {goal_dir} !",
+		],
+		"jaune": [
+			"Hé {ally} ! Un petit oiseau m'a dit que {leader} allait gagner ! Colle-lui un mur sur le nez !",
+			"Pssst {ally}, regarde {leader} qui fait le malin ! On lui gâche sa fête ensemble ?!",
+		],
+	},
+}
+
+const DIALOGUE_REPLIES: Dictionary = {
+	"wall_block": {
+		"bleu": [
+			"Un mur ? Même pas peur, {actor}. Je contourne ça avec la classe.",
+			"Bien tenté, {actor}, mais ton mur ne sauvera pas ta place.",
+			"Oh, merci {actor}, j'avais justement envie de te rendre la pareille au prochain tour.",
+		],
+		"rouge": [
+			"Sérieux, {actor} ?! Tu viens de signer ton arrêt de mort ludique !",
+			"Ose encore bloquer le Roi, {actor} ! Je vais fracasser ce mur !",
+			"GRRR ! Tout le monde a vu ce coup de lâche de {actor} !",
+		],
+		"vert": [
+			"Intéressant, {actor}... dommage pour toi, j'ai déjà un plan B et un plan C.",
+			"Tu ne fais que retarder ta propre défaite, {actor}. Je garde ton nom en tête.",
+			"Bien joué, {actor}... j'espère que tu aimes les pièges surprises en retour.",
+		],
+		"jaune": [
+			"Aïe mon nez ! C'est pas gentil, {actor} ! Je vais le dire à tout le monde !",
+			"Oh non, un mur géant ! Pourquoi toujours moi, {actor} ?! Hihi... grrr !",
+			"Tu vas voir, {actor}, dès que j'ai un Marteau, ton mur passe à la casserole !",
+		],
+	},
+	"trap_hit_banana": {
+		"bleu": [
+			"Qui a laissé traîner cette banane ?! Ma coiffure est ruinée !",
+			"Très drôle, {actor}... je rajoute deux murs spéciaux sur ta facture.",
+			"J'ai glissé avec élégance, ok ?! Ne riez pas !",
+		],
+		"rouge": [
+			"TRAHISON ! Une banane contre un Roi ?! {actor}, tu vas le payer cher !",
+			"Je vais tous vous écraser ! Surtout toi, {actor}, rigolo de bas étage !",
+			"C'est un complot fruitier ! Qui ose piéger le sol royal ?!",
+		],
+		"vert": [
+			"Aïe ! Je ne l'avais pas vue venir celle-là... bien caché, {actor}.",
+			"Quelle fourberie, {actor} ! J'applaudis, et je prépare ma vengeance.",
+			"Trois cases en arrière pour une banane... mes statistiques pleurent.",
+		],
+		"jaune": [
+			"WOUAAAAH ! J'ai glissé chef ! Hihi... ouille mes fesses !",
+			"Hahaha... enfin non, C'EST PAS DRÔLE, {actor} ! C'était MA technique la banane !",
+			"Youpi ? Non pas youpi ! Je suis reparti tout là-bas !",
+		],
+	},
+	"trap_hit_blackhole": {
+		"bleu": [
+			"Non ! Tout ce chemin parfait aspiré ! {actor}, tu es officiellement mon ennemi n°1.",
+			"Retour au départ ?! Quelle galère... je vais te faire payer ce Trou Noir, {actor} !",
+		],
+		"rouge": [
+			"NOOON ! Mon avance royale ! {actor}, je déclare la guerre totale !",
+			"INACCEPTABLE !! Un Trou Noir ?! C'est de la sorcellerie de lâche !",
+		],
+		"vert": [
+			"Tous mes calculs à refaire... grrr ! Coup bas magistral, {actor}.",
+			"Je reviens de loin, mais crois-moi {actor}, je n'oublierai pas ce vortex.",
+		],
+		"jaune": [
+			"Où suis-je ?! Tout tourne ! Retour au début ?! NOOON !",
+			"Mon cerveau fait des bulles ! {actor}, rends-moi mes cases tout de suite !",
+		],
+	},
+	"turret_hit": {
+		"bleu": [
+			"Aïe ! Éteignez cette tourelle, ça pique sévère !",
+			"Okay {actor}, belle mitrailleuse... mais je vais contourner ton joujou.",
+		],
+		"rouge": [
+			"Comment cette ferraille ose-t-elle tirer sur le Roi ?! Détruisez-la !",
+			"GRRR ! {actor}, ta mitrailleuse va finir en pièces détachées !",
+		],
+		"vert": [
+			"Aïe ! Portée sous-estimée... bien placée, cette tourelle, {actor}.",
+			"Touché, mais pas coulé ! Je garde mes distances désormais.",
+		],
+		"jaune": [
+			"Aïe ouille ! Elle tire pour de vrai ! Je vois plein d'étoiles !",
+			"Méchante machine ! Dis-lui d'arrêter, {actor} !",
+		],
+	},
+	"dynamite_hit": {
+		"bleu": [
+			"Wouah ! Mes lunettes ont failli voler ! T'es un grand malade, {actor} !",
+			"De la dynamite ?! Un peu de finesse, {actor}, voyons !",
+		],
+		"rouge": [
+			"TU VAS ME LE PAYER, {actor} ! On ne dynamitera jamais la couronne !",
+			"De la dynamite ?! Coup de lâche ! Reviens te battre à la loyale !",
+		],
+		"vert": [
+			"Explosion imprévue... aïe ! Mon plan vient de partir en fumée.",
+			"Brutal, mais efficace... tu viens de te faire un rival tenace, {actor}.",
+		],
+		"jaune": [
+			"BOOM ! J'ai les oreilles qui sifflent ! Ça décoiffe ton truc, {actor} !",
+			"Wouah, j'ai vu tout le stade depuis le plafond ! C'est quand même pas gentil !",
+		],
+	},
+	"trap_placed": {
+		"bleu": [
+			"Je t'ai vu faire, {actor} ! Tout le monde, évitez ce coin-là !",
+			"Pas très discret, {actor}... je parie que c'est une banane ou pire.",
+		],
+		"rouge": [
+			"Un piège de lâche posé par {actor} ! Moi je ne tomberai jamais dedans !",
+			"Regardez {actor} qui piège le terrain ! Quelle honte !",
+		],
+		"vert": [
+			"Je mémorise exactement cette case, {actor}... merci pour l'indice.",
+			"Hé la table, {actor} vient de miner ce couloir ! Ne passez pas là !",
+		],
+		"jaune": [
+			"Oooh, c'est quoi que tu as caché là, {actor} ?! Je parie que ça fait BOUM !",
+			"Alerte piège ! {actor} a posé un truc louche, faites gaffe !",
+		],
+	},
+	"turret_placed": {
+		"bleu": [
+			"Okay, zone dangereuse repérée ! Tout le monde contourne le jouet de {actor}.",
+			"Belle tourelle, {actor}... j'espère que quelqu'un a une Dynamite !",
+		],
+		"rouge": [
+			"Pff, même pas peur de ta ferraille, {actor} ! Je passerai ailleurs !",
+			"Une mitrailleuse ?! {actor} a tellement peur de moi qu'il sort l'artillerie !",
+		],
+		"vert": [
+			"Intéressant placement, {actor}. Voyons qui sera assez naïf pour s'en approcher.",
+			"Couloir verrouillé par {actor}... ça m'arrange si ça bloque les autres !",
+		],
+		"jaune": [
+			"Alerte ! Tourelle méchante posée par {actor} ! Je reste très loin de là !",
+			"Ouh là, elle bouge toute seule ! Moi je passe de l'autre côté !",
+		],
+	},
+	"hammer_smash": {
+		"bleu": [
+			"Hé ! C'était mon meilleur mur, {actor} ! Vandale !",
+			"Tout mon chef-d'œuvre architectural détruit en une seconde...",
+		],
+		"rouge": [
+			"MON MUR ROYAL ! Comment oses-tu casser ça, {actor} ?!",
+			"Tu vas me reconstruire ce mur de tes propres mains, {actor} !",
+		],
+		"vert": [
+			"Mon mur stratégique en miettes... grrr, bien vu ce Marteau, {actor}.",
+			"Je t'avais prévenu la table, {actor} avait un Marteau ! Personne ne m'écoute !",
+		],
+		"jaune": [
+			"Oh non, mon joli mur ! Il l'a cassé en deux comme un biscuit !",
+			"HÉ ! J'avais mis tout mon cœur dans ce mur, {actor} !",
+		],
+	},
+	"gift_steal": {
+		"bleu": [
+			"Hé, j'allais le prendre ! Voleur de cadeaux, {actor} !",
+			"Profite bien de ton bonus, {actor}, tout le monde va te surveiller maintenant.",
+		],
+		"rouge": [
+			"C'était MON bonus ! Rends-moi ça tout de suite, {actor} !",
+			"Honte à toi, {actor} ! Voler un cadeau sous le nez du Roi !",
+		],
+		"vert": [
+			"À un tour près... profite bien, {actor}, ça ne te sauvera pas.",
+			"Attention les autres, {actor} vient de se gaver de cadeaux !",
+		],
+		"jaune": [
+			"Hé ! Moi aussi j'en veux un ! Partage un peu, {actor} !",
+			"Bouuuh, {actor} pique tous les cadeaux ! Bloquez-le !",
+		],
+	},
+	"swap_used": {
+		"bleu": [
+			"Hé ! Rends-moi ma case VIP, {actor} ! Coup de maître... grrr !",
+			"Quoi ?! Je me retrouve tout au fond ?! {actor}, c'est personnel maintenant !",
+		],
+		"rouge": [
+			"TRICHERIE ! Rends-moi ma place devant, {actor} !",
+			"Un Échange sur le Roi ?! Haute trahison ! Je vais te rattraper !",
+		],
+		"vert": [
+			"Quel retournement... je n'avais pas vu venir l'Échange de {actor} !",
+			"Tout mon trajet offert à {actor}... je vais m'en souvenir très longtemps.",
+		],
+		"jaune": [
+			"Attends, pourquoi je suis là-bas maintenant ?! C'est de la magie noire !",
+			"HÉ ! {actor} m'a volé mes pieds ! Enfin ma case ! Rends-la !",
+		],
+	},
+	"jump_over": {
+		"bleu": ["Hé, fais attention à mes lunettes quand tu sautes, {actor} !"],
+		"rouge": ["Ne saute JAMAIS par-dessus la couronne, {actor} ! Reviens ici !"],
+		"vert": ["Profite de ton saut, {actor}... tu ne perds rien pour attendre."],
+		"jaune": ["Wouah, quel saut ! Hé, attends-moi, {actor} !"],
+	},
+	"ninja_used": {
+		"bleu": ["Ouh là, {actor} se croit invisible ! On voit quand même où tu marches, hein."],
+		"rouge": ["Fumigène de lâche ! Montre-toi et affronte le Roi, {actor} !"],
+		"vert": ["Intéressant... {actor} passe en furtif. Gardez l'œil sur lui, il prépare un coup !"],
+		"jaune": ["Coucou {actor}, je te vois quand même en transparent ! Hihi, raté !"],
+	},
+	# --- RÉPLIQUES AUX DÉNONCIATIONS & ALLIANCES FOURBES ---
+	"snitch_leader": {
+		"bleu": [
+			"C'est vrai ça ! Tous sur {target}, moi je... couvre le flanc opposé.",
+			"D'accord, on bloque {target} ! Mais qui sacrifie son mur en premier ? Pas moi !",
+			"Merci pour l'alerte ! {target}, ta petite balade s'arrête ici.",
+		],
+		"rouge": [
+			"ENFIN quelqu'un de lucide ! Mettez tous vos murs devant {target} pendant que j'avance !",
+			"C'est inadmissible ! Je m'occupe de {target}... enfin, faites-le d'abord !",
+			"Bloquez {target} ! Hors de question qu'il gagne avant le Roi !",
+		],
+		"vert": [
+			"Bien vu ! Si tout le monde bloque {target}, ça me laisse un boulevard libre, héhé...",
+			"Je confirme, {target} est trop dangereux ! Posez vos murs devant lui, je vous regarde faire !",
+			"Panique justifiée ! Bloquez son dernier couloir avant qu'il ne soit trop tard !",
+		],
+		"jaune": [
+			"J'arrive avec mes murs ! Enfin si je ne glisse pas en route, hihi !",
+			"OUAIS ! Tous contre {target} ! Et après on verra bien qui trahit qui !",
+			"Vite vite, barrez la route à {target} ! Il a déjà le sourire du gagnant !",
+		],
+	},
+	"snitch_item": {
+		"bleu": [
+			"Chut ! C'est juste un objet de décoration, rien à voir ici...",
+			"Balance ! Moi qui voulais faire une belle surprise avec ça...",
+			"Merci de prévenir toute l'arène, {actor}. Tu seras ma première cible.",
+		],
+		"rouge": [
+			"De quoi tu te mêles, {actor} ?! Le Roi a le droit d'être armé !",
+			"Arrête de cafter, {actor}, ou c'est TOI qui testes mon bonus en premier !",
+			"C'est un outil royal tout à fait pacifique ! (Ou pas !)",
+		],
+		"vert": [
+			"Oh, ce petit truc ? Ce n'est rien... sauf si tu continues de parler, {actor}.",
+			"Quelle langue de vipère, {actor} ! Je garde ça spécialement pour toi maintenant.",
+			"Tu balances mes secrets ? Très bien, je sais sur qui l'utiliser, héhé.",
+		],
+		"jaune": [
+			"Hihi, je suis démasqué ! Mais vous ne saurez jamais sur qui je vais le lancer !",
+			"Mais non, c'est juste un cadeau d'anniversaire ! Qui veut l'ouvrir en premier ?",
+			"Bouuuh, {actor} est une balance ! C'est pas beau de cafarder !",
+		],
+	},
+	"alliance_reply": {
+		"bleu": [
+			"Une alliance avec toi, {actor} ? D'accord, mais je garde un mur de secours rien que pour toi.",
+			"Marché conclu contre {target} ! (Et dès qu'il est bloqué, je te double, {actor}.)",
+			"Je t'aide contre {target}, {actor}, mais ne t'approche pas trop de mes cases.",
+		],
+		"rouge": [
+			"Le Roi ne s'allie pas, il recrute des alliés temporaires ! Allez, bloque {target} !",
+			"D'accord {actor}, on écrase {target} ensemble ! Mais c'est MOI le chef de l'alliance !",
+			"Pacte accepté ! Si tu me trahis, {actor}, je te couvre de murs jusqu'à demain !",
+		],
+		"vert": [
+			"Alliance validée, {actor} ! (Note mentale : le trahir dès qu'il tourne le dos, héhé...)",
+			"Excellente idée, {actor} ! Toi tu prends les risques contre {target}, moi je profite.",
+			"Pacte signé ! Enfin, au crayon à papier, pour pouvoir effacer vite fait...",
+		],
+		"jaune": [
+			"OUI ! Super équipe anti-{target} ! Si je te bloque par erreur {actor}, c'est un accident, promis !",
+			"D'accord {actor} ! On est meilleurs amis jusqu'au prochain virage, hihi !",
+			"Top là {actor} ! On arrête {target} et après chacun pour soi !",
+		],
+	},
+	"near_win_reply": {
+		"bleu": [
+			"Pose un mur devant {target}, vite ! On s'allie contre lui !",
+			"Tous sur {target} ! On se disputera la victoire juste après !",
+		],
+		"rouge": [
+			"Mettez TOUS vos murs devant {target} ! C'est un ordre royal !",
+			"Bloquez {target} immédiatement, je prends le relais juste derrière !",
+		],
+		"vert": [
+			"Bloquez le dernier couloir de {target} ! Si personne n'agit, c'est fini !",
+			"Alliance d'urgence contre {target} ! (Je ne promets rien pour le tour suivant...)",
+		],
+		"jaune": [
+			"J'arrive avec mes murs ! Vite vite, barrez la route à {target} !",
+			"Tous sur {target} ! Quelqu'un a une banane ou un Trou Noir sous la main ?!",
+		],
+	},
+	"near_win_leader": {
+		"bleu": [
+			"Faites vos petites alliances, vous n'arrivez même pas à vous mettre d'accord !",
+			"Trop tard ! Pendant que vous complotez, la victoire est déjà à moi.",
+			"Continuez de paniquer, j'adore cette ambiance avant de franchir la ligne !",
+		],
+		"rouge": [
+			"Tremblez, complotistes ! Même à trois contre un, le Roi franchira la ligne !",
+			"Inclinez-vous devant le vainqueur ! Vos petites alliances me font rire !",
+			"Rien ne peut m'arrêter ! Préparez le tapis rouge !",
+		],
+		"vert": [
+			"Oh, quelle touchante coalition... dommage que vous ayez deux tours de retard !",
+			"Échec et mat imminent ! Continuez de vous accuser, ça m'arrange, héhé.",
+			"Mon plan touche à sa fin, et vos alliances fourbes ne changeront rien !",
+		],
+		"jaune": [
+			"Hihi, continuez de vous disputer, pendant ce temps j'avance tout droit !",
+			"Youpiii, j'y suis presque ! Attrapez-moi si vous pouvez, bande de complotistes !",
+			"Oups, j'ai failli entendre votre plan secret ! Trop tard, j'arrive au bord !",
+		],
+	},
+	"tactical_alliance_reply": {
+		"bleu": [
+			"Reçu {actor} ! Je bloque {target} côté {goal_dir}, mais prépare un mur si ça déborde !",
+			"Pas bête {actor} ! Je ralentis {target}, et dès qu'il recule... je te double, promis.",
+			"Bien vu {actor} ! On verrouille le {goal_dir} de {target} ensemble, zéro pitié !",
+		],
+		"rouge": [
+			"J'accepte ton plan {actor}, mais c'est MOI qui donne le coup de grâce à {target} !",
+			"D'accord {actor}, je m'occupe de {target} ! Mais ne t'avise pas de bloquer le Roi ensuite !",
+			"Bim ! On enferme {target} ensemble {actor}, et après je t'écrase en duel !",
+		],
+		"vert": [
+			"Parfait {actor} ! Toi tu fais diversion, moi je verrouille la route de {target}, héhé...",
+			"Excellente consigne {actor} ! Je piège le chemin de {target} (et peut-être le tien aussi).",
+			"Compris {actor} ! On ruine la partie de {target} d'abord, on négociera après !",
+		],
+		"jaune": [
+			"OUI CHEF {actor} ! Je file bloquer {target} ! (Enfin si je ne glisse pas en route, hihi !)",
+			"Super plan {actor} !! On enferme {target} dans un labyrinthe géant !",
+			"Reçu cinq sur cinq {actor} ! {target} ne verra rien venir !",
+		],
+	},
+}
+
+const LEAGUES: Array[Dictionary] = [
+	{"name": "Bronze", "min": 0, "next": 250, "color": Color(0.84, 0.54, 0.28)},
+	{"name": "Argent", "min": 250, "next": 550, "color": Color(0.78, 0.85, 0.94)},
+	{"name": "Or", "min": 550, "next": 950, "color": Color(1.0, 0.84, 0.20)},
+	{"name": "Diamant", "min": 950, "next": 1500, "color": Color(0.36, 0.92, 1.0)},
+	{"name": "Maître", "min": 1500, "next": 99999, "color": Color(0.95, 0.36, 1.0)},
+]
+
+const GLOBAL_RIVAL_POOL: Array[Dictionary] = [
+	{"name": "Kaito", "country": "JP", "skill": 0.86},
+	{"name": "Léo_92", "country": "FR", "skill": 0.78},
+	{"name": "SoraBlitz", "country": "KR", "skill": 0.92},
+	{"name": "MinaCraft", "country": "CA", "skill": 0.80},
+	{"name": "ThiagoBR", "country": "BR", "skill": 0.84},
+	{"name": "NoraStar", "country": "DE", "skill": 0.82},
+	{"name": "MateoRun", "country": "ES", "skill": 0.76},
+	{"name": "ChloeWin", "country": "BE", "skill": 0.85},
+	{"name": "AxelNova", "country": "CH", "skill": 0.88},
+	{"name": "LucaFast", "country": "IT", "skill": 0.79},
+	{"name": "ZoeSpark", "country": "UK", "skill": 0.83},
+	{"name": "MaxTurbo", "country": "US", "skill": 0.81},
+]
+
+const ACCESSORIES: Array[Dictionary] = [
+	{"id": "shades", "name": "Lunettes Pixel", "icon": "res://assets/ui/icon_shades.png"},
+	{"id": "crown", "name": "Couronne Royale", "icon": "res://assets/ui/icon_crown.png"},
+	{"id": "bandana", "name": "Bandeau Ninja", "icon": "res://assets/ui/icon_bandana.png"},
+	{"id": "helmet", "name": "Casque Viking", "icon": "res://assets/ui/icon_helmet.png"},
+]
+
+const COSMETIC_SLOTS: Array[Dictionary] = [
+	{"id": "hair", "label": "Coiffure"},
+	{"id": "head", "label": "Chapeaux"},
+	{"id": "eyes", "label": "Lunettes"},
+	{"id": "audio", "label": "Audio"},
+	{"id": "bandana", "label": "Bandanas"},
+	{"id": "neck", "label": "Bijoux"},
+	{"id": "wrists", "label": "Bracelets"},
+	{"id": "back", "label": "Capes"},
+	{"id": "aura", "label": "Effets"},
+]
+
+const COSMETIC_CATALOG: Array[Dictionary] = [
+	# --- COIFFURES (hair) ---
+	{
+		"id": "pics_flamme",
+		"slot": "hair",
+		"name": "Pics Flamme",
+		"desc": "Crinière en pics flamboyants sur le sommet.",
+		"icon": "res://assets/ui/icon_profile.png",
+		"unlock_level": 1,
+		"color": Color(1.0, 0.48, 0.08),
+		"color2": Color(1.0, 0.80, 0.16),
+	},
+	{
+		"id": "pics_classique",
+		"slot": "hair",
+		"name": "Mèches Rebelles",
+		"desc": "Trois mèches stylisées assorties à ta couleur.",
+		"icon": "res://assets/ui/icon_profile.png",
+		"unlock_level": 1,
+		"color": Color(0.10, 0.56, 1.0),
+		"color2": Color(0.44, 0.86, 1.0),
+	},
+	{
+		"id": "ressort_malice",
+		"slot": "hair",
+		"name": "Ressort Malice",
+		"desc": "Antenne spirale chromée rebondissante, signature de Vert.",
+		"icon": "res://assets/ui/icon_profile.png",
+		"unlock_level": 1,
+		"color": Color(0.86, 0.92, 0.98),
+		"color2": Color(0.24, 0.92, 0.24),
+	},
+	{
+		"id": "meches_vagues",
+		"slot": "hair",
+		"name": "Mèches Ondulées",
+		"desc": "Boucles soyeuses et cils compatibles avec les chapeaux.",
+		"icon": "res://assets/ui/icon_profile.png",
+		"unlock_level": 1,
+		"color": Color(1.0, 0.44, 0.62),
+		"color2": Color(1.0, 0.76, 0.84),
+	},
+	{
+		"id": "boucle_rigolo",
+		"slot": "hair",
+		"name": "Mèche Bouclée",
+		"desc": "Petite boucle rebondissante pleine d'énergie.",
+		"icon": "res://assets/ui/icon_profile.png",
+		"unlock_level": 1,
+		"color": Color(1.0, 0.84, 0.18),
+		"color2": Color(1.0, 0.95, 0.55),
+	},
+	{
+		"id": "crete_volt",
+		"slot": "hair",
+		"name": "Crête Volt",
+		"desc": "Cinq pointes électriques ultra dynamiques.",
+		"icon": "res://assets/ui/icon_profile.png",
+		"unlock_level": 1,
+		"color": Color(0.62, 0.96, 0.14),
+		"color2": Color(0.86, 1.0, 0.44),
+	},
+	{
+		"id": "noeud_star",
+		"slot": "hair",
+		"name": "Nœud Star",
+		"desc": "Grand nœud brillant et cils glamour.",
+		"icon": "res://assets/ui/icon_profile.png",
+		"unlock_level": 1,
+		"color": Color(0.98, 0.22, 0.72),
+		"color2": Color(1.0, 0.66, 0.88),
+	},
+	{
+		"id": "moustache_baron",
+		"slot": "hair",
+		"name": "Moustache Baron",
+		"desc": "Belle moustache sculptée façon stratège.",
+		"icon": "res://assets/ui/icon_profile.png",
+		"unlock_level": 1,
+		"color": Color(0.36, 0.20, 0.10),
+		"color2": Color(0.68, 0.42, 0.20),
+	},
+
+	# --- CHAPEAUX & CASQUETTES (head) ---
+	{
+		"id": "casquette_couronne_noire",
+		"slot": "head",
+		"name": "Casquette Couronne",
+		"desc": "Casquette noire urbaine ornée d'une couronne d'or.",
+		"icon": "res://assets/ui/icon_crown.png",
+		"unlock_level": 1,
+		"color": Color(0.12, 0.12, 0.16),
+		"color2": Color(1.0, 0.82, 0.18),
+	},
+	{
+		"id": "casquette_envers_blanche",
+		"slot": "head",
+		"name": "Casquette à l'Envers",
+		"desc": "Casquette blanche portée à l'envers, style street.",
+		"icon": "res://assets/ui/icon_helmet.png",
+		"unlock_level": 1,
+		"color": Color(0.96, 0.97, 1.0),
+		"color2": Color(1.0, 0.56, 0.14),
+	},
+	{
+		"id": "casquette_orange",
+		"slot": "head",
+		"name": "Casquette Solaire",
+		"desc": "Casquette blanche à visière et emblème orange.",
+		"icon": "res://assets/ui/icon_helmet.png",
+		"unlock_level": 1,
+		"color": Color(0.98, 0.98, 1.0),
+		"color2": Color(1.0, 0.48, 0.08),
+	},
+	{
+		"id": "bonnet_orange",
+		"slot": "head",
+		"name": "Bonnet Côtelé",
+		"desc": "Bonnet en maille orange chaud et stylé.",
+		"icon": "res://assets/ui/icon_helmet.png",
+		"unlock_level": 1,
+		"color": Color(1.0, 0.48, 0.08),
+		"color2": Color(0.86, 0.34, 0.04),
+	},
+	{
+		"id": "bob_noir",
+		"slot": "head",
+		"name": "Bob Noir",
+		"desc": "Chapeau bob noir sobre et tendance.",
+		"icon": "res://assets/ui/icon_helmet.png",
+		"unlock_level": 1,
+		"color": Color(0.14, 0.14, 0.19),
+		"color2": Color(0.32, 0.34, 0.42),
+	},
+	{
+		"id": "bob_blanc",
+		"slot": "head",
+		"name": "Bob Blanc",
+		"desc": "Chapeau bob blanc éclatant pour briller dans l'arène.",
+		"icon": "res://assets/ui/icon_helmet.png",
+		"unlock_level": 1,
+		"color": Color(0.96, 0.97, 1.0),
+		"color2": Color(0.78, 0.82, 0.90),
+	},
+	{
+		"id": "chapeau_fleuri",
+		"slot": "head",
+		"name": "Chapeau Fleuri",
+		"desc": "Chapeau d'été rose saumon décoré d'une fleur.",
+		"icon": "res://assets/ui/icon_crown.png",
+		"unlock_level": 1,
+		"color": Color(1.0, 0.36, 0.56),
+		"color2": Color(1.0, 0.88, 0.58),
+	},
+	{
+		"id": "couronne_royale",
+		"slot": "head",
+		"name": "Couronne Royale",
+		"desc": "Couronne d'or sertie de gemmes sur le sommet.",
+		"icon": "res://assets/ui/icon_crown.png",
+		"unlock_level": 1,
+		"color": Color(1.0, 0.82, 0.18),
+		"color2": Color(1.0, 0.22, 0.30),
+	},
+	{
+		"id": "chapeau_fedora",
+		"slot": "head",
+		"name": "Chapeau Fedora",
+		"desc": "Fedora classique marron avec ruban sombre.",
+		"icon": "res://assets/ui/icon_helmet.png",
+		"unlock_level": 1,
+		"color": Color(0.56, 0.30, 0.12),
+		"color2": Color(0.18, 0.10, 0.06),
+	},
+	{
+		"id": "casque_viking",
+		"slot": "head",
+		"name": "Casque Viking",
+		"desc": "Calotte d'acier rivetée et cornes courbées.",
+		"icon": "res://assets/ui/icon_helmet.png",
+		"unlock_level": 1,
+		"color": Color(0.76, 0.84, 0.96),
+		"color2": Color(1.0, 0.82, 0.20),
+	},
+	{
+		"id": "casque_chevalier",
+		"slot": "head",
+		"name": "Casque Chevalier",
+		"desc": "Heaume d'acier avec cimier royal.",
+		"icon": "res://assets/ui/icon_helmet.png",
+		"unlock_level": 1,
+		"color": Color(1.0, 0.44, 0.34),
+		"color2": Color(0.84, 0.88, 0.96),
+	},
+
+	# --- LUNETTES (eyes) ---
+	{
+		"id": "lunettes_noires",
+		"slot": "eyes",
+		"name": "Solaires Noires",
+		"desc": "Lunettes de soleil noires galbées ultra classe.",
+		"icon": "res://assets/ui/icon_shades.png",
+		"unlock_level": 1,
+		"color": Color(0.12, 0.12, 0.16),
+		"color2": Color(0.76, 0.82, 0.92),
+	},
+	{
+		"id": "lunettes_orange",
+		"slot": "eyes",
+		"name": "Teintées Orange",
+		"desc": "Monture noire et verres miroirs orange solaire.",
+		"icon": "res://assets/ui/icon_shades.png",
+		"unlock_level": 1,
+		"color": Color(1.0, 0.48, 0.08),
+		"color2": Color(0.12, 0.12, 0.16),
+	},
+	{
+		"id": "lunettes_coeur",
+		"slot": "eyes",
+		"name": "Lunettes Cœur",
+		"desc": "Monture blanche en forme de cœur, style star.",
+		"icon": "res://assets/ui/icon_shades.png",
+		"unlock_level": 1,
+		"color": Color(0.98, 0.98, 1.0),
+		"color2": Color(1.0, 0.36, 0.62),
+	},
+	{
+		"id": "lunettes_pixel",
+		"slot": "eyes",
+		"name": "Lunettes Pixel",
+		"desc": "Monture pixelisée culte avec reflets blancs.",
+		"icon": "res://assets/ui/icon_shades.png",
+		"unlock_level": 1,
+		"color": Color(0.22, 0.76, 1.0),
+		"color2": Color(0.98, 0.98, 1.0),
+	},
+	{
+		"id": "lunettes_neon",
+		"slot": "eyes",
+		"name": "Monture Néon",
+		"desc": "Monture néon orange vif aux verres fumés.",
+		"icon": "res://assets/ui/icon_shades.png",
+		"unlock_level": 1,
+		"color": Color(1.0, 0.62, 0.12),
+		"color2": Color(0.16, 0.12, 0.22),
+	},
+	{
+		"id": "visiere_cyber",
+		"slot": "eyes",
+		"name": "Visière Cyber",
+		"desc": "Masque néon futuriste à reflets cyan.",
+		"icon": "res://assets/ui/icon_shades.png",
+		"unlock_level": 1,
+		"color": Color(0.14, 0.90, 1.0),
+		"color2": Color(0.66, 0.22, 1.0),
+	},
+	{
+		"id": "lunettes_volets",
+		"slot": "eyes",
+		"name": "Lunettes Volets",
+		"desc": "Lunettes funky jaune électrique à lamelles.",
+		"icon": "res://assets/ui/icon_shades.png",
+		"unlock_level": 1,
+		"color": Color(1.0, 0.86, 0.14),
+		"color2": Color(1.0, 0.56, 0.12),
+	},
+
+	# --- AUDIO & ÉCOUTEURS (audio) ---
+	{
+		"id": "casque_noir_orange",
+		"slot": "audio",
+		"name": "Casque Noir & Orange",
+		"desc": "Casque audio noir avec anneaux lumineux orange.",
+		"icon": "res://assets/ui/icon_headphones.png",
+		"unlock_level": 1,
+		"color": Color(0.14, 0.14, 0.18),
+		"color2": Color(1.0, 0.50, 0.10),
+	},
+	{
+		"id": "casque_blanc_or",
+		"slot": "audio",
+		"name": "Casque Blanc & Or",
+		"desc": "Casque studio blanc nacré aux finitions dorées.",
+		"icon": "res://assets/ui/icon_headphones.png",
+		"unlock_level": 1,
+		"color": Color(0.96, 0.97, 1.0),
+		"color2": Color(1.0, 0.80, 0.20),
+	},
+	{
+		"id": "casque_orange_blanc",
+		"slot": "audio",
+		"name": "Casque Solaire",
+		"desc": "Arceau orange vibrant et coussinets blancs.",
+		"icon": "res://assets/ui/icon_headphones.png",
+		"unlock_level": 1,
+		"color": Color(1.0, 0.48, 0.08),
+		"color2": Color(0.98, 0.98, 1.0),
+	},
+	{
+		"id": "casque_dj_neon",
+		"slot": "audio",
+		"name": "Casque DJ Néon",
+		"desc": "Casque acier sombre avec cercles LED cyan.",
+		"icon": "res://assets/ui/icon_headphones.png",
+		"unlock_level": 1,
+		"color": Color(0.18, 0.90, 1.0),
+		"color2": Color(0.24, 0.28, 0.38),
+	},
+	{
+		"id": "ecouteurs_sans_fil",
+		"slot": "audio",
+		"name": "Écouteurs Sans Fil",
+		"desc": "Écouteurs blancs discrets glissés aux oreilles.",
+		"icon": "res://assets/ui/icon_headphones.png",
+		"unlock_level": 1,
+		"color": Color(0.96, 0.98, 1.0),
+		"color2": Color(0.55, 0.88, 1.0),
+	},
+
+	# --- BANDANAS & FOULARDS (bandana) ---
+	{
+		"id": "bandana_orange",
+		"slot": "bandana",
+		"name": "Foulard Orange",
+		"desc": "Bandana orange vif noué autour du cou.",
+		"icon": "res://assets/ui/icon_bandana.png",
+		"unlock_level": 1,
+		"color": Color(1.0, 0.48, 0.08),
+		"color2": Color(1.0, 0.78, 0.24),
+	},
+	{
+		"id": "bandana_noir_couronne",
+		"slot": "bandana",
+		"name": "Foulard Couronne",
+		"desc": "Bandana noir royal orné d'une couronne dorée.",
+		"icon": "res://assets/ui/icon_bandana.png",
+		"unlock_level": 1,
+		"color": Color(0.12, 0.12, 0.16),
+		"color2": Color(1.0, 0.82, 0.18),
+	},
+	{
+		"id": "bandana_blanc_motif",
+		"slot": "bandana",
+		"name": "Foulard Blanc Doré",
+		"desc": "Foulard blanc lumineux brodé de motifs dorés.",
+		"icon": "res://assets/ui/icon_bandana.png",
+		"unlock_level": 1,
+		"color": Color(0.96, 0.97, 1.0),
+		"color2": Color(1.0, 0.74, 0.20),
+	},
+	{
+		"id": "bandana_damier",
+		"slot": "bandana",
+		"name": "Foulard Damier",
+		"desc": "Bandana à damier orange et noir ultra dynamique.",
+		"icon": "res://assets/ui/icon_bandana.png",
+		"unlock_level": 1,
+		"color": Color(1.0, 0.48, 0.08),
+		"color2": Color(0.10, 0.10, 0.14),
+	},
+	{
+		"id": "bandeau_tete_orange",
+		"slot": "bandana",
+		"name": "Bandeau de Tête",
+		"desc": "Bandeau orange et noir noué sur le front.",
+		"icon": "res://assets/ui/icon_bandana.png",
+		"unlock_level": 1,
+		"color": Color(1.0, 0.50, 0.10),
+		"color2": Color(0.12, 0.12, 0.18),
+	},
+	{
+		"id": "bandeau_ninja",
+		"slot": "bandana",
+		"name": "Bandeau Ninja",
+		"desc": "Enroulé autour du front avec plaque métal.",
+		"icon": "res://assets/ui/icon_bandana.png",
+		"unlock_level": 1,
+		"color": Color(0.24, 0.88, 0.36),
+		"color2": Color(0.84, 0.88, 0.96),
+	},
+
+	# --- BIJOUX & CHAÎNES (neck) ---
+	{
+		"id": "chaine_or",
+		"slot": "neck",
+		"name": "Chaîne Or Royale",
+		"desc": "Grosse chaîne en or avec pendentif Couronne.",
+		"icon": "res://assets/ui/icon_necklace.png",
+		"unlock_level": 1,
+		"color": Color(1.0, 0.78, 0.14),
+		"color2": Color(1.0, 0.92, 0.42),
+	},
+	{
+		"id": "anneaux_or",
+		"slot": "neck",
+		"name": "Anneaux Dorés",
+		"desc": "Grandes créoles dorées brillantes aux oreilles.",
+		"icon": "res://assets/ui/icon_necklace.png",
+		"unlock_level": 1,
+		"color": Color(1.0, 0.82, 0.22),
+		"color2": Color(1.0, 0.62, 0.12),
+	},
+	{
+		"id": "chaine_et_anneaux",
+		"slot": "neck",
+		"name": "Parure Royale Or",
+		"desc": "Chaîne couronne en or assortie aux créoles dorées.",
+		"icon": "res://assets/ui/icon_necklace.png",
+		"unlock_level": 1,
+		"color": Color(1.0, 0.84, 0.18),
+		"color2": Color(1.0, 0.36, 0.26),
+	},
+	{
+		"id": "collier_etoile",
+		"slot": "neck",
+		"name": "Collier Étoile",
+		"desc": "Chaîne dorée drapée avec médaillon saphir.",
+		"icon": "res://assets/ui/icon_necklace.png",
+		"unlock_level": 1,
+		"color": Color(1.0, 0.86, 0.22),
+		"color2": Color(0.20, 0.72, 1.0),
+	},
+
+	# --- BRACELETS & POIGNETS (wrists) ---
+	{
+		"id": "bracelets_or",
+		"slot": "wrists",
+		"name": "Bracelets Or",
+		"desc": "Bracelets métalliques dorés de prestige aux deux poignets.",
+		"icon": "res://assets/ui/icon_bracelet.png",
+		"unlock_level": 1,
+		"color": Color(1.0, 0.80, 0.14),
+		"color2": Color(0.95, 0.96, 1.0),
+	},
+	{
+		"id": "bracelets_perles_orange",
+		"slot": "wrists",
+		"name": "Perles Noir & Orange",
+		"desc": "Bracelets de perles noires, blanches et orange.",
+		"icon": "res://assets/ui/icon_bracelet.png",
+		"unlock_level": 1,
+		"color": Color(1.0, 0.50, 0.10),
+		"color2": Color(0.12, 0.12, 0.16),
+	},
+	{
+		"id": "bracelets_perles_blanc",
+		"slot": "wrists",
+		"name": "Perles Blanc & Or",
+		"desc": "Bracelets de perles nacrées et dorées.",
+		"icon": "res://assets/ui/icon_bracelet.png",
+		"unlock_level": 1,
+		"color": Color(0.96, 0.97, 1.0),
+		"color2": Color(1.0, 0.80, 0.20),
+	},
+	{
+		"id": "bracelets_led",
+		"slot": "wrists",
+		"name": "Bracelets LED",
+		"desc": "Anneaux lumineux cyan ajustés aux deux poignets.",
+		"icon": "res://assets/ui/icon_bracelet.png",
+		"unlock_level": 1,
+		"color": Color(0.18, 0.94, 1.0),
+		"color2": Color(0.22, 0.26, 0.38),
+	},
+	{
+		"id": "bracelets_cloutes",
+		"slot": "wrists",
+		"name": "Bracelets Cloutés",
+		"desc": "Manchettes sombres à pointes métalliques.",
+		"icon": "res://assets/ui/icon_bracelet.png",
+		"unlock_level": 1,
+		"color": Color(0.86, 0.42, 1.0),
+		"color2": Color(0.14, 0.14, 0.20),
+	},
+
+	# --- CAPES (back) ---
+	{
+		"id": "cape_noir_orange",
+		"slot": "back",
+		"name": "Cape Noire & Orange",
+		"desc": "Cape noire stylisée doublée d'orange flamboyant.",
+		"icon": "res://assets/ui/icon_cape.png",
+		"unlock_level": 1,
+		"color": Color(0.12, 0.12, 0.16),
+		"color2": Color(1.0, 0.48, 0.08),
+	},
+	{
+		"id": "cape_blanc_orange",
+		"slot": "back",
+		"name": "Cape Blanche & Orange",
+		"desc": "Cape blanche élégante bordée d'orange vif.",
+		"icon": "res://assets/ui/icon_cape.png",
+		"unlock_level": 1,
+		"color": Color(0.96, 0.97, 1.0),
+		"color2": Color(1.0, 0.50, 0.10),
+	},
+	{
+		"id": "cape_noir_couronne",
+		"slot": "back",
+		"name": "Cape Couronne Noire",
+		"desc": "Cape noire impériale frappée d'une couronne d'or.",
+		"icon": "res://assets/ui/icon_cape.png",
+		"unlock_level": 1,
+		"color": Color(0.10, 0.10, 0.15),
+		"color2": Color(1.0, 0.82, 0.18),
+	},
+	{
+		"id": "cape_orange_noir",
+		"slot": "back",
+		"name": "Cape Flamme",
+		"desc": "Cape orange solaire aux bordures sombres.",
+		"icon": "res://assets/ui/icon_cape.png",
+		"unlock_level": 1,
+		"color": Color(1.0, 0.46, 0.08),
+		"color2": Color(0.14, 0.12, 0.18),
+	},
+	{
+		"id": "cape_blanc_couronne",
+		"slot": "back",
+		"name": "Cape Couronne Blanche",
+		"desc": "Cape blanche de champion ornée d'une couronne d'or.",
+		"icon": "res://assets/ui/icon_cape.png",
+		"unlock_level": 1,
+		"color": Color(0.98, 0.98, 1.0),
+		"color2": Color(1.0, 0.80, 0.16),
+	},
+	{
+		"id": "cape_royale",
+		"slot": "back",
+		"name": "Cape Royale",
+		"desc": "Velours cramoisi, col hermine et fermoir d'or.",
+		"icon": "res://assets/ui/icon_cape.png",
+		"unlock_level": 1,
+		"color": Color(0.94, 0.16, 0.24),
+		"color2": Color(0.98, 0.98, 1.0),
+	},
+	{
+		"id": "cape_heroique",
+		"slot": "back",
+		"name": "Cape Étoile",
+		"desc": "Cape de champion assortie à ta couleur.",
+		"icon": "res://assets/ui/icon_cape.png",
+		"unlock_level": 1,
+		"color": Color(0.24, 0.82, 1.0),
+		"color2": Color(1.0, 0.84, 0.20),
+	},
+
+	# --- EFFETS SPÉCIAUX (aura) ---
+	{
+		"id": "aureole_neon",
+		"slot": "aura",
+		"name": "Auréole Néon",
+		"desc": "Anneau lumineux flottant au-dessus du héros.",
+		"icon": "res://assets/ui/icon_xp.png",
+		"unlock_level": 1,
+		"color": Color(0.38, 1.0, 0.48),
+		"color2": Color(0.84, 1.0, 0.72),
+	},
+	{
+		"id": "aura_flamme",
+		"slot": "aura",
+		"name": "Aura Flamme",
+		"desc": "Flammes d'énergie néon autour du pion.",
+		"icon": "res://assets/ui/icon_dynamite.png",
+		"unlock_level": 1,
+		"color": Color(1.0, 0.56, 0.14),
+		"color2": Color(1.0, 0.84, 0.24),
+	},
+	{
+		"id": "ailes_ange",
+		"slot": "aura",
+		"name": "Ailes Célestes",
+		"desc": "Ailes lumineuses fixées dans le dos.",
+		"icon": "res://assets/ui/icon_wings.png",
+		"unlock_level": 1,
+		"color": Color(0.32, 0.92, 1.0),
+		"color2": Color(0.85, 0.98, 1.0),
+	},
+	{
+		"id": "ailes_demon",
+		"slot": "aura",
+		"name": "Ailes de Démon",
+		"desc": "Ailes pourpres acérées fixées dans le dos.",
+		"icon": "res://assets/ui/icon_wings.png",
+		"unlock_level": 1,
+		"color": Color(1.0, 0.20, 0.32),
+		"color2": Color(0.45, 0.08, 0.16),
+	},
+]
+
+const COLLECTION_ITEMS: Array[Dictionary] = [
+	# Trophées (6)
+	{"id": "roi_mur", "tab": "trophees", "name": "Roi du Mur", "desc": "Pose 5 murs en partie", "icon": "res://assets/ui/icon_wall.png", "stat": "walls_placed", "goal": 0},
+	{"id": "maitre_ninja", "tab": "trophees", "name": "Maître Ninja", "desc": "Utilise 1 Fumigène Ninja", "icon": "res://assets/ui/icon_ninja.png", "stat": "ninja_used", "goal": 1},
+	{"id": "piegeur_fou", "tab": "trophees", "name": "Piégeur Fou", "desc": "Pose 3 pièges sur le plateau", "icon": "res://assets/ui/icon_dynamite.png", "stat": "traps_placed", "goal": 3},
+	{"id": "roi_banane", "tab": "trophees", "name": "Roi de la Banane", "desc": "Fais glisser 1 rival", "icon": "res://assets/ui/icon_banana.png", "stat": "bananas_triggered", "goal": 1},
+	{"id": "top_rival", "tab": "trophees", "name": "Top Rival", "desc": "Remporte 3 victoires", "icon": "res://assets/ui/icon_trophy.png", "stat": "wins", "goal": 3},
+	{"id": "vortex_supreme", "tab": "trophees", "name": "Vortex Suprême", "desc": "Déploie 2 Trous Noirs", "icon": "res://assets/ui/icon_blackhole.png", "stat": "blackholes_used", "goal": 2},
+	# Badges (6)
+	{"id": "maitre_laby", "tab": "badges", "name": "Maître du Labyrinthe", "desc": "Badge fondateur de l'Arène", "icon": "res://assets/ui/icon_crown.png", "stat": "matches_played", "goal": 0},
+	{"id": "briseur_murs", "tab": "badges", "name": "Briseur de Murs", "desc": "Fracasse 2 murs au Marteau", "icon": "res://assets/ui/icon_hammer.png", "stat": "walls_smashed", "goal": 2},
+	{"id": "coup_maitre", "tab": "badges", "name": "Coup de Maître", "desc": "Gagne ta première partie", "icon": "res://assets/ui/icon_xp.png", "stat": "wins", "goal": 1},
+	{"id": "mitrailleur", "tab": "badges", "name": "Défenseur Turbo", "desc": "Utilise 5 pouvoirs spéciaux", "icon": "res://assets/ui/icon_turret.png", "stat": "powers_used", "goal": 5},
+	{"id": "stratege_or", "tab": "badges", "name": "Stratège d'Or", "desc": "Atteins 250 Trophées Classés", "icon": "res://assets/ui/icon_trophy.png", "stat": "trophies", "goal": 250},
+	{"id": "legende_mawa", "tab": "badges", "name": "Légende Mawa", "desc": "Joue 10 parties complètes", "icon": "res://assets/ui/icon_play_sword.png", "stat": "matches_played", "goal": 10},
+	# Cosmétiques phares
+	{"id": "cos_shades", "tab": "cosmetiques", "cosmetic_id": "lunettes_pixel", "name": "Lunettes Pixel", "desc": "Disponible immédiatement", "icon": "res://assets/ui/icon_shades.png", "stat": "level", "goal": 1},
+	{"id": "cos_cap", "tab": "cosmetiques", "cosmetic_id": "casquette_couronne_noire", "name": "Casquette Couronne", "desc": "Disponible immédiatement", "icon": "res://assets/ui/icon_crown.png", "stat": "level", "goal": 1},
+	{"id": "cos_crown", "tab": "cosmetiques", "cosmetic_id": "couronne_royale", "name": "Couronne Royale", "desc": "Disponible immédiatement", "icon": "res://assets/ui/icon_crown.png", "stat": "level", "goal": 1},
+	{"id": "cos_collier", "tab": "cosmetiques", "cosmetic_id": "chaine_or", "name": "Chaîne Or Royale", "desc": "Disponible immédiatement", "icon": "res://assets/ui/icon_necklace.png", "stat": "level", "goal": 1},
+	{"id": "cos_audio", "tab": "cosmetiques", "cosmetic_id": "casque_noir_orange", "name": "Casque Noir & Orange", "desc": "Disponible immédiatement", "icon": "res://assets/ui/icon_headphones.png", "stat": "level", "goal": 1},
+	{"id": "cos_cape", "tab": "cosmetiques", "cosmetic_id": "cape_noir_couronne", "name": "Cape Couronne Noire", "desc": "Disponible immédiatement", "icon": "res://assets/ui/icon_cape.png", "stat": "level", "goal": 1},
+	{"id": "cos_viking", "tab": "cosmetiques", "cosmetic_id": "casque_viking", "name": "Casque Viking", "desc": "Atteins Niv. 3 (500 XP)", "icon": "res://assets/ui/icon_helmet.png", "stat": "level", "goal": 3},
+	{"id": "cos_flamme", "tab": "cosmetiques", "cosmetic_id": "aura_flamme", "name": "Aura Flamme", "desc": "Atteins Niv. 4 (750 XP)", "icon": "res://assets/ui/icon_dynamite.png", "stat": "level", "goal": 4},
+	{"id": "cos_ailes", "tab": "cosmetiques", "cosmetic_id": "ailes_ange", "name": "Ailes Célestes", "desc": "Atteins Niv. 5 (1000 XP)", "icon": "res://assets/ui/icon_wings.png", "stat": "level", "goal": 5},
+]
+
+const DEFAULT_RANKED_PROFILE: Dictionary = {
+	"schemaVersion": 1,
+	"trophies": 120,
+	"wins": 0,
+	"matches": 0,
+	"win_streak": 0,
+	"best_streak": 0,
+}
+
+const DEFAULT_EQUIPPED_COSMETICS: Dictionary = {
+	"hair": "none",
+	"head": "none",
+	"eyes": "none",
+	"audio": "none",
+	"bandana": "none",
+	"neck": "none",
+	"wrists": "none",
+	"back": "none",
+	"aura": "none",
+}
+
+const DEFAULT_CHAR_OUTFITS: Dictionary = {
+	"bleu": {"hair": "pics_classique", "eyes": "lunettes_pixel", "neck": "chaine_or", "wrists": "bracelets_or"},
+	"rouge": {"head": "couronne_royale", "back": "cape_royale"},
+	"vert": {"hair": "ressort_malice", "neck": "collier_etoile", "wrists": "bracelets_or"},
+	"jaune": {"hair": "boucle_rigolo", "audio": "casque_dj_neon", "eyes": "lunettes_noires", "wrists": "bracelets_led"},
+	"noir": {"head": "casquette_couronne_noire", "neck": "chaine_or", "wrists": "bracelets_perles_orange"},
+	"blanc": {"head": "casquette_envers_blanche", "neck": "chaine_or", "wrists": "bracelets_perles_blanc"},
+	"orange": {"hair": "pics_flamme", "eyes": "lunettes_noires", "wrists": "bracelets_perles_orange"},
+	"violet": {"head": "bonnet_orange", "audio": "casque_dj_neon"},
+	"cyan": {"eyes": "visiere_cyber", "wrists": "bracelets_led"},
+	"magenta": {"hair": "noeud_star", "eyes": "lunettes_coeur"},
+	"vert_lime": {"hair": "crete_volt", "bandana": "bandeau_ninja"},
+	"rose_saumon": {"hair": "meches_vagues", "head": "chapeau_fleuri", "neck": "anneaux_or"},
+	"marron_chocolat": {"hair": "moustache_baron", "head": "chapeau_fedora"},
+	"gris_anthracite": {"audio": "casque_noir_orange", "bandana": "bandana_noir_couronne"},
+	"indigo": {"hair": "meches_vagues", "neck": "anneaux_or", "eyes": "lunettes_orange"},
+	"turquoise": {"head": "casquette_orange", "eyes": "lunettes_volets"},
+}
+
+const DEFAULT_PLAYER_PROFILE: Dictionary = {
+	"schemaVersion": 6,
+	"pseudo": "BlueMaster",
+	"avatar_index": 0,
+	"accessory": "shades",
+	"equipped_cosmetics": {
+		"hair": "pics_classique",
+		"head": "none",
+		"eyes": "lunettes_pixel",
+		"audio": "none",
+		"bandana": "none",
+		"neck": "chaine_or",
+		"wrists": "bracelets_or",
+		"back": "none",
+		"aura": "none",
+	},
+	"char_outfits": {},
+	"favorite_emote": 0,
+	"title": "Maître du Labyrinthe",
+	"xp": 250,
+	"matches_played": 0,
+	"wins": 0,
+	"traps_placed": 0,
+	"blackholes_used": 0,
+	"walls_placed": 0,
+	"walls_smashed": 0,
+	"bananas_triggered": 0,
+	"powers_used": 0,
+	"ninja_used": 0,
+}
+
+const DEFAULT_APP_SETTINGS: Dictionary = {
+	"schemaVersion": 1,
+	"sound_enabled": true,
+	"music_volume": 0.70,
+	"sfx_volume": 0.85,
+	"vibrations": true,
+	"language": "Français",
+	"notif_invites": true,
+	"notif_turn": true,
+	"notif_rewards": true,
+	"colorblind_mode": false,
+	"large_text": false,
+	"chatter_level": "equilibre",
+	"character_voices": true,
+}
+
+signal dialogue_settings_changed
+signal profile_loaded
+
+var game_mode: String = "local" # "local", "ranked", or "salon"
+var player_count: int = 4
+var slot_configs: Array[Dictionary] = []
+
+# Custom Salon settings
+var salon_room_code: String = "K7MA"
+var salon_walls_override: int = 0 # 0 = auto, else 5 / 7 / 10
+var salon_turn_duration: float = TURN_DURATION
+var powers_enabled: bool = true
+var selected_arena_id: String = ArenaCatalog.RANDOM_ID # "random" or one of the 6 arena IDs
+var active_arena_id: String = ArenaCatalog.DEFAULT_ARENA_ID
+
+# Persistent profiles, settings, history & notifications
+var ranked_profile: Dictionary = DEFAULT_RANKED_PROFILE.duplicate(true)
+var player_profile: Dictionary = DEFAULT_PLAYER_PROFILE.duplicate(true)
+var app_settings: Dictionary = DEFAULT_APP_SETTINGS.duplicate(true)
+var match_history: Array[Dictionary] = []
+var notifications: Array[Dictionary] = [
+	{
+		"id": "invite_m4wa",
+		"title": "Invitation de Salon",
+		"body": "NinjaAlex t'invite à rejoindre le salon K7MA !",
+		"time": "À l'instant",
+		"action": "join_salon",
+		"code": "K7MA",
+		"read": false,
+	},
+	{
+		"id": "reward_welcome",
+		"title": "Cosmétiques prêts !",
+		"body": "Équipe tes Lunettes, Couronne, Collier et Bracelets dans ton Profil !",
+		"time": "Il y a 5 min",
+		"action": "open_collection",
+		"read": false,
+	},
+	{
+		"id": "league_tip",
+		"title": "Saison Arène Néon",
+		"body": "Personnalise ton héros et grimpe dans le classement mondial !",
+		"time": "Aujourd'hui",
+		"action": "open_ranked",
+		"read": false,
+	},
+]
+var _profile_loaded: bool = false
+var _profile_modified_locally: bool = false
+var _unsub_auto_save: Callable
+
+# Audio & dialogue settings (mirrored with app_settings for full backward compatibility)
+var sound_enabled: bool = true
+var music_volume: float = 0.70
+var sfx_volume: float = 0.85
+var chatter_level: String = "equilibre"
+var character_voices_enabled: bool = true
+
+# Match summary & Killcam data for VictoryScreen
+var last_match_stats: Dictionary = {
+	"winner_id": 0,
+	"winner_name": "BlueMaster",
+	"winner_char_id": "bleu",
+	"winner_color": Color(0.14, 0.62, 1.0),
+	"winner_avatar": "res://assets/ui/avatar_bleu.png",
+	"winner_cosmetics": {},
+	"human_won": true,
+	"xp_gained": 350,
+	"old_level": 2,
+	"new_level": 3,
+	"newly_unlocked_cosmetics": [],
+	"turns_played": 0,
+	"walls_placed": 0,
+	"traps_triggered": 0,
+	"powers_used": 0,
+	"players": [],
+	"game_mode": "local",
+	"ranked_result": {},
+	"key_moment": "Coup décisif sur la ligne d'arrivée !",
+	"key_actor_char_id": "bleu",
+	"key_actor_name": "BlueMaster",
+	"match_events": [],
+}
+
+func _ready() -> void:
+	reset_lobby_defaults()
+	generate_room_code()
+	_load_profiles()
+	_unsub_auto_save = PillowfortStorage.on_auto_save(func(_reason: String) -> Dictionary:
+		return {
+			"ranked_profile": ranked_profile.duplicate(true),
+			"player_profile": player_profile.duplicate(true),
+			"app_settings": app_settings.duplicate(true),
+			"match_history": match_history.duplicate(true),
+		}
+	, {"intervalMs": 15000})
+
+func _exit_tree() -> void:
+	if _unsub_auto_save.is_valid():
+		_unsub_auto_save.call()
+
+func _finite_int(val: Variant, fallback: int, min_v: int = 0) -> int:
+	if val is int or val is float:
+		var f := float(val)
+		if not is_nan(f) and not is_inf(f):
+			return maxi(min_v, int(roundf(f)))
+	return fallback
+
+func _load_profiles() -> void:
+	var res: Dictionary = await PillowfortStorage.get_value("ranked_profile", null)
+	var data: Dictionary = DEFAULT_RANKED_PROFILE.duplicate(true)
+	if res.get("ok", false) and res.get("data") is Dictionary:
+		var raw: Dictionary = res["data"]
+		data["trophies"] = _finite_int(raw.get("trophies"), int(DEFAULT_RANKED_PROFILE["trophies"]), 0)
+		data["wins"] = _finite_int(raw.get("wins"), 0, 0)
+		data["matches"] = _finite_int(raw.get("matches"), 0, 0)
+		data["win_streak"] = _finite_int(raw.get("win_streak"), 0, 0)
+		data["best_streak"] = _finite_int(raw.get("best_streak"), 0, 0)
+	ranked_profile = data
+
+	var pres: Dictionary = await PillowfortStorage.get_value("player_profile", null)
+	var pdata: Dictionary = DEFAULT_PLAYER_PROFILE.duplicate(true)
+	if pres.get("ok", false) and pres.get("data") is Dictionary:
+		var praw: Dictionary = pres["data"]
+		var ps := str(praw.get("pseudo", DEFAULT_PLAYER_PROFILE["pseudo"])).strip_edges()
+		if not ps.is_empty():
+			pdata["pseudo"] = ps.substr(0, 16)
+		pdata["avatar_index"] = posmod(_finite_int(praw.get("avatar_index"), 0, 0), CHARACTERS.size())
+		var acc := str(praw.get("accessory", "crown"))
+		if acc in ["shades", "crown", "bandana", "helmet"]:
+			pdata["accessory"] = acc
+		pdata["favorite_emote"] = posmod(_finite_int(praw.get("favorite_emote"), 0, 0), EMOTES.size())
+		var ttl := str(praw.get("title", DEFAULT_PLAYER_PROFILE["title"])).strip_edges()
+		if not ttl.is_empty():
+			pdata["title"] = ttl
+		for stat_k in ["xp", "matches_played", "wins", "traps_placed", "blackholes_used", "walls_placed", "walls_smashed", "bananas_triggered", "powers_used", "ninja_used"]:
+			pdata[stat_k] = _finite_int(praw.get(stat_k), int(DEFAULT_PLAYER_PROFILE[stat_k]), 0)
+		# Hydrate multi-slot equipped_cosmetics safely with legacy migration
+		var eq: Dictionary = DEFAULT_EQUIPPED_COSMETICS.duplicate(true)
+		var saved_ver: int = _finite_int(praw.get("schemaVersion"), 1, 1)
+		if saved_ver >= 3 and praw.get("equipped_cosmetics") is Dictionary:
+			var raw_eq: Dictionary = praw["equipped_cosmetics"]
+			for slot_info in COSMETIC_SLOTS:
+				var sk: String = str(slot_info["id"])
+				var cid: String = str(raw_eq.get(sk, eq.get(sk, "none")))
+				if cid == "lunettes_cool":
+					cid = "lunettes_noires"
+				if cid == "none" or not get_cosmetic_by_id(cid).is_empty():
+					eq[sk] = cid
+			# Migrate legacy items that moved to dedicated slots
+			var old_head: String = str(raw_eq.get("head", "none"))
+			if old_head == "casque_audio":
+				eq["audio"] = "casque_dj_neon"
+				eq["head"] = "none"
+			elif old_head == "bandeau_ninja":
+				eq["bandana"] = "bandeau_ninja"
+				eq["head"] = "none"
+		pdata["equipped_cosmetics"] = eq
+		var co: Dictionary = {}
+		if praw.get("char_outfits") is Dictionary:
+			co = (praw["char_outfits"] as Dictionary).duplicate(true)
+		var loaded_ch := get_character(int(pdata["avatar_index"]))
+		var loaded_cid := str(loaded_ch["char_id"])
+		if saved_ver < 5:
+			# Ensure clean signature outfit sync on upgrade to Bible Visuelle v5
+			eq = get_default_outfit_for_char(loaded_cid)
+			pdata["equipped_cosmetics"] = eq
+		elif not co.has(loaded_cid):
+			co[loaded_cid] = eq.duplicate(true)
+		pdata["char_outfits"] = co
+		pdata["schemaVersion"] = 5
+	if _profile_modified_locally:
+		pdata["avatar_index"] = player_profile.get("avatar_index", pdata["avatar_index"])
+		pdata["equipped_cosmetics"] = (player_profile.get("equipped_cosmetics", pdata["equipped_cosmetics"]) as Dictionary).duplicate(true)
+		if player_profile.get("char_outfits") is Dictionary:
+			pdata["char_outfits"] = (player_profile["char_outfits"] as Dictionary).duplicate(true)
+	player_profile = pdata
+
+	var sres: Dictionary = await PillowfortStorage.get_value("app_settings", null)
+	var sdata: Dictionary = DEFAULT_APP_SETTINGS.duplicate(true)
+	if sres.get("ok", false) and sres.get("data") is Dictionary:
+		var sraw: Dictionary = sres["data"]
+		sdata["sound_enabled"] = bool(sraw.get("sound_enabled", true))
+		var mv = sraw.get("music_volume", 0.70)
+		sdata["music_volume"] = clampf(float(mv) if (mv is int or mv is float) and not is_nan(float(mv)) else 0.70, 0.0, 1.0)
+		var sv = sraw.get("sfx_volume", 0.85)
+		sdata["sfx_volume"] = clampf(float(sv) if (sv is int or sv is float) and not is_nan(float(sv)) else 0.85, 0.0, 1.0)
+		sdata["vibrations"] = bool(sraw.get("vibrations", true))
+		var lang := str(sraw.get("language", "Français"))
+		if lang in ["Français", "English", "Español"]:
+			sdata["language"] = lang
+		sdata["notif_invites"] = bool(sraw.get("notif_invites", true))
+		sdata["notif_turn"] = bool(sraw.get("notif_turn", true))
+		sdata["notif_rewards"] = bool(sraw.get("notif_rewards", true))
+		sdata["colorblind_mode"] = bool(sraw.get("colorblind_mode", false))
+		sdata["large_text"] = bool(sraw.get("large_text", false))
+		var cl := str(sraw.get("chatter_level", "equilibre"))
+		if cl in ["discret", "equilibre", "tres_bavard"]:
+			sdata["chatter_level"] = cl
+		sdata["character_voices"] = bool(sraw.get("character_voices", true))
+	app_settings = sdata
+	_sync_audio_from_settings()
+
+	var hres: Dictionary = await PillowfortStorage.get_value("match_history", null)
+	match_history.clear()
+	if hres.get("ok", false) and hres.get("data") is Array:
+		for item in hres["data"]:
+			if item is Dictionary:
+				match_history.append(item.duplicate(true))
+		if match_history.size() > 15:
+			match_history = match_history.slice(0, 15)
+
+	sync_profile_to_slot0()
+	_profile_loaded = true
+	profile_loaded.emit()
+
+func _sync_audio_from_settings() -> void:
+	sound_enabled = bool(app_settings.get("sound_enabled", true))
+	music_volume = float(app_settings.get("music_volume", 0.70))
+	sfx_volume = float(app_settings.get("sfx_volume", 0.85))
+	chatter_level = str(app_settings.get("chatter_level", "equilibre"))
+	if not (chatter_level in ["discret", "equilibre", "tres_bavard"]):
+		chatter_level = "equilibre"
+	character_voices_enabled = bool(app_settings.get("character_voices", true))
+	if AudioManager != null:
+		AudioManager.apply_audio_settings()
+	dialogue_settings_changed.emit()
+
+func save_app_settings() -> void:
+	app_settings["sound_enabled"] = sound_enabled
+	app_settings["music_volume"] = music_volume
+	app_settings["sfx_volume"] = sfx_volume
+	app_settings["chatter_level"] = chatter_level
+	app_settings["character_voices"] = character_voices_enabled
+	PillowfortStorage.set_value("app_settings", app_settings.duplicate(true))
+	if AudioManager != null:
+		AudioManager.apply_audio_settings()
+	dialogue_settings_changed.emit()
+
+func get_unread_notification_count() -> int:
+	var c := 0
+	for n in notifications:
+		if not bool(n.get("read", false)):
+			c += 1
+	return c
+
+func mark_all_notifications_read() -> void:
+	for n in notifications:
+		n["read"] = true
+
+func push_notification(title: String, body: String, action: String = "") -> void:
+	notifications.push_front({
+		"id": "notif_%d" % Time.get_ticks_msec(),
+		"title": title,
+		"body": body,
+		"time": "À l'instant",
+		"action": action,
+		"read": false,
+	})
+	if notifications.size() > 12:
+		notifications.resize(12)
+
+func record_match_history(entry: Dictionary) -> void:
+	match_history.push_front(entry.duplicate(true))
+	if match_history.size() > 15:
+		match_history.resize(15)
+	PillowfortStorage.set_value("match_history", match_history.duplicate(true))
+
+func sync_profile_to_slot0() -> void:
+	if slot_configs.is_empty():
+		return
+	var target_char: int = posmod(int(player_profile.get("avatar_index", 0)), CHARACTERS.size())
+	var current_char: int = int(slot_configs[0]["char_index"])
+	if current_char != target_char:
+		for i in range(1, slot_configs.size()):
+			if int(slot_configs[i]["char_index"]) == target_char:
+				slot_configs[i]["char_index"] = current_char
+				var sw_ch := get_character(current_char)
+				slot_configs[i]["cosmetics"] = get_default_outfit_for_char(str(sw_ch["char_id"]))
+				break
+		slot_configs[0]["char_index"] = target_char
+
+func ensure_unique_slot_characters() -> void:
+	if slot_configs.is_empty():
+		return
+	sync_profile_to_slot0()
+	var used: Array[int] = [int(slot_configs[0]["char_index"])]
+	for i in range(1, slot_configs.size()):
+		var ci: int = posmod(int(slot_configs[i]["char_index"]), CHARACTERS.size())
+		if ci in used:
+			for cand in range(CHARACTERS.size()):
+				if not (cand in used):
+					ci = cand
+					break
+			slot_configs[i]["char_index"] = ci
+			var ch := get_character(ci)
+			slot_configs[i]["cosmetics"] = get_default_outfit_for_char(str(ch["char_id"]))
+		used.append(ci)
+
+func save_ranked_profile() -> void:
+	PillowfortStorage.set_value("ranked_profile", ranked_profile.duplicate(true))
+
+func save_player_profile() -> void:
+	_profile_modified_locally = true
+	sync_profile_to_slot0()
+	PillowfortStorage.set_value("player_profile", player_profile.duplicate(true))
+
+func get_player_pseudo() -> String:
+	var ps := str(player_profile.get("pseudo", "BlueMaster")).strip_edges()
+	return ps if not ps.is_empty() else "BlueMaster"
+
+func get_player_level() -> int:
+	var xp: int = int(player_profile.get("xp", 250))
+	return 1 + int(xp / 250)
+
+func get_xp_for_level(level: int) -> int:
+	return maxi(0, (level - 1) * 250)
+
+func get_level_xp_progress() -> Dictionary:
+	var xp: int = int(player_profile.get("xp", 250))
+	var lvl: int = 1 + int(xp / 250)
+	return {
+		"level": lvl,
+		"current": xp % 250,
+		"needed": 250,
+		"total_xp": xp,
+	}
+
+func get_cosmetic_by_id(cosmetic_id: String) -> Dictionary:
+	for item in COSMETIC_CATALOG:
+		if str(item["id"]) == cosmetic_id:
+			return item
+	return {}
+
+func get_cosmetics_for_slot(slot_id: String) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for item in COSMETIC_CATALOG:
+		if str(item["slot"]) == slot_id:
+			out.append(item)
+	return out
+
+func is_cosmetic_unlocked(cosmetic_id: String) -> bool:
+	if cosmetic_id == "none" or cosmetic_id.is_empty():
+		return true
+	var item := get_cosmetic_by_id(cosmetic_id)
+	return not item.is_empty()
+
+func get_equipped_cosmetics() -> Dictionary:
+	var eq: Dictionary = DEFAULT_EQUIPPED_COSMETICS.duplicate(true)
+	if player_profile.get("equipped_cosmetics") is Dictionary:
+		var raw: Dictionary = player_profile["equipped_cosmetics"]
+		for s in COSMETIC_SLOTS:
+			var sk: String = str(s["id"])
+			var cid: String = str(raw.get(sk, eq.get(sk, "none")))
+			if cid == "none" or is_cosmetic_unlocked(cid):
+				eq[sk] = cid
+			else:
+				eq[sk] = "none"
+	return eq
+
+func _save_current_char_outfit() -> void:
+	var ch := get_character(int(player_profile.get("avatar_index", 0)))
+	var cid := str(ch["char_id"])
+	if not (player_profile.get("char_outfits") is Dictionary):
+		player_profile["char_outfits"] = {}
+	player_profile["char_outfits"][cid] = get_equipped_cosmetics()
+
+func _load_char_outfit_for_index(char_index: int) -> void:
+	var ch := get_character(char_index)
+	var cid := str(ch["char_id"])
+	var outfits: Dictionary = player_profile.get("char_outfits", {}) if player_profile.get("char_outfits") is Dictionary else {}
+	if outfits.has(cid) and outfits[cid] is Dictionary:
+		var saved: Dictionary = DEFAULT_EQUIPPED_COSMETICS.duplicate(true)
+		for k in outfits[cid]:
+			saved[k] = outfits[cid][k]
+		player_profile["equipped_cosmetics"] = saved
+	else:
+		player_profile["equipped_cosmetics"] = get_default_outfit_for_char(cid)
+
+func equip_cosmetic(slot_id: String, cosmetic_id: String) -> bool:
+	if cosmetic_id != "none" and not is_cosmetic_unlocked(cosmetic_id):
+		return false
+	if not (player_profile.get("equipped_cosmetics") is Dictionary):
+		player_profile["equipped_cosmetics"] = DEFAULT_EQUIPPED_COSMETICS.duplicate(true)
+	player_profile["equipped_cosmetics"][slot_id] = cosmetic_id
+	_save_current_char_outfit()
+	save_player_profile()
+	return true
+
+func get_unlocked_cosmetic_count() -> int:
+	var c := 0
+	for item in COSMETIC_CATALOG:
+		if is_cosmetic_unlocked(str(item["id"])):
+			c += 1
+	return c
+
+func get_default_outfit_for_char(p_char_id: String) -> Dictionary:
+	var out: Dictionary = DEFAULT_EQUIPPED_COSMETICS.duplicate(true)
+	if DEFAULT_CHAR_OUTFITS.has(p_char_id):
+		var preset: Dictionary = DEFAULT_CHAR_OUTFITS[p_char_id]
+		for k in preset:
+			out[k] = preset[k]
+	return out
+
+func get_bot_cosmetics_for_char(p_char_id: String) -> Dictionary:
+	return get_default_outfit_for_char(p_char_id)
+
+func generate_random_bot_cosmetics(p_char_id: String = "") -> Dictionary:
+	return get_default_outfit_for_char(p_char_id)
+
+func get_cosmetics_for_slot_index(slot_index: int) -> Dictionary:
+	if slot_index == 0:
+		return get_equipped_cosmetics()
+	if slot_index >= 0 and slot_index < slot_configs.size():
+		var cfg: Dictionary = slot_configs[slot_index]
+		if cfg.get("cosmetics") is Dictionary and not (cfg["cosmetics"] as Dictionary).is_empty():
+			return (cfg["cosmetics"] as Dictionary).duplicate(true)
+		var ch := get_character(int(cfg["char_index"]))
+		var gen := get_default_outfit_for_char(str(ch["char_id"]))
+		cfg["cosmetics"] = gen
+		return gen.duplicate(true)
+	return DEFAULT_EQUIPPED_COSMETICS.duplicate(true)
+
+func randomize_player_cosmetics() -> void:
+	var eq: Dictionary = DEFAULT_EQUIPPED_COSMETICS.duplicate(true)
+	var slot_probs := {
+		"hair": 0.65,
+		"head": 0.72,
+		"eyes": 0.70,
+		"audio": 0.50,
+		"bandana": 0.50,
+		"neck": 0.55,
+		"wrists": 0.55,
+		"back": 0.48,
+		"aura": 0.35,
+	}
+	for sk in slot_probs:
+		if randf() <= float(slot_probs[sk]):
+			var unlocked_items: Array[Dictionary] = []
+			for it in get_cosmetics_for_slot(sk):
+				if is_cosmetic_unlocked(str(it["id"])):
+					unlocked_items.append(it)
+			if not unlocked_items.is_empty():
+				eq[sk] = str(unlocked_items[randi() % unlocked_items.size()]["id"])
+	player_profile["equipped_cosmetics"] = eq
+	_save_current_char_outfit()
+	save_player_profile()
+
+func reset_player_cosmetics() -> void:
+	var ch := get_character(int(player_profile.get("avatar_index", 0)))
+	player_profile["equipped_cosmetics"] = get_default_outfit_for_char(str(ch["char_id"]))
+	_save_current_char_outfit()
+	save_player_profile()
+
+func get_accessory_icon(acc_id: String = "") -> String:
+	var aid := acc_id if not acc_id.is_empty() else str(player_profile.get("accessory", "shades"))
+	for a in ACCESSORIES:
+		if a["id"] == aid:
+			return a["icon"]
+	return ACCESSORIES[0]["icon"]
+
+func get_stat_value(stat_key: String) -> int:
+	if stat_key == "trophies":
+		return int(ranked_profile.get("trophies", 120))
+	if stat_key == "level":
+		return get_player_level()
+	return int(player_profile.get(stat_key, 0))
+
+func is_collection_item_unlocked(item: Dictionary) -> bool:
+	var goal: int = int(item.get("goal", 0))
+	if goal <= 0:
+		return true
+	return get_stat_value(str(item.get("stat", ""))) >= goal
+
+func get_collection_unlock_count() -> int:
+	var count := 0
+	for item in COLLECTION_ITEMS:
+		if is_collection_item_unlocked(item):
+			count += 1
+	return count
+
+func record_stat(stat_key: String, amount: int = 1) -> void:
+	if not player_profile.has(stat_key):
+		return
+	player_profile[stat_key] = int(player_profile[stat_key]) + amount
+
+func compute_rank_xp(rank: int, total_players: int, walls_placed: int = 0, powers_used: int = 0) -> int:
+	var n := clampi(total_players, 2, 4)
+	var r := clampi(rank, 1, n)
+	var base_xp := 100
+	if n == 2:
+		base_xp = 320 if r == 1 else 110
+	elif n == 3:
+		match r:
+			1:
+				base_xp = 360
+			2:
+				base_xp = 210
+			_:
+				base_xp = 90
+	else:
+		match r:
+			1:
+				base_xp = 400
+			2:
+				base_xp = 250
+			3:
+				base_xp = 150
+			_:
+				base_xp = 80
+	var action_bonus := mini(120, maxi(0, walls_placed) * 8 + maxi(0, powers_used) * 15)
+	return base_xp + action_bonus
+
+func record_match_rewards_ranked(human_rank: int, total_players: int, bonus_xp: int = 0) -> Dictionary:
+	var old_level := get_player_level()
+	record_stat("matches_played", 1)
+	var human_won := (human_rank == 1)
+	var xp_gain := compute_rank_xp(human_rank, total_players, 0, 0) + maxi(0, bonus_xp)
+	if human_won:
+		record_stat("wins", 1)
+	record_stat("xp", xp_gain)
+	var new_level := get_player_level()
+	var newly_unlocked: Array[Dictionary] = []
+	if new_level > old_level:
+		for item in COSMETIC_CATALOG:
+			var req_lvl: int = int(item.get("unlock_level", 1))
+			if req_lvl > old_level and req_lvl <= new_level:
+				newly_unlocked.append(item)
+		if not newly_unlocked.is_empty():
+			var names: Array[String] = []
+			for u in newly_unlocked:
+				names.append(str(u["name"]))
+			push_notification(
+				"Niveau %d atteint !" % new_level,
+				"Nouveaux cosmétiques débloqués : %s" % ", ".join(names),
+				"open_collection"
+			)
+	save_player_profile()
+	return {
+		"xp_gained": xp_gain,
+		"old_level": old_level,
+		"new_level": new_level,
+		"newly_unlocked": newly_unlocked,
+	}
+
+func record_match_rewards(human_won: bool, bonus_xp: int = 0) -> Dictionary:
+	return record_match_rewards_ranked(1 if human_won else 2, clampi(player_count, 2, 4), bonus_xp)
+
+func record_match_completion(human_won: bool) -> int:
+	var res := record_match_rewards(human_won, 0)
+	return int(res["xp_gained"])
+
+func generate_room_code() -> String:
+	const CHARS := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+	var out := ""
+	for _i in range(4):
+		out += CHARS[randi() % CHARS.length()]
+	salon_room_code = out
+	return out
+
+func get_turn_duration() -> float:
+	if game_mode == "salon":
+		return clampf(salon_turn_duration, 6.0, 30.0)
+	return TURN_DURATION
+
+func get_league_info(trophies: int = -1) -> Dictionary:
+	var t := trophies if trophies >= 0 else int(ranked_profile.get("trophies", 120))
+	var chosen := LEAGUES[0]
+	for lg in LEAGUES:
+		if t >= int(lg["min"]):
+			chosen = lg
+	return chosen
+
+func record_ranked_result(human_won: bool, human_rank: int, total_players: int = 4) -> Dictionary:
+	var old_trophies: int = int(ranked_profile.get("trophies", 120))
+	var old_league := get_league_info(old_trophies)
+	var n := clampi(total_players, 2, 4)
+
+	ranked_profile["matches"] = int(ranked_profile.get("matches", 0)) + 1
+	var delta := 0
+	if human_won or human_rank == 1:
+		ranked_profile["wins"] = int(ranked_profile.get("wins", 0)) + 1
+		ranked_profile["win_streak"] = int(ranked_profile.get("win_streak", 0)) + 1
+		ranked_profile["best_streak"] = maxi(int(ranked_profile.get("best_streak", 0)), int(ranked_profile["win_streak"]))
+		var streak_bonus := mini(20, (int(ranked_profile["win_streak"]) - 1) * 5)
+		var base_win := 28 if n == 2 else (34 if n == 3 else 40)
+		delta = base_win + streak_bonus
+	else:
+		ranked_profile["win_streak"] = 0
+		if n == 2:
+			delta = -14
+		elif n == 3:
+			delta = 8 if human_rank == 2 else -14
+		else:
+			if human_rank == 2:
+				delta = 12
+			elif human_rank == 3:
+				delta = -6
+			else:
+				delta = -16
+
+	var new_trophies := maxi(0, old_trophies + delta)
+	ranked_profile["trophies"] = new_trophies
+	var new_league := get_league_info(new_trophies)
+	save_ranked_profile()
+
+	return {
+		"delta": new_trophies - old_trophies,
+		"old_trophies": old_trophies,
+		"new_trophies": new_trophies,
+		"old_league": old_league,
+		"new_league": new_league,
+		"promoted": new_league["name"] != old_league["name"] and new_trophies > old_trophies,
+		"win_streak": int(ranked_profile["win_streak"]),
+	}
+
+func reset_lobby_defaults() -> void:
+	slot_configs.clear()
+	for i in range(4):
+		var ch := get_character(i)
+		slot_configs.append({
+			"slot_index": i,
+			"char_index": i,
+			"is_bot": i > 0,
+			"goal_label": SLOT_GOALS[i],
+			"custom_name": "",
+			"country": "",
+			"trophies": 0,
+			"ai_skill": 0.80,
+			"cosmetics": generate_random_bot_cosmetics(str(ch["char_id"])) if i > 0 else {},
+		})
+
+func prepare_ranked_match(p_count: int = -1) -> Array[Dictionary]:
+	game_mode = "ranked"
+	player_count = clampi(p_count if p_count >= 2 else player_count, 2, 4)
+	powers_enabled = true
+	salon_walls_override = 0
+	sync_profile_to_slot0()
+	var p0_char := int(slot_configs[0]["char_index"])
+	var other_chars: Array[int] = []
+	for c in range(CHARACTERS.size()):
+		if c != p0_char:
+			other_chars.append(c)
+	other_chars.shuffle()
+
+	var pool := GLOBAL_RIVAL_POOL.duplicate(true)
+	pool.shuffle()
+	var my_trophies := int(ranked_profile.get("trophies", 120))
+
+	slot_configs[0]["is_bot"] = false
+	slot_configs[0]["custom_name"] = get_player_pseudo()
+	slot_configs[0]["country"] = "FR"
+	slot_configs[0]["trophies"] = my_trophies
+	slot_configs[0]["ai_skill"] = 1.0
+
+	var matched_rivals: Array[Dictionary] = []
+	for i in range(1, player_count):
+		var rival: Dictionary = pool[i - 1]
+		var r_trophies := maxi(20, my_trophies + randi_range(-65, 85))
+		slot_configs[i]["char_index"] = other_chars[i - 1]
+		slot_configs[i]["is_bot"] = true
+		slot_configs[i]["custom_name"] = rival["name"]
+		slot_configs[i]["country"] = rival["country"]
+		slot_configs[i]["trophies"] = r_trophies
+		slot_configs[i]["ai_skill"] = float(rival["skill"])
+		var rch := get_character(other_chars[i - 1])
+		slot_configs[i]["cosmetics"] = generate_random_bot_cosmetics(str(rch["char_id"]))
+		matched_rivals.append(get_slot_resolved(i))
+	return matched_rivals
+
+func clear_ranked_overrides() -> void:
+	for i in range(slot_configs.size()):
+		slot_configs[i]["custom_name"] = ""
+		slot_configs[i]["country"] = ""
+		slot_configs[i]["trophies"] = 0
+		slot_configs[i]["ai_skill"] = 0.80
+
+func get_character(char_index: int) -> Dictionary:
+	return CHARACTERS[posmod(char_index, CHARACTERS.size())]
+
+func get_character_by_id(char_id: String) -> Dictionary:
+	for ch in CHARACTERS:
+		if ch["char_id"] == char_id:
+			return ch
+	return CHARACTERS[0]
+
+var _texture_cache: Dictionary = {}
+
+func get_cached_texture(path: String) -> Texture2D:
+	if path.is_empty():
+		return null
+	if _texture_cache.has(path):
+		return _texture_cache[path]
+	if ResourceLoader.exists(path):
+		var tex: Texture2D = load(path)
+		_texture_cache[path] = tex
+		return tex
+	_texture_cache[path] = null
+	return null
+
+func get_expression_path(char_id: String, expr: String) -> String:
+	var valid_expr := expr
+	if valid_expr == "pout":
+		valid_expr = "angry"
+	elif valid_expr == "cry":
+		valid_expr = "dizzy"
+	elif valid_expr not in ["idle", "happy", "angry", "surprised", "dizzy", "smug"]:
+		valid_expr = "idle"
+	var p := "res://assets/ui/expressions/%s_%s.png" % [char_id, valid_expr]
+	if ResourceLoader.exists(p):
+		return p
+	var ch := get_character_by_id(char_id)
+	return str(ch.get("avatar", "res://assets/ui/avatar_bleu.png"))
+
+func randomize_bot_characters() -> void:
+	if slot_configs.is_empty():
+		return
+	sync_profile_to_slot0()
+	var used: Array[int] = [int(slot_configs[0]["char_index"])]
+	var pool: Array[int] = []
+	for c in range(CHARACTERS.size()):
+		if not (c in used):
+			pool.append(c)
+	pool.shuffle()
+	var pi := 0
+	for i in range(1, slot_configs.size()):
+		if bool(slot_configs[i].get("is_bot", true)) and pi < pool.size():
+			slot_configs[i]["char_index"] = pool[pi]
+			var bch := get_character(pool[pi])
+			slot_configs[i]["cosmetics"] = generate_random_bot_cosmetics(str(bch["char_id"]))
+			pi += 1
+
+func cycle_slot_character(slot_index: int, step: int = 1) -> void:
+	if slot_index < 0 or slot_index >= slot_configs.size():
+		return
+	var current_char: int = slot_configs[slot_index]["char_index"]
+	var next_char: int = posmod(current_char + step, CHARACTERS.size())
+	for i in range(slot_configs.size()):
+		if i != slot_index and int(slot_configs[i]["char_index"]) == next_char:
+			slot_configs[i]["char_index"] = current_char
+			if i == 0:
+				player_profile["avatar_index"] = current_char
+				_profile_modified_locally = true
+			else:
+				var sw_ch := get_character(current_char)
+				slot_configs[i]["cosmetics"] = get_default_outfit_for_char(str(sw_ch["char_id"]))
+			break
+	slot_configs[slot_index]["char_index"] = next_char
+	if slot_index == 0:
+		_save_current_char_outfit()
+		player_profile["avatar_index"] = next_char
+		_load_char_outfit_for_index(next_char)
+		_profile_modified_locally = true
+	else:
+		var nch := get_character(next_char)
+		slot_configs[slot_index]["cosmetics"] = get_default_outfit_for_char(str(nch["char_id"]))
+
+func set_slot0_character(char_index: int) -> void:
+	var target := posmod(char_index, CHARACTERS.size())
+	var old_idx := posmod(int(player_profile.get("avatar_index", 0)), CHARACTERS.size())
+	if target != old_idx:
+		_save_current_char_outfit()
+		player_profile["avatar_index"] = target
+		_load_char_outfit_for_index(target)
+	else:
+		player_profile["avatar_index"] = target
+	_profile_modified_locally = true
+	sync_profile_to_slot0()
+
+func get_slot_resolved(slot_index: int) -> Dictionary:
+	var cfg := slot_configs[slot_index]
+	var ch := get_character(int(cfg["char_index"]))
+	var is_bot: bool = bool(cfg["is_bot"])
+	var custom_name: String = str(cfg.get("custom_name", ""))
+	var country: String = str(cfg.get("country", ""))
+	var trophies: int = int(cfg.get("trophies", 0))
+
+	var short_name: String = ch["name"]
+	var display_name: String = ch["title"] if is_bot else ("J%d (%s)" % [slot_index + 1, ch["name"]])
+	if game_mode == "ranked" and custom_name != "":
+		if not is_bot and slot_index == 0:
+			short_name = get_player_pseudo()
+			display_name = short_name
+		else:
+			short_name = custom_name
+			display_name = "[%s] %s" % [country, custom_name] if country != "" else custom_name
+	elif not is_bot and slot_index == 0:
+		short_name = get_player_pseudo()
+		display_name = short_name
+
+	return {
+		"id": slot_index,
+		"char_id": ch["char_id"],
+		"char_index": int(cfg["char_index"]),
+		"name": short_name,
+		"title": ch["title"],
+		"style_label": ch["style_label"],
+		"display_name": display_name,
+		"color": ch["color"],
+		"accent": ch["accent"],
+		"avatar": ch["avatar"],
+		"is_bot": is_bot,
+		"goal_label": cfg["goal_label"],
+		"country": country,
+		"trophies": trophies,
+		"ai_skill": float(cfg.get("ai_skill", 0.80)),
+		"think_min": float(ch["think_min"]),
+		"think_max": float(ch["think_max"]),
+		"reply_min": float(ch["reply_min"]),
+		"reply_max": float(ch["reply_max"]),
+		"anim_tempo": float(ch["anim_tempo"]),
+		"wall_aggression": float(ch["wall_aggression"]),
+		"trap_chance": float(ch["trap_chance"]),
+		"cosmetics": get_cosmetics_for_slot_index(slot_index),
+	}
+
+var _last_dialogue_pick: Dictionary = {}
+
+func _format_dialogue(raw: String, vars: Dictionary) -> String:
+	var out := raw
+	for k in vars:
+		out = out.replace("{%s}" % str(k), str(vars[k]))
+	# Fallback cleanup in case a placeholder wasn't passed
+	out = out.replace("{target}", "ce rival")
+	out = out.replace("{ally}", "l'ami")
+	out = out.replace("{leader}", "le premier")
+	out = out.replace("{actor}", "toi")
+	out = out.replace("{dist}", "2")
+	out = out.replace("{item}", "un bonus")
+	out = out.replace("{ally_item}", "ton bonus")
+	out = out.replace("{goal_dir}", "bord adverse")
+	return out
+
+func _pick_non_repeating(pool_key: String, lines: Array) -> String:
+	if lines.is_empty():
+		return "Haha !"
+	if lines.size() == 1:
+		return str(lines[0])
+	var last_idx: int = int(_last_dialogue_pick.get(pool_key, -1))
+	var idx := randi() % lines.size()
+	if idx == last_idx:
+		idx = (idx + 1 + (randi() % (lines.size() - 1))) % lines.size()
+	_last_dialogue_pick[pool_key] = idx
+	return str(lines[idx])
+
+func pick_dialogue_call(event_key: String, char_id: String, vars: Dictionary = {}) -> String:
+	var by_char: Dictionary = DIALOGUE_CALLS.get(event_key, {})
+	var lines: Array = by_char.get(char_id, by_char.get("bleu", ["Haha !"]))
+	var chosen := _pick_non_repeating("call_%s_%s" % [event_key, char_id], lines)
+	return _format_dialogue(chosen, vars)
+
+func pick_dialogue_reply(event_key: String, char_id: String, vars: Dictionary = {}) -> String:
+	var by_char: Dictionary = DIALOGUE_REPLIES.get(event_key, {})
+	var lines: Array = by_char.get(char_id, by_char.get("bleu", ["Bien joué !"]))
+	var chosen := _pick_non_repeating("reply_%s_%s" % [event_key, char_id], lines)
+	return _format_dialogue(chosen, vars)
+
+func get_power_snitch_label(power_id: String) -> String:
+	match power_id:
+		"hammer":
+			return "un Marteau"
+		"dynamite":
+			return "de la Dynamite"
+		"turret":
+			return "une Mitrailleuse"
+		"blackhole":
+			return "un Trou Noir"
+		"swap":
+			return "un Échange"
+		"banana":
+			return "une Peau de Banane"
+		"ninja":
+			return "un Fumigène Ninja"
+		_:
+			return "un bonus louche"
+
+
+func get_starting_walls_per_player() -> int:
+	if game_mode == "salon" and salon_walls_override > 0:
+		return salon_walls_override
+	if player_count <= 2:
+		return 10
+	elif player_count == 3:
+		return 7
+	return 5
+
+func get_active_slots() -> Array[Dictionary]:
+	var res: Array[Dictionary] = []
+	for i in range(clampi(player_count, 2, 4)):
+		res.append(get_slot_resolved(i))
+	return res
+
+func is_spectator_match() -> bool:
+	var active := get_active_slots()
+	if active.is_empty():
+		return false
+	for s in active:
+		if not bool(s.get("is_bot", false)):
+			return false
+	return true
+
+func set_all_bots_mode(all_bots: bool) -> void:
+	if slot_configs.is_empty():
+		return
+	slot_configs[0]["is_bot"] = all_bots
+	if all_bots:
+		for i in range(1, slot_configs.size()):
+			slot_configs[i]["is_bot"] = true
+
+func get_power_info(power_id: String) -> Dictionary:
+	return POWERS.get(power_id, {})
+
+func get_random_power_id() -> String:
+	return POWER_KEYS[randi() % POWER_KEYS.size()]
+
+func set_selected_arena(arena_id: String) -> void:
+	if arena_id == ArenaCatalog.RANDOM_ID or ArenaCatalog.is_valid_arena_id(arena_id):
+		selected_arena_id = arena_id
+		if arena_id != ArenaCatalog.RANDOM_ID:
+			active_arena_id = arena_id
+
+func resolve_active_arena() -> Dictionary:
+	var arena: Dictionary
+	if selected_arena_id == ArenaCatalog.RANDOM_ID or not ArenaCatalog.is_valid_arena_id(selected_arena_id):
+		arena = ArenaCatalog.pick_random_arena(active_arena_id)
+	else:
+		arena = ArenaCatalog.get_arena(selected_arena_id)
+	active_arena_id = str(arena["id"])
+	return arena
+
+func get_active_arena() -> Dictionary:
+	if not ArenaCatalog.is_valid_arena_id(active_arena_id):
+		active_arena_id = ArenaCatalog.DEFAULT_ARENA_ID
+	return ArenaCatalog.get_arena(active_arena_id)
+
+func get_selected_arena_label() -> String:
+	if selected_arena_id == ArenaCatalog.RANDOM_ID:
+		return "🎲 Aléatoire"
+	var a := ArenaCatalog.get_arena(selected_arena_id)
+	return "%s %s" % [str(a["badge"]), str(a["name"])]
+
