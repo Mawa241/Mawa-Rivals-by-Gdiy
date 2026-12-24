@@ -1,38 +1,38 @@
 extends RefCounted
 class_name UITheme
 
-# --- MAWA RIVALS STADIUM PALETTE ---
-const COL_BG_DARK := Color(0.08, 0.04, 0.22, 1.0)
-const COL_PANEL_BG := Color(0.14, 0.07, 0.36, 0.93)
-const COL_PANEL_INNER := Color(0.20, 0.11, 0.46, 0.92)
-const COL_BORDER_PURPLE := Color(0.56, 0.38, 0.98, 0.95)
-const COL_BORDER_LAVENDER := Color(0.72, 0.56, 1.0, 0.95)
-const COL_BORDER_GOLD := Color(1.0, 0.84, 0.20, 1.0)
-const COL_NAVY_TEXT := Color(0.11, 0.06, 0.26, 1.0)
+# --- MAWA RIVALS ELECTRIC STADIUM PALETTE (VIBRANT ARCADE-CINEMATIC!) ---
+const COL_BG_DARK := Color(0.06, 0.05, 0.28, 1.0)
+const COL_PANEL_BG := Color(0.11, 0.08, 0.44, 0.94)
+const COL_PANEL_INNER := Color(0.16, 0.13, 0.56, 0.94)
+const COL_BORDER_PURPLE := Color(0.46, 0.52, 1.0, 0.98)
+const COL_BORDER_LAVENDER := Color(0.62, 0.72, 1.0, 0.98)
+const COL_BORDER_GOLD := Color(1.0, 0.86, 0.14, 1.0)
+const COL_NAVY_TEXT := Color(0.08, 0.04, 0.24, 1.0)
 
-const COL_GOLD_BTN := Color(1.0, 0.72, 0.06, 1.0)
-const COL_GOLD_TOP := Color(1.0, 0.95, 0.56, 1.0)
-const COL_GOLD_BOT := Color(0.84, 0.42, 0.02, 1.0)
+const COL_GOLD_BTN := Color(1.0, 0.76, 0.04, 1.0)
+const COL_GOLD_TOP := Color(1.0, 0.96, 0.52, 1.0)
+const COL_GOLD_BOT := Color(0.88, 0.44, 0.02, 1.0)
 
-const COL_PURPLE_BTN := Color(0.36, 0.19, 0.76, 1.0)
-const COL_PURPLE_TOP := Color(0.68, 0.50, 1.0, 1.0)
-const COL_PURPLE_BOT := Color(0.18, 0.08, 0.46, 1.0)
+const COL_PURPLE_BTN := Color(0.34, 0.20, 0.88, 1.0)
+const COL_PURPLE_TOP := Color(0.64, 0.54, 1.0, 1.0)
+const COL_PURPLE_BOT := Color(0.18, 0.08, 0.54, 1.0)
 
-const COL_RED_BTN := Color(0.88, 0.18, 0.22, 1.0)
-const COL_RED_TOP := Color(1.0, 0.54, 0.50, 1.0)
-const COL_RED_BOT := Color(0.55, 0.06, 0.10, 1.0)
+const COL_RED_BTN := Color(0.96, 0.16, 0.22, 1.0)
+const COL_RED_TOP := Color(1.0, 0.56, 0.48, 1.0)
+const COL_RED_BOT := Color(0.62, 0.05, 0.10, 1.0)
 
-const COL_GREEN_BTN := Color(0.14, 0.76, 0.34, 1.0)
-const COL_GREEN_TOP := Color(0.58, 1.0, 0.68, 1.0)
-const COL_GREEN_BOT := Color(0.06, 0.46, 0.18, 1.0)
+const COL_GREEN_BTN := Color(0.10, 0.84, 0.32, 1.0)
+const COL_GREEN_TOP := Color(0.56, 1.0, 0.66, 1.0)
+const COL_GREEN_BOT := Color(0.04, 0.52, 0.18, 1.0)
 
-const COL_CYAN_BTN := Color(0.12, 0.64, 0.96, 1.0)
-const COL_CYAN_TOP := Color(0.64, 0.94, 1.0, 1.0)
-const COL_CYAN_BOT := Color(0.05, 0.36, 0.66, 1.0)
+const COL_CYAN_BTN := Color(0.06, 0.72, 1.0, 1.0)
+const COL_CYAN_TOP := Color(0.62, 0.96, 1.0, 1.0)
+const COL_CYAN_BOT := Color(0.04, 0.40, 0.76, 1.0)
 
-const COL_PINK_BTN := Color(0.90, 0.24, 0.64, 1.0)
-const COL_PINK_TOP := Color(1.0, 0.66, 0.86, 1.0)
-const COL_PINK_BOT := Color(0.56, 0.08, 0.36, 1.0)
+const COL_PINK_BTN := Color(0.98, 0.20, 0.68, 1.0)
+const COL_PINK_TOP := Color(1.0, 0.68, 0.90, 1.0)
+const COL_PINK_BOT := Color(0.62, 0.06, 0.38, 1.0)
 
 static var _display_font: FontVariation = null
 static var _body_font: FontVariation = null

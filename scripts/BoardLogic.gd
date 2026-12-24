@@ -79,6 +79,7 @@ func setup_game(slots: Array[Dictionary], walls_per_player: int, powers_enabled:
 			"walls_left": walls_per_player,
 			"powers": [],
 			"stealth_turns": 0,
+			"stealth_last_known_pos": st["pos"],
 			"stunned_turns": 0,
 			"walls_placed": 0,
 			"traps_triggered": 0,
@@ -153,11 +154,23 @@ func mark_player_finished(player_id: int) -> int:
 	pl["pos"] = Vector2i(-99, -99)
 	return rank
 
-func is_tile_occupied(p: Vector2i, ignore_player_id: int = -1) -> bool:
+func is_player_hidden_from(target_id: int, viewer_id: int) -> bool:
+	if target_id < 0 or target_id >= players.size():
+		return false
+	if target_id == viewer_id:
+		return false
+	return int(players[target_id].get("stealth_turns", 0)) > 0
+
+func is_tile_occupied(p: Vector2i, ignore_player_id: int = -1, ignore_stealthed_for_viewer: int = -2) -> bool:
 	for pl in players:
 		if bool(pl.get("finished", false)):
 			continue
-		if pl["id"] != ignore_player_id and pl["pos"] == p:
+		var pid: int = int(pl["id"])
+		if pid == ignore_player_id:
+			continue
+		if ignore_stealthed_for_viewer != -2 and is_player_hidden_from(pid, ignore_stealthed_for_viewer):
+			continue
+		if pl["pos"] == p:
 			return true
 	return false
 
@@ -192,9 +205,10 @@ func is_blocked_between(a: Vector2i, b: Vector2i) -> bool:
 		# Moving West from (a.x, a.y) to (a.x-1, a.y): blocked by v_wall at (a.x-1, a.y) or (a.x-1, a.y-1)
 		return v_walls.has(Vector2i(a.x - 1, a.y)) or v_walls.has(Vector2i(a.x - 1, a.y - 1))
 
-func get_valid_moves(player_id: int) -> Array[Vector2i]:
+func get_valid_moves(player_id: int, hide_stealthed_rivals: bool = false) -> Array[Vector2i]:
 	var moves: Array[Vector2i] = []
 	var origin: Vector2i = players[player_id]["pos"]
+	var stealth_viewer := player_id if hide_stealthed_rivals else -2
 
 	for dir in DIRS:
 		var nxt := origin + dir
@@ -202,13 +216,13 @@ func get_valid_moves(player_id: int) -> Array[Vector2i]:
 			continue
 		if is_blocked_between(origin, nxt):
 			continue
-		if not is_tile_occupied(nxt, player_id):
+		if not is_tile_occupied(nxt, player_id, stealth_viewer):
 			if not moves.has(nxt):
 				moves.append(nxt)
 		else:
-			# Jump over adjacent rival
+			# Jump over adjacent visible rival
 			var jump := nxt + dir
-			if is_in_bounds(jump) and not is_blocked_between(nxt, jump) and not is_tile_occupied(jump, player_id):
+			if is_in_bounds(jump) and not is_blocked_between(nxt, jump) and not is_tile_occupied(jump, player_id, stealth_viewer):
 				if not moves.has(jump):
 					moves.append(jump)
 			else:
@@ -220,7 +234,7 @@ func get_valid_moves(player_id: int) -> Array[Vector2i]:
 					side_dirs = [Vector2i(0, -1), Vector2i(0, 1)]
 				for sd in side_dirs:
 					var diag := nxt + sd
-					if is_in_bounds(diag) and not is_blocked_between(nxt, diag) and not is_tile_occupied(diag, player_id):
+					if is_in_bounds(diag) and not is_blocked_between(nxt, diag) and not is_tile_occupied(diag, player_id, stealth_viewer):
 						if not moves.has(diag):
 							moves.append(diag)
 	return moves

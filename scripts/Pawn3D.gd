@@ -19,6 +19,7 @@ var base_color: Color = Color(0.04, 0.44, 1.0)
 var accent_color: Color = Color(0.28, 0.86, 1.0)
 var is_active_turn: bool = false
 var is_stealth: bool = false
+var is_hidden_from_viewer: bool = false
 var current_expression: String = "idle"
 var anim_tempo: float = 1.0
 var equipped_cosmetics: Dictionary = {}
@@ -47,8 +48,15 @@ var _left_arm: Node3D
 var _right_arm: Node3D
 var _left_foot: Node3D
 var _right_foot: Node3D
+var _left_hand_root: Node3D
+var _right_hand_root: Node3D
 var _left_wrist_root: Node3D
 var _right_wrist_root: Node3D
+var _left_leg_root: Node3D
+var _right_leg_root: Node3D
+var _left_shoe_root: Node3D
+var _right_shoe_root: Node3D
+var _feet_fx_root: Node3D
 var _glasses_root: Node3D
 var _crown_root: Node3D
 var _spring_root: Node3D
@@ -57,6 +65,8 @@ var _cape_root: Node3D
 var _bandana_tails_root: Node3D
 var _wings_left_root: Node3D
 var _wings_right_root: Node3D
+var _jetpack_flames_root: Node3D
+var _back_banner_root: Node3D
 var _halo_root: Node3D
 var _flame_aura_root: Node3D
 
@@ -858,13 +868,27 @@ func _build_character() -> void:
 	_left_foot.position = Vector3(-0.145, 0.0, 0.0)
 	_visual_root.add_child(_left_foot)
 	_add_mesh(_left_foot, leg_cyl, _leg_mat, Vector3(0.0, 0.180, 0.0), Vector3(0, 0, -5))
-	_build_hero_sneaker(_left_foot, -1.0, gold_mat)
+	_left_leg_root = Node3D.new()
+	_left_leg_root.name = "LeftLegSocket"
+	_left_foot.add_child(_left_leg_root)
+	_left_shoe_root = Node3D.new()
+	_left_shoe_root.name = "LeftShoeSocket"
+	_left_foot.add_child(_left_shoe_root)
 
 	_right_foot = Node3D.new()
 	_right_foot.position = Vector3(0.145, 0.0, 0.0)
 	_visual_root.add_child(_right_foot)
 	_add_mesh(_right_foot, leg_cyl, _leg_mat, Vector3(0.0, 0.180, 0.0), Vector3(0, 0, 5))
-	_build_hero_sneaker(_right_foot, 1.0, gold_mat)
+	_right_leg_root = Node3D.new()
+	_right_leg_root.name = "RightLegSocket"
+	_right_foot.add_child(_right_leg_root)
+	_right_shoe_root = Node3D.new()
+	_right_shoe_root.name = "RightShoeSocket"
+	_right_foot.add_child(_right_shoe_root)
+
+	_feet_fx_root = Node3D.new()
+	_feet_fx_root.name = "FeetFXRoot"
+	_visual_root.add_child(_feet_fx_root)
 
 	# 3. Short thick curved cartoon arms + VOLUNTARILY OVERSIZED sculpted cartoon fists!
 	var palm_sp := SphereMesh.new()
@@ -914,12 +938,18 @@ func _build_character() -> void:
 		wrist.rotation_degrees = Vector3(24, 0, -s * 34)
 		arm_node.add_child(wrist)
 
+		var hand_sock := Node3D.new()
+		hand_sock.name = "LeftHandSocket" if side_idx == 0 else "RightHandSocket"
+		fist.add_child(hand_sock)
+
 		if side_idx == 0:
 			_left_arm = arm_node
 			_left_wrist_root = wrist
+			_left_hand_root = hand_sock
 		else:
 			_right_arm = arm_node
 			_right_wrist_root = wrist
+			_right_hand_root = hand_sock
 
 	# 4. 3D Hammer Prop attached to right hand (hidden until Marteau smash!)
 	_hammer_prop = Node3D.new()
@@ -1282,17 +1312,10 @@ func _build_character() -> void:
 func _rebuild_cosmetics() -> void:
 	if _cosmetic_root == null:
 		return
-	for c in _cosmetic_root.get_children():
-		c.queue_free()
-	if _accessory_root != null:
-		for c in _accessory_root.get_children():
-			c.queue_free()
-	if _left_wrist_root != null:
-		for c in _left_wrist_root.get_children():
-			c.queue_free()
-	if _right_wrist_root != null:
-		for c in _right_wrist_root.get_children():
-			c.queue_free()
+	for root_n in [_cosmetic_root, _accessory_root, _left_hand_root, _right_hand_root, _left_wrist_root, _right_wrist_root, _left_leg_root, _right_leg_root, _left_shoe_root, _right_shoe_root, _feet_fx_root]:
+		if root_n != null:
+			for c in root_n.get_children():
+				c.queue_free()
 
 	_glasses_root = null
 	_crown_root = null
@@ -1302,32 +1325,55 @@ func _rebuild_cosmetics() -> void:
 	_bandana_tails_root = null
 	_wings_left_root = null
 	_wings_right_root = null
+	_jetpack_flames_root = null
+	_back_banner_root = null
 	_halo_root = null
 	_flame_aura_root = null
 
-	var hair_id: String = str(equipped_cosmetics.get("hair", "none"))
-	var head_id: String = str(equipped_cosmetics.get("head", "none"))
-	var eyes_id: String = str(equipped_cosmetics.get("eyes", "none"))
-	var audio_id: String = str(equipped_cosmetics.get("audio", "none"))
-	var bandana_id: String = str(equipped_cosmetics.get("bandana", "none"))
-	var neck_id: String = str(equipped_cosmetics.get("neck", "none"))
-	var wrists_id: String = str(equipped_cosmetics.get("wrists", "none"))
-	var back_id: String = str(equipped_cosmetics.get("back", "none"))
-	var aura_id: String = str(equipped_cosmetics.get("aura", "none"))
+	var eq: Dictionary = CustomizationCatalog.normalize_loadout(equipped_cosmetics)
+	var vars: Dictionary = eq.get("variants", {}) if eq.get("variants") is Dictionary else {}
 
-	# Legacy ID normalization
-	if eyes_id == "lunettes_cool":
-		eyes_id = "lunettes_noires"
-	if head_id == "casque_audio":
-		head_id = "none"
-		if audio_id == "none":
-			audio_id = "casque_dj_neon"
-	elif head_id == "bandeau_ninja":
-		head_id = "none"
-		if bandana_id == "none":
-			bandana_id = "bandeau_ninja"
+	# PLANCHE 06: Drive Organic Velvet Satin PBR Body Skin & Custom Colors immediately!
+	PawnCosmeticBuilder.apply_body_skin(self, eq)
 
-	# Distinct AAA PBR Accessory Material Classes (Section D: Brushed Metal, Woven Textile, Matte Leather/Polymer, Optical Glass & Gems!)
+	# Helper closure to fetch item + resolved variant primary/secondary colors
+	var _slot_data := func(sk: String) -> Dictionary:
+		var cid: String = str(eq.get(sk, "none"))
+		if cid == "none" or cid.is_empty():
+			return {"id": "none", "mesh_key": "none", "item": {}, "c1": Color.WHITE, "c2": Color.WHITE, "var_id": ""}
+		var it := CustomizationCatalog.get_item(cid)
+		if it.is_empty():
+			return {"id": "none", "mesh_key": "none", "item": {}, "c1": Color.WHITE, "c2": Color.WHITE, "var_id": ""}
+		var vid: String = str(vars.get(sk, ""))
+		var v := CustomizationCatalog.get_variant(it, vid)
+		return {
+			"id": str(it["id"]),
+			"mesh_key": str(it.get("mesh_key", "none")),
+			"item": it,
+			"c1": v.get("color", it.get("color", Color.WHITE)),
+			"c2": v.get("color2", it.get("color2", Color.WHITE)),
+			"var_id": str(v.get("id", "default")),
+		}
+
+	var d_hair: Dictionary = _slot_data.call("hair")
+	var d_head: Dictionary = _slot_data.call("head")
+	var d_eyes: Dictionary = _slot_data.call("eyes")
+	var d_face: Dictionary = _slot_data.call("face")
+	var d_audio: Dictionary = _slot_data.call("audio")
+	var d_neck: Dictionary = _slot_data.call("neck")
+	var d_chest: Dictionary = _slot_data.call("chest")
+	var d_lhand: Dictionary = _slot_data.call("left_hand")
+	var d_rhand: Dictionary = _slot_data.call("right_hand")
+	var d_lwrist: Dictionary = _slot_data.call("left_wrist")
+	var d_rwrist: Dictionary = _slot_data.call("right_wrist")
+	var d_cape: Dictionary = _slot_data.call("cape")
+	var d_back: Dictionary = _slot_data.call("back_gear")
+	var d_legs: Dictionary = _slot_data.call("legs")
+	var d_feet: Dictionary = _slot_data.call("feet")
+	var d_feet_fx: Dictionary = _slot_data.call("feet_fx")
+	var d_aura: Dictionary = _slot_data.call("aura")
+
+	# Base PBR material palette (also tinted dynamically per slot variant!)
 	var black_mat := _make_accessory_mat(Color(0.06, 0.06, 0.09), 2, 120.0, 0.065, 0.54, 0.08)
 	var lens_dark_mat := _make_mat(Color(0.03, 0.04, 0.08), 0.10, 0.26)
 	lens_dark_mat.metallic_specular = 0.48
@@ -1346,42 +1392,149 @@ func _rebuild_cosmetics() -> void:
 	emerald_mat.metallic_specular = 0.55
 	var led_cyan_mat := _make_mat(Color(0.10, 0.90, 1.0), 0.14, 0.10, 1.45, Color(0.10, 0.90, 1.0))
 
-	var has_full_hat := (head_id != "none" and head_id != "couronne_royale")
-	var has_ninja_band := (bandana_id == "bandeau_ninja")
+	var head_mk: String = str(d_head["mesh_key"])
+	var face_mk: String = str(d_face["mesh_key"])
+	var has_full_hat := (head_mk != "none" and head_mk not in ["couronne_royale", "couronne_imperiale", "couronne_glace"])
+	var has_ninja_band := (face_mk == "bandeau_ninja")
 
-	# 1. HAIR SLOT (Coiffures & Signature Toppers — Profile 03: never show halo simultaneously with ninja headband!)
-	_build_hair_slot(hair_id, has_full_hat, has_ninja_band, black_mat, orange_mat, gold_mat, silver_mat)
+	# --- PLANCHE 01: HAIR, HEAD, EYES, FACE, AUDIO ---
+	if str(d_hair["mesh_key"]) != "none":
+		if not PawnCosmeticBuilder.build_extended_hair(self, d_hair["item"], d_hair["c1"], d_hair["c2"], has_full_hat):
+			var h_c1 := _make_accessory_mat(d_hair["c1"], 0, 120.0, 0.08, 0.78, 0.0)
+			_build_hair_slot(str(d_hair["mesh_key"]), has_full_hat, has_ninja_band, black_mat, h_c1, gold_mat, silver_mat)
 
-	# 2. HEAD SLOT (Couronne Royale, Casques & Chapeaux)
-	_build_head_slot(head_id, black_mat, white_mat, orange_mat, gold_mat, silver_mat, steel_dark_mat, ivory_mat, ruby_mat, sapphire_mat, emerald_mat)
+	if head_mk != "none":
+		if not PawnCosmeticBuilder.build_extended_head(self, d_head["item"], d_head["c1"], d_head["c2"]):
+			var hc1 := _make_accessory_mat(d_head["c1"], 4 if head_mk in ["couronne_royale", "casque_viking", "casque_chevalier"] else 0, 135.0, 0.08, 0.28 if head_mk in ["couronne_royale", "casque_viking", "casque_chevalier"] else 0.82, 0.86 if head_mk in ["couronne_royale", "casque_viking", "casque_chevalier"] else 0.0)
+			var hc2 := _make_accessory_mat(d_head["c2"], 4 if head_mk == "casquette_couronne_noire" else 0, 130.0, 0.08, 0.28 if head_mk == "casquette_couronne_noire" else 0.82, 0.86 if head_mk == "casquette_couronne_noire" else 0.0)
+			var gem_v := _make_mat(d_head["c2"], 0.08, 0.18, 0.45, d_head["c2"])
+			if head_mk == "couronne_royale":
+				_build_head_slot(head_mk, black_mat, white_mat, orange_mat, hc1, silver_mat, steel_dark_mat, ivory_mat, gem_v, sapphire_mat, emerald_mat)
+			elif head_mk == "casquette_couronne_noire":
+				_build_head_slot(head_mk, hc1, white_mat, orange_mat, hc2, silver_mat, steel_dark_mat, ivory_mat, ruby_mat, sapphire_mat, emerald_mat)
+			else:
+				_build_head_slot(head_mk, hc1, hc1 if head_mk in ["bob_blanc", "casquette_envers_blanche"] else white_mat, hc2, gold_mat, hc1 if head_mk in ["casque_viking", "casque_chevalier"] else silver_mat, steel_dark_mat, ivory_mat, ruby_mat, sapphire_mat, emerald_mat)
 
-	# 3. EYES SLOT (Lunettes Pixel, Lunettes Cool, Visières)
-	_build_eyes_slot(eyes_id, black_mat, lens_dark_mat, white_mat, orange_mat, orange_glow_mat, silver_mat, led_cyan_mat)
+	if str(d_eyes["mesh_key"]) != "none":
+		if not PawnCosmeticBuilder.build_extended_eyes(self, d_eyes["item"], d_eyes["c1"], d_eyes["c2"]):
+			var ec1 := _make_accessory_mat(d_eyes["c1"], 2, 120.0, 0.06, 0.48, 0.14)
+			var ec2 := _make_mat(d_eyes["c2"], 0.12, 0.16, 0.95, d_eyes["c2"])
+			_build_eyes_slot(str(d_eyes["mesh_key"]), ec1, lens_dark_mat, white_mat, ec1, ec2, silver_mat, ec2)
 
-	# 4. AUDIO SLOT (Casques audio & Écouteurs)
-	_build_audio_slot(audio_id, has_full_hat, black_mat, white_mat, orange_mat, orange_glow_mat, gold_mat, steel_dark_mat, led_cyan_mat)
+	if face_mk != "none":
+		if face_mk in ["bandeau_ninja", "bandeau_tete_orange"]:
+			var fc1 := _make_accessory_mat(d_face["c1"], 0, 135.0, 0.09, 0.84, 0.0)
+			var fc2 := _make_accessory_mat(d_face["c2"], 4, 140.0, 0.06, 0.28, 0.85)
+			_build_bandana_slot(face_mk, black_mat, fc2, fc1, gold_mat, fc2)
+		else:
+			PawnCosmeticBuilder.build_face_slot(self, d_face["item"], d_face["c1"], d_face["c2"])
 
-	# 5. BANDANA SLOT (Bandeau Ninja & Foulards)
-	_build_bandana_slot(bandana_id, black_mat, white_mat, orange_mat, gold_mat, silver_mat)
+	if str(d_audio["mesh_key"]) != "none":
+		if not PawnCosmeticBuilder.build_extended_audio(self, d_audio["item"], d_audio["c1"], d_audio["c2"], has_full_hat):
+			var ac1 := _make_accessory_mat(d_audio["c1"], 2, 120.0, 0.06, 0.46, 0.14)
+			var ac2 := _make_mat(d_audio["c2"], 0.14, 0.18, 1.35, d_audio["c2"])
+			_build_audio_slot(str(d_audio["mesh_key"]), has_full_hat, ac1, ac1 if str(d_audio["mesh_key"]) == "casque_blanc_or" else white_mat, ac1, ac2, ac2, ac1, ac2)
 
-	# 6. NECK / JEWELRY SLOT (Chaîne Or Royale, Collier Étoile, Anneaux)
-	_build_neck_slot(neck_id, gold_mat, ruby_mat, sapphire_mat)
+	# --- PLANCHE 02: NECK & CHEST ---
+	var neck_mk: String = str(d_neck["mesh_key"])
+	if neck_mk != "none":
+		if neck_mk in ["bandana_orange", "bandana_noir_couronne", "bandana_blanc_motif", "bandana_damier"]:
+			var nc1 := _make_accessory_mat(d_neck["c1"], 0, 130.0, 0.09, 0.84, 0.0)
+			var nc2 := _make_accessory_mat(d_neck["c2"], 4 if d_neck["c2"].r > 0.8 and d_neck["c2"].g > 0.6 else 0, 135.0, 0.07, 0.28, 0.82 if d_neck["c2"].b < 0.35 else 0.0)
+			_build_bandana_slot(neck_mk, nc1 if neck_mk == "bandana_noir_couronne" else nc2, nc1 if neck_mk == "bandana_blanc_motif" else white_mat, nc1, nc2, silver_mat)
+		elif not PawnCosmeticBuilder.build_extended_neck(self, d_neck["item"], d_neck["c1"], d_neck["c2"]):
+			var n_met := _make_accessory_mat(d_neck["c1"], 4, 145.0, 0.07, 0.25, 0.90, 0.08)
+			_build_neck_slot(neck_mk, n_met, ruby_mat, sapphire_mat)
 
-	# 7. WRISTS SLOT (Bracelets LED, Cloutés, Perles)
-	_build_wrists_slot(wrists_id, black_mat, white_mat, orange_mat, gold_mat, silver_mat, steel_dark_mat, led_cyan_mat)
+	if str(d_chest["mesh_key"]) != "none":
+		PawnCosmeticBuilder.build_chest_slot(self, d_chest["item"], d_chest["c1"], d_chest["c2"])
 
-	# 8. BACK SLOT (Cape Royale Hermine & Capes)
-	_build_back_slot(back_id, black_mat, white_mat, orange_mat, gold_mat)
+	# --- PLANCHE 03: INDEPENDENT LEFT/RIGHT HANDS & WRISTS ---
+	if str(d_lhand["mesh_key"]) != "none":
+		PawnCosmeticBuilder.build_hand_slot(self, _left_hand_root, -1.0, d_lhand["item"], d_lhand["c1"], d_lhand["c2"])
+	if str(d_rhand["mesh_key"]) != "none":
+		PawnCosmeticBuilder.build_hand_slot(self, _right_hand_root, 1.0, d_rhand["item"], d_rhand["c1"], d_rhand["c2"])
+	if str(d_lwrist["mesh_key"]) != "none":
+		PawnCosmeticBuilder.build_wrist_slot_single(self, _left_wrist_root, d_lwrist["item"], d_lwrist["c1"], d_lwrist["c2"])
+	if str(d_rwrist["mesh_key"]) != "none":
+		PawnCosmeticBuilder.build_wrist_slot_single(self, _right_wrist_root, d_rwrist["item"], d_rwrist["c1"], d_rwrist["c2"])
 
-	# 9. AURA / EFFETS SLOT (Auréole, Flammes, Ailes)
-	_build_aura_slot(aura_id)
+	# --- PLANCHE 04: CAPE & BACK GEAR (WINGS, JETPACK, BACKPACK, SHURIKEN, BANNER) ---
+	var cape_mk: String = str(d_cape["mesh_key"])
+	if cape_mk != "none":
+		var cp_c1 := _make_accessory_mat(d_cape["c1"], 0, 125.0, 0.095, 0.86, 0.0)
+		var cp_c2 := _make_accessory_mat(d_cape["c2"], 3 if cape_mk == "cape_royale" else 4, 140.0, 0.10, 0.92 if cape_mk == "cape_royale" else 0.28, 0.0 if cape_mk == "cape_royale" else 0.86)
+		if cape_mk == "cape_royale":
+			_build_back_slot_custom(cp_c1, cp_c2, gold_mat, black_mat, true, false)
+		elif cape_mk in ["cape_noir_couronne", "cape_blanc_couronne"]:
+			_build_back_slot_custom(cp_c1, cp_c2, cp_c2, black_mat, false, true)
+		else:
+			_build_back_slot_custom(cp_c1, cp_c2, gold_mat, black_mat, false, false)
 
-	# 10. Drive analytical Contact AO uniforms on the creature body so Crown, Shades & Collar cast authentic studio shadows!
+	if str(d_back["mesh_key"]) != "none":
+		PawnCosmeticBuilder.build_back_gear_slot(self, d_back["item"], d_back["c1"], d_back["c2"])
+
+	# --- PLANCHE 05: INDEPENDENT MODULAR FOOTWEAR, LEGS & FEET FX ---
+	var use_default_shoes := (str(d_feet["mesh_key"]) == "none" or (str(d_feet["mesh_key"]) == "sneaker_street" and str(d_feet["var_id"]) == "match"))
+	PawnCosmeticBuilder.build_feet_slot(self, _left_shoe_root, -1.0, d_feet["item"], d_feet["c1"], d_feet["c2"], use_default_shoes)
+	PawnCosmeticBuilder.build_feet_slot(self, _right_shoe_root, 1.0, d_feet["item"], d_feet["c1"], d_feet["c2"], use_default_shoes)
+	if str(d_legs["mesh_key"]) != "none":
+		PawnCosmeticBuilder.build_legs_slot(self, _left_leg_root, -1.0, d_legs["item"], d_legs["c1"], d_legs["c2"])
+		PawnCosmeticBuilder.build_legs_slot(self, _right_leg_root, 1.0, d_legs["item"], d_legs["c1"], d_legs["c2"])
+	if str(d_feet_fx["mesh_key"]) != "none":
+		PawnCosmeticBuilder.build_feet_fx_slot(self, _feet_fx_root, d_feet_fx["item"], d_feet_fx["c1"], d_feet_fx["c2"])
+
+	# --- PLANCHE 07: ANIMATED AURA ---
+	if str(d_aura["mesh_key"]) != "none":
+		PawnCosmeticBuilder.build_aura_slot_v2(self, d_aura["item"], d_aura["c1"], d_aura["c2"])
+
+	# Drive analytical Contact AO uniforms cleanly!
 	if _body_mat is ShaderMaterial:
 		var bsm := _body_mat as ShaderMaterial
-		bsm.set_shader_parameter("ao_crown_amount", 1.0 if head_id != "none" else 0.0)
+		bsm.set_shader_parameter("ao_crown_amount", 1.0 if head_mk != "none" else 0.0)
 		bsm.set_shader_parameter("ao_glasses_amount", 1.0 if _glasses_root != null else 0.0)
-		bsm.set_shader_parameter("ao_collar_amount", 1.0 if (neck_id != "none" or back_id != "none") else 0.0)
+		bsm.set_shader_parameter("ao_collar_amount", 1.0 if (neck_mk != "none" or cape_mk != "none" or str(d_chest["mesh_key"]) != "none") else 0.0)
+
+func _build_back_slot_custom(cape_mat: Material, trim_mat: Material, gold_mat: Material, black_mat: Material, is_ermine: bool, has_crown_emblem: bool) -> void:
+	var collar_ring := TorusMesh.new()
+	collar_ring.inner_radius = 0.332
+	collar_ring.outer_radius = 0.404
+	collar_ring.rings = 32
+	_add_mesh(_cosmetic_root, collar_ring, trim_mat, Vector3(0, BODY_CENTER_Y - 0.048, -0.02), Vector3(18, 0, 0), Vector3(1.03, 1.04, 1.03))
+	if is_ermine:
+		var puff_sp := SphereMesh.new()
+		puff_sp.radius = 0.044
+		puff_sp.height = 0.072
+		puff_sp.radial_segments = 14
+		for pi in range(18):
+			var pa := float(pi) * TAU / 18.0
+			var py := BODY_CENTER_Y - 0.048 - cos(pa) * 0.118
+			var pz := cos(pa) * 0.376 - 0.02
+			var px := sin(pa) * 0.380
+			_add_mesh(_cosmetic_root, puff_sp, trim_mat, Vector3(px, py, pz), Vector3.ZERO, Vector3(1.15, 0.85, 0.90), false)
+		var spot := SphereMesh.new()
+		spot.radius = 0.012
+		spot.height = 0.024
+		for si in range(9):
+			var sa := lerpf(-1.45, 1.45, float(si) / 8.0)
+			_add_mesh(_cosmetic_root, spot, black_mat, Vector3(sin(sa) * 0.394, BODY_CENTER_Y - 0.056 - cos(sa) * 0.114, cos(sa) * 0.390 - 0.015), Vector3.ZERO, Vector3(0.75, 1.15, 0.45), false)
+	var clasp := SphereMesh.new()
+	clasp.radius = 0.036
+	clasp.height = 0.072
+	var clasp_y := BODY_CENTER_Y - 0.170
+	var clasp_z := _orb_z_at(0.048, -0.170) + 0.022
+	_add_mesh(_cosmetic_root, clasp, gold_mat, Vector3(-0.048, clasp_y, clasp_z), Vector3.ZERO, Vector3(1.0, 1.0, 0.55))
+	_add_mesh(_cosmetic_root, clasp, gold_mat, Vector3(0.048, clasp_y, clasp_z), Vector3.ZERO, Vector3(1.0, 1.0, 0.55))
+	var cord := CapsuleMesh.new()
+	cord.radius = 0.014
+	cord.height = 0.10
+	_add_mesh(_cosmetic_root, cord, gold_mat, Vector3(0, clasp_y, clasp_z + 0.008), Vector3(0, 0, 90))
+	_cape_root = Node3D.new()
+	_cape_root.position = Vector3(0, 0.0, 0.0)
+	_cosmetic_root.add_child(_cape_root)
+	_add_mesh(_cape_root, _build_draped_cape_mesh(), cape_mat, Vector3.ZERO)
+	if has_crown_emblem:
+		_add_mini_crown(_cape_root, gold_mat, Vector3(0, 0.30, -0.49), Vector3(14, 180, 0), 1.45)
 
 func _add_mini_crown(parent: Node3D, gold_mat: Material, pos: Vector3, rot_deg: Vector3 = Vector3.ZERO, scl: float = 1.0) -> void:
 	# Sculpted rounded cast-gold medallion crown pendant (ZERO crude flat blocks/cones!)
@@ -2973,6 +3126,14 @@ func _process(delta: float) -> void:
 	if _flame_aura_root:
 		_flame_aura_root.rotation.y += delta * 2.8
 		_flame_aura_root.position.y = 0.24 + sin(_bob_time * 2.5) * 0.04
+	if _jetpack_flames_root:
+		var flick := 0.85 + 0.35 * absf(sin(_bob_time * 8.5))
+		_jetpack_flames_root.scale = Vector3(1.0, flick, 1.0)
+	if _back_banner_root:
+		_back_banner_root.rotation_degrees.x = sin(_bob_time * 1.9) * 5.0
+		_back_banner_root.rotation_degrees.z = cos(_bob_time * 1.4) * 3.5
+	if _feet_fx_root and _feet_fx_root.get_child_count() > 0:
+		_feet_fx_root.rotation.y += delta * 3.4
 
 	# Grounded, physical weight-bearing idle / active / panic animation (FEET STAY PLANTED ON y = 0!)
 	if _body_pivot and not _is_animating:
@@ -3087,9 +3248,9 @@ func _process(delta: float) -> void:
 
 	_update_ground_shadow()
 
-	# Turn ring glow (ONLY visible on the active player's turn!)
+	# Turn ring glow (ONLY visible on the active player's turn and NEVER when hidden from viewer!)
 	if _ring_mesh != null:
-		var show_ring := _ring_allowed and is_active_turn
+		var show_ring := _ring_allowed and is_active_turn and not is_hidden_from_viewer
 		_ring_mesh.visible = show_ring
 		if show_ring and _ring_mat != null:
 			var pulse := 1.25 + 0.50 * sin(_bob_time * 1.5)
@@ -3099,21 +3260,34 @@ func _process(delta: float) -> void:
 func set_active_turn(active: bool) -> void:
 	is_active_turn = active
 	if _ring_mesh != null:
-		_ring_mesh.visible = (_ring_allowed and is_active_turn)
+		_ring_mesh.visible = (_ring_allowed and is_active_turn and not is_hidden_from_viewer)
 
 func set_stealth(stealth: bool) -> void:
+	set_stealth_visibility(stealth, true)
+
+func set_stealth_visibility(stealth: bool, visible_to_viewer: bool) -> void:
 	is_stealth = stealth
+	is_hidden_from_viewer = stealth and not visible_to_viewer
+	visible = not is_hidden_from_viewer
+	if _ring_mesh != null:
+		_ring_mesh.visible = (_ring_allowed and is_active_turn and not is_hidden_from_viewer)
+	if _shadow_disc != null:
+		_shadow_disc.visible = not is_hidden_from_viewer
+	# When stealthed AND viewed by the stealth owner themselves, render mystical translucent phantom look!
+	var ghost_mode := stealth and visible_to_viewer
 	for m in _all_mats:
-		if stealth:
+		if ghost_mode:
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			m.albedo_color.a = 0.35
+			m.albedo_color.a = 0.42
 		else:
 			m.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
 			m.albedo_color.a = 1.0
 	for entry in _stealth_entries:
 		var mi: MeshInstance3D = entry["mesh"]
 		if is_instance_valid(mi):
-			mi.material_override = _stealth_mat if stealth else entry["mat"]
+			mi.material_override = _stealth_mat if ghost_mode else entry["mat"]
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if stealth else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	_update_ground_shadow()
 
 func _start_anim_tween() -> Tween:
 	if _active_tween != null and _active_tween.is_valid():

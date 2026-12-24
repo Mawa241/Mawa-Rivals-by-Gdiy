@@ -220,6 +220,8 @@ func _build_ui() -> void:
 	rv.add_child(cards_row)
 
 	cards_row.add_child(_make_reward_card("res://assets/ui/icon_xp.png", "+%d XP" % xp_gained, "Niv. %d" % GameState.get_player_level()))
+	var coins_gained: int = int(stats.get("coins_gained", 140 if human_won else 70))
+	cards_row.add_child(_make_reward_card("res://assets/ui/icon_crown.png", "+%d Coins" % coins_gained, "Total : %d" % GameState.get_mawa_coins()))
 
 	var tr_title := "Trophée Spécial"
 	var tr_sub := "Victoire de l'Arène !" if human_won else "Revanche prête !"

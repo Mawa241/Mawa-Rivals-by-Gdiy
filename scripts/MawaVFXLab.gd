@@ -575,3 +575,229 @@ static func spawn_impact_decal(parent: Node3D, world_pos: Vector3, tint: Color, 
 	tw.tween_interval(hold_sec)
 	tw.tween_property(dec, "modulate:a", 0.0, 2.2)
 	tw.tween_callback(dec.queue_free)
+
+# ==============================================================================
+# 5. QUALITY BUDGET HELPER (MOBILE / MEDIUM / HIGH OPTIMIZATION)
+# ==============================================================================
+static func get_fx_budget_scale() -> float:
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree != null and tree.root != null:
+		var gs := tree.root.get_node_or_null("GameState")
+		if gs != null and gs.app_settings is Dictionary:
+			var q: String = str(gs.app_settings.get("fx_quality", "high"))
+			if q == "low":
+				return 0.45
+			elif q == "medium":
+				return 0.72
+	return 1.0
+
+# ==============================================================================
+# 6. NINJA SMOKE BOMB VANISH & REVEAL (EXPLOSIVE VOLUMETRIC SMOKE CLOUD!)
+# ==============================================================================
+static func spawn_ninja_smoke_vanish(parent: Node3D, world_pos: Vector3, accent_col: Color = Color(0.68, 0.34, 1.0)) -> void:
+	if parent == null or not is_instance_valid(parent):
+		return
+	var q := get_fx_budget_scale()
+	var root := Node3D.new()
+	root.position = world_pos + Vector3(0, 0.32, 0)
+	parent.add_child(root)
+
+	# Expanding volumetric multi-puff ninja smoke bomb cloud!
+	var puff_cnt := maxi(6, int(roundf(14.0 * q)))
+	var puff_m := _get_smoke_mesh()
+	for i in range(puff_cnt):
+		var pm := StandardMaterial3D.new()
+		var is_core := (i < 4)
+		var col := Color(0.92, 0.88, 1.0, 0.96) if is_core else Color(0.28, 0.16, 0.48, 0.92).lerp(accent_col, 0.25)
+		pm.albedo_color = col
+		pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		pm.roughness = 0.88
+		pm.emission_enabled = true
+		pm.emission = accent_col if not is_core else Color(0.85, 0.72, 1.0)
+		pm.emission_energy_multiplier = 0.55 if is_core else 0.28
+		var mi := MeshInstance3D.new()
+		mi.mesh = puff_m
+		mi.material_override = pm
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var ang := float(i) * TAU / float(puff_cnt) + randf_range(-0.2, 0.2)
+		var r := randf_range(0.10, 0.34) if is_core else randf_range(0.28, 0.58)
+		mi.position = Vector3(cos(ang) * r, randf_range(-0.08, 0.55), sin(ang) * r)
+		mi.scale = Vector3.ONE * 0.25
+		root.add_child(mi)
+		var target_p := mi.position + Vector3(cos(ang) * randf_range(0.42, 0.92), randf_range(0.35, 1.05), sin(ang) * randf_range(0.42, 0.92))
+		var target_s := Vector3.ONE * randf_range(1.25, 2.05)
+		var dur := randf_range(0.68, 1.12)
+		var tw := root.create_tween()
+		tw.set_parallel(true)
+		tw.tween_property(mi, "position", target_p, dur).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(mi, "scale", target_s, dur * 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(pm, "albedo_color:a", 0.0, dur).set_delay(dur * 0.22)
+		tw.chain().tween_callback(mi.queue_free)
+
+	_make_gpu_burst(
+		root, maxi(10, int(roundf(28.0 * q))), 0.82, 0.92,
+		2.0, 5.2, 165.0, Vector3.UP, Vector3(0, 0.6, 0),
+		0.55, 1.35,
+		Color(0.95, 0.85, 1.0, 0.95), accent_col, Color(0.16, 0.08, 0.32, 0.0),
+		_get_spark_mesh(), 4.4, true
+	)
+
+	spawn_shockwave(parent, world_pos, accent_col, 2.35, 0.42)
+	var lt := OmniLight3D.new()
+	lt.light_color = accent_col
+	lt.light_energy = 8.5
+	lt.omni_range = 6.5
+	lt.position = Vector3(0, 0.55, 0)
+	root.add_child(lt)
+	var ltw := root.create_tween()
+	ltw.tween_property(lt, "light_energy", 0.0, 0.42)
+	ltw.tween_callback(lt.queue_free)
+
+	var ctw := root.create_tween()
+	ctw.tween_interval(1.35)
+	ctw.tween_callback(root.queue_free)
+
+static func spawn_ninja_smoke_reveal(parent: Node3D, world_pos: Vector3, hero_col: Color) -> void:
+	spawn_ninja_smoke_vanish(parent, world_pos, hero_col.lightened(0.18))
+	spawn_magic_shield(parent, world_pos, hero_col)
+
+# ==============================================================================
+# 7. PLANCHE 07 CUSTOMIZABLE VFX: TRAILS, SPAWN, IMPACT & VICTORY SIGNATURES!
+# ==============================================================================
+static func spawn_movement_trail(parent: Node3D, from_pos: Vector3, to_pos: Vector3, trail_style: String, primary_col: Color, secondary_col: Color) -> void:
+	if parent == null or not is_instance_valid(parent) or trail_style == "none" or trail_style.is_empty():
+		return
+	var q := get_fx_budget_scale()
+	var segs := maxi(5, int(roundf(10.0 * q)))
+	var root := Node3D.new()
+	parent.add_child(root)
+
+	if trail_style == "trail_lightning":
+		spawn_lightning_strike(parent, from_pos + Vector3(0, 0.38, 0), to_pos + Vector3(0, 0.38, 0), Color(0.96, 1.0, 1.0), primary_col)
+		root.queue_free()
+		return
+
+	var orb_m := SphereMesh.new()
+	orb_m.radius = 0.14
+	orb_m.height = 0.28
+	orb_m.radial_segments = 10
+	orb_m.rings = 6
+	var ring_m := TorusMesh.new()
+	ring_m.inner_radius = 0.18
+	ring_m.outer_radius = 0.25
+	ring_m.rings = 16
+
+	for i in range(segs):
+		var u := float(i) / float(maxi(1, segs - 1))
+		var p := from_pos.lerp(to_pos, u)
+		p.y += 0.22 + 0.36 * (4.0 * u * (1.0 - u))
+		var mat := StandardMaterial3D.new()
+		var col := primary_col.lerp(secondary_col, u)
+		mat.albedo_color = Color(col.r * 2.8, col.g * 2.8, col.b * 2.8, 0.90)
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		var mi := MeshInstance3D.new()
+		mi.mesh = ring_m if trail_style == "trail_rings" else orb_m
+		mi.material_override = mat
+		mi.position = p
+		if trail_style == "trail_rings":
+			mi.rotation_degrees = Vector3(90, rad_to_deg(atan2(to_pos.x - from_pos.x, to_pos.z - from_pos.z)), 0)
+		var base_s := lerpf(0.45, 1.15, sin(u * PI))
+		mi.scale = Vector3.ONE * base_s
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mi)
+		var tw := root.create_tween()
+		tw.tween_interval(u * 0.12)
+		tw.set_parallel(true)
+		tw.tween_property(mi, "scale", Vector3.ONE * 0.04, 0.42).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.tween_property(mi, "position:y", p.y + (0.28 if trail_style == "trail_flame" else 0.06), 0.42)
+		tw.tween_property(mat, "albedo_color:a", 0.0, 0.42)
+		tw.chain().tween_callback(mi.queue_free)
+
+	var ctw := root.create_tween()
+	ctw.tween_interval(0.75)
+	ctw.tween_callback(root.queue_free)
+
+static func spawn_custom_spawn_fx(parent: Node3D, world_pos: Vector3, spawn_style: String, primary_col: Color, secondary_col: Color) -> void:
+	if parent == null or not is_instance_valid(parent) or spawn_style == "none" or spawn_style.is_empty():
+		return
+	var root := Node3D.new()
+	root.position = world_pos
+	parent.add_child(root)
+
+	# Vertical luminous entrance beam pillar + rising concentric energy rings!
+	var beam := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.46
+	cyl.bottom_radius = 0.56
+	cyl.height = 4.2
+	cyl.radial_segments = 20
+	beam.mesh = cyl
+	var bmat := StandardMaterial3D.new()
+	bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	bmat.albedo_color = Color(primary_col.r * 2.4, primary_col.g * 2.4, primary_col.b * 2.4, 0.62)
+	beam.material_override = bmat
+	beam.position = Vector3(0, 2.1, 0)
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(beam)
+
+	var btw := root.create_tween()
+	btw.set_parallel(true)
+	btw.tween_property(beam, "scale", Vector3(0.08, 1.25, 0.08), 0.72).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+	btw.tween_property(bmat, "albedo_color:a", 0.0, 0.72)
+	btw.chain().tween_callback(beam.queue_free)
+
+	for ri in range(3):
+		var rm := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.44
+		tm.outer_radius = 0.56
+		rm.mesh = tm
+		var rmat := StandardMaterial3D.new()
+		rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		rmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		var rc := primary_col if ri % 2 == 0 else secondary_col
+		rmat.albedo_color = Color(rc.r * 3.0, rc.g * 3.0, rc.b * 3.0, 0.90)
+		rm.material_override = rmat
+		rm.position = Vector3(0, 0.12 + float(ri) * 0.25, 0)
+		rm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(rm)
+		var rtw := root.create_tween()
+		rtw.tween_interval(float(ri) * 0.09)
+		rtw.set_parallel(true)
+		rtw.tween_property(rm, "position:y", 2.2 + float(ri) * 0.4, 0.65).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		rtw.tween_property(rm, "scale", Vector3(1.55, 1.0, 1.55), 0.65)
+		rtw.tween_property(rmat, "albedo_color:a", 0.0, 0.65)
+		rtw.chain().tween_callback(rm.queue_free)
+
+	spawn_shockwave(parent, world_pos, primary_col, 2.2, 0.45)
+	var ctw := root.create_tween()
+	ctw.tween_interval(1.1)
+	ctw.tween_callback(root.queue_free)
+
+static func spawn_custom_impact_fx(parent: Node3D, world_pos: Vector3, impact_style: String, primary_col: Color, secondary_col: Color) -> void:
+	if parent == null or not is_instance_valid(parent) or impact_style == "none" or impact_style.is_empty():
+		return
+	match impact_style:
+		"impact_fire":
+			spawn_explosion_energy(parent, world_pos, Color(1.0, 0.42, 0.08), Color(1.0, 0.86, 0.16), 0.72)
+		"impact_ice":
+			spawn_shockwave(parent, world_pos, Color(0.24, 0.94, 1.0), 1.85, 0.36)
+			spawn_explosion_energy(parent, world_pos, Color(0.32, 0.95, 1.0), Color(0.86, 0.98, 1.0), 0.62)
+		"impact_lightning":
+			spawn_lightning_strike(parent, world_pos + Vector3(0, 2.6, 0), world_pos, Color.WHITE, primary_col)
+		_:
+			spawn_shockwave(parent, world_pos, primary_col, 1.75, 0.34)
+			spawn_explosion_energy(parent, world_pos, primary_col, secondary_col, 0.58)
+
+static func spawn_custom_victory_fx(parent: Node3D, world_pos: Vector3, victory_style: String, primary_col: Color, secondary_col: Color) -> void:
+	if parent == null or not is_instance_valid(parent):
+		return
+	spawn_custom_spawn_fx(parent, world_pos, victory_style, primary_col, secondary_col)
+	spawn_explosion_energy(parent, world_pos + Vector3(0, 0.5, 0), primary_col, secondary_col, 1.25)
+	if victory_style == "victory_lightning":
+		spawn_lightning_strike(parent, world_pos + Vector3(0, 5.5, 0), world_pos, Color.WHITE, primary_col)

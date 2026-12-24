@@ -10,6 +10,7 @@ var _pawn: Pawn3D
 var _rot_angle: float = 0.25
 var _auto_spin: bool = true
 var _allow_drag: bool = true
+var _allow_zoom: bool = false
 var _is_dragging: bool = false
 var _last_drag_x: float = 0.0
 var _user_yaw: float = 0.0
@@ -17,15 +18,29 @@ var _has_user_rotated: bool = false
 var _current_char_id: String = ""
 var _viewport_size_px: int = 320
 
+# Smooth interactive studio zoom & focus camera rig (Full Body / Face / Back / Feet!)
+var _cam_dist: float = 3.32
+var _cam_target_dist: float = 3.32
+var _cam_y: float = 0.62
+var _cam_target_y: float = 0.62
+var _cam_look_y: float = 0.56
+var _cam_target_look_y: float = 0.56
+var _cam_dist_min: float = 1.68
+var _cam_dist_max: float = 4.35
+var _touch_points: Dictionary = {}
+var _pinch_start_dist: float = 0.0
+var _pinch_start_cam_dist: float = 3.32
+
 func _ready() -> void:
 	stretch = true
 	mouse_filter = Control.MOUSE_FILTER_STOP if _allow_drag else Control.MOUSE_FILTER_IGNORE
 	_build_stage()
 
-func configure_preview(size_px: int = 320, allow_drag: bool = true) -> void:
-	_viewport_size_px = clampi(size_px, 96, 512)
+func configure_preview(size_px: int = 320, allow_drag: bool = true, allow_zoom: bool = false) -> void:
+	_viewport_size_px = clampi(size_px, 96, 640)
 	_allow_drag = allow_drag
-	mouse_filter = Control.MOUSE_FILTER_STOP if _allow_drag else Control.MOUSE_FILTER_IGNORE
+	_allow_zoom = allow_zoom
+	mouse_filter = Control.MOUSE_FILTER_STOP if (_allow_drag or _allow_zoom) else Control.MOUSE_FILTER_IGNORE
 	if _viewport != null:
 		_viewport.size = Vector2i(_viewport_size_px, _viewport_size_px)
 
@@ -43,72 +58,78 @@ func _build_stage() -> void:
 	_world_root = Node3D.new()
 	_viewport.add_child(_world_root)
 
-	# Vulkan Forward+ Transparent Studio Environment (100% pure alpha background + Sky IBL + AgX Color Grading!)
+	# Vulkan Forward+ Vibrant Studio Environment (100% pure alpha background + Electric Sky IBL + AgX!)
 	var we := WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_CLEAR_COLOR
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.56, 0.60, 0.72)
-	sky_mat.sky_horizon_color = Color(0.44, 0.48, 0.60)
-	sky_mat.ground_horizon_color = Color(0.18, 0.16, 0.24)
-	sky_mat.ground_bottom_color = Color(0.07, 0.06, 0.11)
+	sky_mat.sky_top_color = Color(0.54, 0.64, 0.92)
+	sky_mat.sky_horizon_color = Color(0.46, 0.56, 0.84)
+	sky_mat.ground_horizon_color = Color(0.20, 0.16, 0.36)
+	sky_mat.ground_bottom_color = Color(0.08, 0.06, 0.18)
 	sky_mat.sun_angle_max = 32.0
 	sky.sky_material = sky_mat
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.18
+	env.ambient_light_energy = 0.32
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.ssao_enabled = false
 	env.ssil_enabled = false
 	env.glow_enabled = false
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.tonemap_exposure = 1.02
+	env.tonemap_exposure = 1.12
 	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.05
-	env.adjustment_saturation = 1.12
+	env.adjustment_brightness = 1.03
+	env.adjustment_contrast = 1.09
+	env.adjustment_saturation = 1.26
 	we.environment = env
 	_world_root.add_child(we)
 
-	# Dominant upper-left studio softbox key light with real 4K PCSS physical shadows!
+	# Dominant upper-left warm studio key softbox
 	var key_light := DirectionalLight3D.new()
-	key_light.light_color = Color(1.0, 0.985, 0.955)
-	key_light.light_energy = 1.24
+	key_light.light_color = Color(1.0, 0.985, 0.94)
+	key_light.light_energy = 1.38
 	key_light.light_angular_distance = 1.8
 	key_light.shadow_enabled = true
 	key_light.shadow_blur = 2.0
-	key_light.shadow_opacity = 0.76
+	key_light.shadow_opacity = 0.68
 	key_light.shadow_bias = 0.014
 	key_light.shadow_normal_bias = 0.75
 	key_light.directional_shadow_max_distance = 8.0
 	key_light.rotation_degrees = Vector3(-34, 38, 0)
 	_world_root.add_child(key_light)
 
-	# Restrained cool studio fill (preserves dramatic Toad shadow core!)
+	# Vibrant cool-cyan studio fill light
 	var fill_light := DirectionalLight3D.new()
-	fill_light.light_color = Color(0.84, 0.90, 1.0)
-	fill_light.light_energy = 0.16
+	fill_light.light_color = Color(0.72, 0.90, 1.0)
+	fill_light.light_energy = 0.34
 	fill_light.shadow_enabled = false
 	fill_light.rotation_degrees = Vector3(-12, -68, 0)
 	_world_root.add_child(fill_light)
 
-	# Clean subtle back-rim contour separation
+	# Electric warm-gold back-rim contour separation
 	var rim_light := DirectionalLight3D.new()
-	rim_light.light_color = Color(1.0, 0.98, 0.94)
-	rim_light.light_energy = 0.34
+	rim_light.light_color = Color(1.0, 0.94, 0.80)
+	rim_light.light_energy = 0.56
 	rim_light.shadow_enabled = false
 	rim_light.rotation_degrees = Vector3(-18, -145, 0)
 	_world_root.add_child(rim_light)
 
-	# Virtual ~80mm portrait studio lens (FOV 25 deg) at eye-level height — zero perspective distortion!
+	# Virtual ~80mm portrait studio lens (FOV 25 deg)
 	_camera = Camera3D.new()
 	_camera.fov = 25.0
-	_camera.look_at_from_position(Vector3(0.0, 0.62, 3.38), Vector3(0.0, 0.56, 0.0), Vector3.UP)
+	_apply_camera_transform()
 	_camera.current = true
 	_world_root.add_child(_camera)
 
 	_pawn = PAWN_SCENE.instantiate()
 	_world_root.add_child(_pawn)
+
+func _apply_camera_transform() -> void:
+	if _camera == null:
+		return
+	_camera.look_at_from_position(Vector3(0.0, _cam_y, _cam_dist), Vector3(0.0, _cam_look_y, 0.0), Vector3.UP)
 
 func set_preview_character(char_id: String, cosmetics: Dictionary = {}, show_ring: bool = false, auto_spin: bool = true) -> void:
 	_auto_spin = auto_spin
@@ -122,6 +143,61 @@ func set_preview_character(char_id: String, cosmetics: Dictionary = {}, show_rin
 		_pawn.setup(0, ch["char_id"], ch["color"], ch["accent"], float(ch.get("anim_tempo", 1.0)), cosmetics)
 	_pawn.set_active_turn(false)
 	_pawn.set_ring_visible(show_ring)
+
+func set_zoom(dist: float) -> void:
+	_cam_target_dist = clampf(dist, _cam_dist_min, _cam_dist_max)
+
+func adjust_zoom(delta_dist: float) -> void:
+	set_zoom(_cam_target_dist + delta_dist)
+
+func get_zoom_normalized() -> float:
+	return clampf(1.0 - (_cam_target_dist - _cam_dist_min) / maxf(0.01, _cam_dist_max - _cam_dist_min), 0.0, 1.0)
+
+func set_zoom_normalized(t: float) -> void:
+	set_zoom(lerpf(_cam_dist_max, _cam_dist_min, clampf(t, 0.0, 1.0)))
+
+func set_camera_preset(preset: String) -> void:
+	match preset:
+		"head", "face":
+			_cam_target_dist = 2.15
+			_cam_target_y = 0.80
+			_cam_target_look_y = 0.72
+			_has_user_rotated = true
+			_user_yaw = 0.0
+			if _pawn != null:
+				_pawn.rotation.y = 0.0
+		"torso", "arms":
+			_cam_target_dist = 2.65
+			_cam_target_y = 0.60
+			_cam_target_look_y = 0.54
+			_has_user_rotated = true
+			_user_yaw = 0.0
+			if _pawn != null:
+				_pawn.rotation.y = 0.0
+		"back":
+			_cam_target_dist = 3.25
+			_cam_target_y = 0.68
+			_cam_target_look_y = 0.58
+			_has_user_rotated = true
+			_user_yaw = PI
+			if _pawn != null:
+				_pawn.rotation.y = PI
+		"feet", "legs":
+			_cam_target_dist = 2.10
+			_cam_target_y = 0.30
+			_cam_target_look_y = 0.22
+			_has_user_rotated = true
+			_user_yaw = 0.0
+			if _pawn != null:
+				_pawn.rotation.y = 0.0
+		_:
+			_cam_target_dist = 3.32
+			_cam_target_y = 0.62
+			_cam_target_look_y = 0.56
+			_has_user_rotated = false
+			_user_yaw = 0.0
+			if _pawn != null:
+				_pawn.rotation.y = -0.18
 
 func set_victory_celebrating(active: bool) -> void:
 	if _pawn != null and active:
@@ -138,6 +214,7 @@ func reset_rotation() -> void:
 	_has_user_rotated = false
 	_user_yaw = 0.0
 	_rot_angle = 0.0
+	set_camera_preset("full")
 	if _pawn != null:
 		_pawn.rotation.y = 0.0
 
@@ -145,16 +222,36 @@ func play_equip_reaction(expr: String = "happy") -> void:
 	if _pawn != null:
 		_pawn.play_emote_reaction(expr)
 
+func get_pawn() -> Pawn3D:
+	return _pawn
+
 func _process(delta: float) -> void:
 	if _pawn == null or not is_visible_in_tree():
 		return
+	var k := clampf(delta * 10.0, 0.0, 1.0)
+	if absf(_cam_dist - _cam_target_dist) > 0.002 or absf(_cam_y - _cam_target_y) > 0.002 or absf(_cam_look_y - _cam_target_look_y) > 0.002:
+		_cam_dist = lerpf(_cam_dist, _cam_target_dist, k)
+		_cam_y = lerpf(_cam_y, _cam_target_y, k)
+		_cam_look_y = lerpf(_cam_look_y, _cam_target_look_y, k)
+		_apply_camera_transform()
 	if _auto_spin and not _is_dragging and not _has_user_rotated:
 		_rot_angle += delta * 0.52
-		# Gentle three-quarter showcase sway around classic 3/4 front angle
 		_pawn.rotation.y = -0.26 + sin(_rot_angle) * 0.34
 
 func _gui_input(event: InputEvent) -> void:
-	if not _allow_drag or _pawn == null:
+	if (not _allow_drag and not _allow_zoom) or _pawn == null:
+		return
+	if _allow_zoom and event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+			adjust_zoom(-0.24)
+			accept_event()
+			return
+		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			adjust_zoom(0.24)
+			accept_event()
+			return
+	if not _allow_drag:
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
@@ -171,13 +268,28 @@ func _gui_input(event: InputEvent) -> void:
 		_pawn.rotation.y = _user_yaw
 	elif event is InputEventScreenTouch:
 		if event.pressed:
-			_is_dragging = true
-			_has_user_rotated = true
-			_last_drag_x = event.position.x
-			_user_yaw = _pawn.rotation.y
+			_touch_points[event.index] = event.position
+			if _touch_points.size() == 1:
+				_is_dragging = true
+				_has_user_rotated = true
+				_last_drag_x = event.position.x
+				_user_yaw = _pawn.rotation.y
+			elif _allow_zoom and _touch_points.size() == 2:
+				var ks := _touch_points.keys()
+				_pinch_start_dist = (_touch_points[ks[0]] as Vector2).distance_to(_touch_points[ks[1]] as Vector2)
+				_pinch_start_cam_dist = _cam_target_dist
 		else:
-			_is_dragging = false
-	elif event is InputEventScreenDrag and _is_dragging:
-		_user_yaw += event.relative.x * 0.015
-		_pawn.rotation.y = _user_yaw
-
+			_touch_points.erase(event.index)
+			if _touch_points.is_empty():
+				_is_dragging = false
+	elif event is InputEventScreenDrag:
+		_touch_points[event.index] = event.position
+		if _allow_zoom and _touch_points.size() == 2:
+			var ks := _touch_points.keys()
+			var cur_d := (_touch_points[ks[0]] as Vector2).distance_to(_touch_points[ks[1]] as Vector2)
+			if _pinch_start_dist > 10.0:
+				var scale_ratio := _pinch_start_dist / maxf(10.0, cur_d)
+				set_zoom(_pinch_start_cam_dist * scale_ratio)
+		elif _is_dragging:
+			_user_yaw += event.relative.x * 0.015
+			_pawn.rotation.y = _user_yaw

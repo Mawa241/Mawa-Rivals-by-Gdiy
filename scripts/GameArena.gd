@@ -190,21 +190,21 @@ func _apply_arena_environment() -> void:
 		sky.sky_material = sky_mat
 		env.sky = sky
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-		env.ambient_light_energy = clampf(float(_active_arena["ambient_energy"]) * 0.36, 0.16, 0.24)
+		env.ambient_light_energy = clampf(float(_active_arena["ambient_energy"]) * 0.56, 0.30, 0.44)
 		env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
 		# True Hardware Screen-Space Ambient Occlusion (carves rich shadow depth in every tile corner, wall base & foot!)
 		env.ssao_enabled = true
-		env.ssao_radius = 0.72
-		env.ssao_intensity = 1.95
-		env.ssao_power = 1.48
-		env.ssao_detail = 0.70
+		env.ssao_radius = 0.68
+		env.ssao_intensity = 1.65
+		env.ssao_power = 1.42
+		env.ssao_detail = 0.68
 		env.ssao_horizon = 0.06
 
-		# True Hardware Screen-Space Indirect Lighting (real subtle color bounce from camps & heroes onto carved stone!)
+		# True Hardware Screen-Space Indirect Lighting (vivid color bounce from camps, VFX & heroes onto carved stone!)
 		env.ssil_enabled = true
-		env.ssil_radius = 2.8
-		env.ssil_intensity = 0.58
+		env.ssil_radius = 3.2
+		env.ssil_intensity = 0.78
 		env.ssil_sharpness = 0.85
 
 		# True Hardware Screen-Space Reflections (dynamic reflections of explosions, lighting & heroes on Cyber Metal / Ice / Marble!)
@@ -214,26 +214,26 @@ func _apply_arena_environment() -> void:
 		env.ssr_fade_out = 1.65
 		env.ssr_depth_tolerance = 0.28
 
-		# Godot 4.5 AgX Filmic Color Science + Studio Color Grading (crisp color separation, ZERO blown-out edges!)
+		# Godot 4.5 AgX Filmic Color Science + Electric Arcade Color Grading (explosive saturation, zero white clipping!)
 		env.tonemap_mode = Environment.TONE_MAPPER_AGX
-		env.tonemap_exposure = 1.00
+		env.tonemap_exposure = 1.02
 		env.adjustment_enabled = true
 		env.adjustment_brightness = 1.00
-		env.adjustment_contrast = 1.07
-		env.adjustment_saturation = 1.11
+		env.adjustment_contrast = 1.14
+		env.adjustment_saturation = 1.32
 
-		# Multi-level Cinematic HDR Glow/Bloom (explosions, forked lightning bolts & plasma glow naturally!)
+		# Punchy Multi-level Cinematic HDR Glow/Bloom (ONLY true emissives & neon VFX bloom — marble stays razor crisp!)
 		env.glow_enabled = true
 		env.glow_normalized = true
-		env.glow_intensity = 0.24
-		env.glow_bloom = 0.06
-		env.glow_hdr_threshold = 1.18
-		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
-		env.set_glow_level(0, 0.25)
-		env.set_glow_level(1, 0.75)
-		env.set_glow_level(2, 1.00)
-		env.set_glow_level(3, 0.65)
-		env.set_glow_level(4, 0.30)
+		env.glow_intensity = 0.34
+		env.glow_bloom = 0.05
+		env.glow_hdr_threshold = 1.28
+		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+		env.set_glow_level(0, 0.28)
+		env.set_glow_level(1, 0.78)
+		env.set_glow_level(2, 0.92)
+		env.set_glow_level(3, 0.58)
+		env.set_glow_level(4, 0.26)
 
 		# True Vulkan Forward+ Volumetric Fog (makes ceiling Spotlight shafts visibly slice through the arena air!)
 		env.volumetric_fog_enabled = true
@@ -311,13 +311,13 @@ func _apply_arena_environment() -> void:
 
 	if dir_light != null:
 		# Real 4096x4096 PCSS Soft Sun casting crisp natural character, crown, wall & crate silhouettes onto the stone!
-		dir_light.light_color = (_active_arena["dir_light_color"] as Color).lerp(Color(1.0, 0.985, 0.94), 0.42)
-		dir_light.light_energy = clampf(float(_active_arena["dir_light_energy"]) * 1.18, 1.08, 1.32)
+		dir_light.light_color = (_active_arena["dir_light_color"] as Color).lerp(Color(1.0, 0.985, 0.94), 0.32)
+		dir_light.light_energy = clampf(float(_active_arena["dir_light_energy"]) * 1.24, 1.24, 1.48)
 		dir_light.light_angular_distance = 1.65
 		dir_light.rotation_degrees = Vector3(-46.0, 36.0, 0.0)
 		dir_light.shadow_enabled = true
 		dir_light.shadow_blur = 1.85
-		dir_light.shadow_opacity = 0.78
+		dir_light.shadow_opacity = 0.70
 		dir_light.shadow_bias = 0.018
 		dir_light.shadow_normal_bias = 0.72
 		dir_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
@@ -328,8 +328,8 @@ func _apply_arena_environment() -> void:
 	if get_node_or_null("ArenaRimLight") == null:
 		var rim := DirectionalLight3D.new()
 		rim.name = "ArenaRimLight"
-		rim.light_color = Color(0.86, 0.93, 1.0)
-		rim.light_energy = 0.24
+		rim.light_color = Color(0.84, 0.94, 1.0)
+		rim.light_energy = 0.42
 		rim.shadow_enabled = false
 		rim.rotation_degrees = Vector3(-22, -142, 0)
 		add_child(rim)
@@ -515,11 +515,11 @@ func _build_board_3d() -> void:
 	under_mi_2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	board_root.add_child(under_mi_2)
 
-	# 9x9 AAA Chamfered Beveled Stone/Ceramic Tiles with procedural stone veining, carved perimeter groove & edge AO!
+	# 9x9 AAA Chamfered Beveled Stone/Ceramic Tiles — vivid rich checker contrast!
 	var tile_w := TILE_SPACING - 0.11
 	var tile_mesh := _build_beveled_box_mesh(Vector3(tile_w, 0.17, tile_w), 0.052)
-	var mat_a := _make_board_pbr_mat((arena["tile_a"] as Color).darkened(0.14), 0.42, 0.04, tile_w * 0.5, 0.34, 24.0)
-	var mat_b := _make_board_pbr_mat((arena["tile_b"] as Color).darkened(0.18), 0.48, 0.03, tile_w * 0.5, 0.36, 28.0)
+	var mat_a := _make_board_pbr_mat((arena["tile_a"] as Color).lightened(0.06), 0.36, 0.06, tile_w * 0.5, 0.30, 24.0)
+	var mat_b := _make_board_pbr_mat((arena["tile_b"] as Color), 0.42, 0.05, tile_w * 0.5, 0.32, 28.0)
 	_tile_meshes.clear()
 	_tile_base_mats = [mat_a, mat_b]
 
@@ -533,8 +533,8 @@ func _build_board_3d() -> void:
 			board_root.add_child(tm)
 			_tile_meshes[Vector2i(gx, gy)] = tm
 
-	# Sculpted beveled stone border rim (dark neutral frame so character goal bastions stand out with max contrast)
-	var rim_mat := _make_board_pbr_mat((arena["rim_color"] as Color).darkened(0.24), 0.50, 0.08, 0.0, 0.0, 20.0)
+	# Sculpted beveled stone border rim (vibrant jewel-toned frame matching arena theme)
+	var rim_mat := _make_board_pbr_mat((arena["rim_color"] as Color), 0.42, 0.12, 0.0, 0.0, 20.0)
 	var half_span := TILE_SPACING * 4.5 + 0.36
 	var long_len := TILE_SPACING * 9.0 + 1.05
 
@@ -552,15 +552,15 @@ func _build_board_3d() -> void:
 		rm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		board_root.add_child(rm)
 
-	# Refined bronze-gold carved temple cornice trim under board rim (ZERO ugly glowing neon yellow bar!)
+	# Luminous Electric Arena Cornice Trim pulsing under board rim!
 	var glow_col: Color = arena["border_glow_color"]
 	var rim_glow_mat := StandardMaterial3D.new()
-	rim_glow_mat.albedo_color = Color(0.74, 0.58, 0.24).lerp(glow_col.darkened(0.35), 0.25)
-	rim_glow_mat.metallic = 0.72
-	rim_glow_mat.roughness = 0.32
+	rim_glow_mat.albedo_color = glow_col
+	rim_glow_mat.metallic = 0.65
+	rim_glow_mat.roughness = 0.24
 	rim_glow_mat.emission_enabled = true
-	rim_glow_mat.emission = glow_col.darkened(0.35)
-	rim_glow_mat.emission_energy_multiplier = 0.06
+	rim_glow_mat.emission = glow_col
+	rim_glow_mat.emission_energy_multiplier = clampf(float(arena.get("border_glow_energy", 1.5)) * 0.72, 0.85, 1.55)
 	_rim_glow_mat = rim_glow_mat
 	var glow_outer := half_span + 0.24
 	var glow_len := long_len + 0.14
@@ -578,25 +578,26 @@ func _build_board_3d() -> void:
 		gm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		board_root.add_child(gm)
 
-	# 4 Sculpted Stone Corner Temple Pedestals + Brushed Gold Finials + Rich Crystal Gems (ZERO blown-out white spheres!)
-	var pillar_mat := _make_board_pbr_mat((arena["pillar_color"] as Color).darkened(0.18), 0.46, 0.08, 0.0, 0.0, 22.0)
+	# 4 Sculpted Stone Corner Temple Pedestals + Brushed Gold Finials + Radiant Crystal Beacons!
+	var pillar_mat := _make_board_pbr_mat((arena["pillar_color"] as Color), 0.40, 0.10, 0.0, 0.0, 22.0)
 	var gold_finial_mat := ShaderMaterial.new()
 	gold_finial_mat.shader = ACCESSORY_PBR_SHADER
-	gold_finial_mat.set_shader_parameter("albedo_color", Color(0.96, 0.74, 0.18))
+	gold_finial_mat.set_shader_parameter("albedo_color", Color(1.0, 0.82, 0.16))
 	gold_finial_mat.set_shader_parameter("material_class", 4)
 	gold_finial_mat.set_shader_parameter("pattern_scale", 130.0)
 	gold_finial_mat.set_shader_parameter("relief_strength", 0.06)
-	gold_finial_mat.set_shader_parameter("roughness_val", 0.28)
-	gold_finial_mat.set_shader_parameter("metallic_val", 0.88)
+	gold_finial_mat.set_shader_parameter("roughness_val", 0.24)
+	gold_finial_mat.set_shader_parameter("metallic_val", 0.90)
+	gold_finial_mat.set_shader_parameter("emission_strength", 0.12)
 
-	var prop_glow_col: Color = (arena["corner_glow_color"] as Color).darkened(0.08)
+	var prop_glow_col: Color = arena["corner_glow_color"]
 	var prop_mat := StandardMaterial3D.new()
 	prop_mat.albedo_color = prop_glow_col
-	prop_mat.roughness = 0.16
+	prop_mat.roughness = 0.14
 	prop_mat.metallic = 0.14
 	prop_mat.emission_enabled = true
 	prop_mat.emission = prop_glow_col
-	prop_mat.emission_energy_multiplier = 0.36
+	prop_mat.emission_energy_multiplier = 1.45
 	var prop_type: String = str(arena.get("corner_prop_type", "torch"))
 
 	var corners := [
@@ -646,8 +647,8 @@ func _build_board_3d() -> void:
 
 		var light := OmniLight3D.new()
 		light.light_color = arena["corner_light_color"]
-		light.light_energy = clampf(float(arena["corner_light_energy"]) * 0.42, 0.18, 0.48)
-		light.omni_range = 3.8
+		light.light_energy = clampf(float(arena["corner_light_energy"]) * 0.78, 0.55, 1.15)
+		light.omni_range = 5.4
 		light.position = cpos + Vector3(0, 1.25, 0)
 		board_root.add_child(light)
 		_corner_lights.append(light)
@@ -958,11 +959,11 @@ func _add_goal_edge_strips() -> void:
 		var gval: int = int(pl["goal_val"])
 		var dir_sign: float = 1.0 if gval == 8 else -1.0
 
-		# 1. Sculpted PBR carved stone Victory Bastion + directly-painted Beveled Goal Tiles (ZERO flat neon plastic!)
-		var bastion_mat := _make_board_pbr_mat(deep_col, 0.44, 0.06, 0.0, 0.0, 26.0, 0.02)
-		var rail_mat := _make_board_pbr_mat(col.darkened(0.10), 0.36, 0.10, 0.0, 0.0, 30.0, 0.08)
-		var tile_camp_a := _make_board_pbr_mat(col.darkened(0.16), 0.38, 0.05, tile_w * 0.5, 0.36, 24.0, 0.04)
-		var tile_camp_b := _make_board_pbr_mat(col.darkened(0.24), 0.42, 0.04, tile_w * 0.5, 0.38, 28.0, 0.03)
+		# 1. Vibrant Sculpted PBR Victory Bastion + Vivid Beveled Goal Tiles!
+		var bastion_mat := _make_board_pbr_mat(col.darkened(0.06), 0.36, 0.08, 0.0, 0.0, 26.0, 0.14)
+		var rail_mat := _make_board_pbr_mat(col.lightened(0.10), 0.28, 0.14, 0.0, 0.0, 30.0, 0.42)
+		var tile_camp_a := _make_board_pbr_mat(col.lightened(0.04), 0.34, 0.06, tile_w * 0.5, 0.32, 24.0, 0.18)
+		var tile_camp_b := _make_board_pbr_mat(col.darkened(0.08), 0.38, 0.05, tile_w * 0.5, 0.34, 28.0, 0.12)
 
 		_goal_camp_pulse_mats[pid] = [rail_mat, tile_camp_a, tile_camp_b]
 
@@ -1025,6 +1026,31 @@ func _add_goal_edge_strips() -> void:
 			crest_spr.pixel_size = 0.58 / tex_h
 			crest_spr.position = Vector3(0, 0.82, dir_sign * 0.14 if is_y_goal else 0.0)
 			gate_root.add_child(crest_spr)
+
+		# Planche 07 Visual Signature Emblem glowing above this player's Victory Archway!
+		var pl_cos: Dictionary = CustomizationCatalog.normalize_loadout(pl.get("cosmetics", {}))
+		var sig_id: String = str(pl_cos.get("signature", "none"))
+		if sig_id != "none" and not sig_id.is_empty():
+			var sig_item := CustomizationCatalog.get_item(sig_id)
+			if not sig_item.is_empty():
+				var svars: Dictionary = pl_cos.get("variants", {}) if pl_cos.get("variants") is Dictionary else {}
+				var sv := CustomizationCatalog.get_variant(sig_item, str(svars.get("signature", "")))
+				var scol: Color = sv.get("color", col)
+				var sig_ring := MeshInstance3D.new()
+				var stm := TorusMesh.new()
+				stm.inner_radius = 0.30
+				stm.outer_radius = 0.36
+				sig_ring.mesh = stm
+				var smat := StandardMaterial3D.new()
+				smat.albedo_color = scol
+				smat.emission_enabled = true
+				smat.emission = scol
+				smat.emission_energy_multiplier = 2.2
+				sig_ring.material_override = smat
+				sig_ring.position = Vector3(0, 0.84, dir_sign * 0.14 if is_y_goal else 0.0)
+				sig_ring.rotation_degrees = Vector3(90, 0, 0)
+				sig_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				gate_root.add_child(sig_ring)
 
 		# 4. Directly color the ACTUAL 3D Beveled Stone Goal-Row Tiles (preserves carved stone grooves, veining & shadows!)
 		var start_idx := 1 if has_four_sides else 0
@@ -1144,6 +1170,14 @@ func _start_match() -> void:
 		pawn.set_initial_facing(grid_to_world(goal_center))
 		pawn.expression_changed.connect(_on_pawn_expression_changed)
 		pawn_nodes[pl["id"]] = pawn
+		# Planche 07 Custom Spawn Entrance FX!
+		var norm_cos := CustomizationCatalog.normalize_loadout(cosmetics)
+		var sp_id: String = str(norm_cos.get("spawn_fx", "none"))
+		if sp_id != "none" and not sp_id.is_empty():
+			var sp_item := CustomizationCatalog.get_item(sp_id)
+			if not sp_item.is_empty():
+				var sp_v := CustomizationCatalog.get_variant(sp_item, str((norm_cos.get("variants", {}) as Dictionary).get("spawn_fx", "")))
+				VFX_LAB.call("spawn_custom_spawn_fx", vfx_root, pawn.position, str(sp_item.get("mesh_key", "spawn_beam")), sp_v.get("color", pl["accent"]), sp_v.get("color2", pl["color"]))
 
 	_sync_gift_visuals()
 	_rebuild_player_cards()
@@ -1189,15 +1223,10 @@ func _begin_turn(player_id: int) -> void:
 	emotes_popup.visible = false
 
 	var pl := logic.players[current_player_id]
-	# Tick down stealth turns at start of this player's turn
-	if pl["stealth_turns"] > 0:
-		pl["stealth_turns"] -= 1
-		if pl["stealth_turns"] <= 0:
-			pawn_nodes[current_player_id].set_stealth(false)
-
 	for pid in pawn_nodes:
 		pawn_nodes[pid].set_active_turn(pid == current_player_id and not logic.is_player_finished(pid))
 
+	_sync_stealth_visibility()
 	_sync_trap_visibility()
 	_update_panic_states()
 	_update_dynamic_music_intensity()
@@ -1219,8 +1248,8 @@ func _begin_turn(player_id: int) -> void:
 			_advance_to_next_player()
 		return
 
-	# Snappy, joyful turn-start pop on the active hero so every turn handoff feels alive!
-	if pawn_nodes.has(current_player_id) and not logic.is_player_finished(current_player_id):
+	# Snappy, joyful turn-start pop on the active hero (ONLY if visible to current viewer!)
+	if pawn_nodes.has(current_player_id) and not logic.is_player_finished(current_player_id) and _is_pawn_visible_to_viewer(current_player_id):
 		pawn_nodes[current_player_id].animate_turn_ready()
 
 	if pl["is_bot"]:
@@ -1601,7 +1630,7 @@ func _handle_board_tap(screen_pos: Vector2, is_touch: bool = false) -> void:
 	var tile := Vector2i(gx, gy)
 
 	if action_mode == ActionMode.MOVE:
-		var valid_moves := logic.get_valid_moves(current_player_id)
+		var valid_moves := logic.get_valid_moves(current_player_id, true)
 		if valid_moves.has(tile):
 			_player_commit_move(tile)
 		elif is_touch and not valid_moves.is_empty():
@@ -1659,18 +1688,22 @@ func _handle_board_tap(screen_pos: Vector2, is_touch: bool = false) -> void:
 			_player_commit_power_trap(tile)
 	elif action_mode == ActionMode.POWER_RIVAL:
 		var rival_id := logic.get_player_at(tile)
+		if rival_id >= 0 and logic.is_player_hidden_from(rival_id, current_player_id):
+			rival_id = -1
 		if (rival_id < 0 or rival_id == current_player_id) and is_touch:
 			var best_d := TILE_SPACING * 0.95
 			for other in logic.players:
 				var oid: int = int(other["id"])
 				if oid == current_player_id or bool(other.get("finished", false)):
 					continue
+				if logic.is_player_hidden_from(oid, current_player_id):
+					continue
 				var rw := grid_to_world(other["pos"])
 				var d := Vector2(pt.x - rw.x, pt.z - rw.z).length()
 				if d < best_d:
 					best_d = d
 					rival_id = oid
-		if rival_id >= 0 and rival_id != current_player_id and not logic.is_player_finished(rival_id):
+		if rival_id >= 0 and rival_id != current_player_id and not logic.is_player_finished(rival_id) and not logic.is_player_hidden_from(rival_id, current_player_id):
 			_player_commit_power_swap(rival_id)
 	elif action_mode == ActionMode.POWER_WALL:
 		var adj := logic.get_adjacent_walls(logic.players[current_player_id]["pos"])
@@ -1703,7 +1736,7 @@ func _try_direction_move(dir: Vector2i) -> void:
 	if action_mode != ActionMode.MOVE:
 		_set_action_mode(ActionMode.MOVE)
 	var origin: Vector2i = logic.players[current_player_id]["pos"]
-	var valid_moves := logic.get_valid_moves(current_player_id)
+	var valid_moves := logic.get_valid_moves(current_player_id, true)
 	if valid_moves.has(origin + dir):
 		_player_commit_move(origin + dir)
 		return
@@ -1970,34 +2003,83 @@ func _maybe_trigger_table_scheme() -> void:
 func _execute_move(player_id: int, target: Vector2i) -> void:
 	var pl := logic.players[player_id]
 	var old_pos: Vector2i = pl["pos"]
+	var final_target: Vector2i = target
+
+	# Check if moving onto an invisible stealthed rival -> DÉMASQUÉ ambush reveal!
+	var hidden_occ := logic.get_player_at(final_target)
+	if hidden_occ >= 0 and hidden_occ != player_id and int(logic.players[hidden_occ].get("stealth_turns", 0)) > 0:
+		_reveal_stealth_pawn(hidden_occ, true)
+		var dir := final_target - old_pos
+		var vault_tile := final_target + dir
+		if logic.is_in_bounds(vault_tile) and not logic.is_blocked_between(final_target, vault_tile) and not logic.is_tile_occupied(vault_tile, player_id):
+			final_target = vault_tile
+		else:
+			var fallback_moves := logic.get_valid_moves(player_id, false)
+			if not fallback_moves.is_empty():
+				final_target = fallback_moves[0]
+			else:
+				final_target = old_pos
+		await get_tree().create_timer(0.24).timeout
+		if not is_inside_tree():
+			return
+
 	var jumped_rival_id := -1
-	if absi(target.x - old_pos.x) + absi(target.y - old_pos.y) >= 2:
-		var mid := Vector2i((old_pos.x + target.x) / 2, (old_pos.y + target.y) / 2)
+	if absi(final_target.x - old_pos.x) + absi(final_target.y - old_pos.y) >= 2:
+		var mid := Vector2i((old_pos.x + final_target.x) / 2, (old_pos.y + final_target.y) / 2)
 		jumped_rival_id = logic.get_player_at(mid)
 		if jumped_rival_id < 0:
 			jumped_rival_id = _find_nearest_rival(player_id, 2)
 
-	pl["pos"] = target
-	AudioManager.play_sfx("move")
-	await pawn_nodes[player_id].animate_hop_to(grid_to_world(target))
-	if not is_inside_tree():
-		return
-	# Tactile Mario-grade touchdown juice: stone tile spring recoil + soft radial landing dust ring!
-	_pulse_tile_impact(target)
-	_spawn_landing_dust_vfx(grid_to_world(target), pl["color"])
+	var is_stealthed_mover := int(pl.get("stealth_turns", 0)) > 0
+	var hidden_from_viewer := not _is_pawn_visible_to_viewer(player_id)
+	pl["pos"] = final_target
 
-	# Check if player jumped over a rival -> contextual reaction
-	if jumped_rival_id >= 0 and jumped_rival_id != player_id:
+	if hidden_from_viewer:
+		# TRUE INVISIBILITY: rivals NEVER see the stealthed pawn move, hop, shake tiles, or drop dust!
+		if pawn_nodes.has(player_id):
+			pawn_nodes[player_id].position = grid_to_world(final_target)
+		await get_tree().create_timer(0.22).timeout
+		if not is_inside_tree():
+			return
+	else:
+		AudioManager.play_sfx("move")
+		var from_w := grid_to_world(old_pos)
+		var to_w := grid_to_world(final_target)
+		var pl_cos: Dictionary = CustomizationCatalog.normalize_loadout(pl.get("cosmetics", {}))
+		var pvars: Dictionary = pl_cos.get("variants", {}) if pl_cos.get("variants") is Dictionary else {}
+		var trail_id: String = str(pl_cos.get("trail", "none"))
+		if trail_id != "none" and not trail_id.is_empty() and not is_stealthed_mover:
+			var t_item := CustomizationCatalog.get_item(trail_id)
+			var t_mk: String = str(t_item.get("mesh_key", "trail_flame")) if not t_item.is_empty() else trail_id
+			var t_v := CustomizationCatalog.get_variant(t_item, str(pvars.get("trail", ""))) if not t_item.is_empty() else {}
+			VFX_LAB.call("spawn_movement_trail", vfx_root, from_w, to_w, t_mk, t_v.get("color", pl["accent"]), t_v.get("color2", pl["color"]))
+		await pawn_nodes[player_id].animate_hop_to(to_w)
+		if not is_inside_tree():
+			return
+		# Tactile Mario-grade touchdown juice: stone tile spring recoil + soft radial landing dust ring!
+		_pulse_tile_impact(final_target)
+		_spawn_landing_dust_vfx(to_w, pl["color"])
+		var imp_id: String = str(pl_cos.get("impact_fx", "none"))
+		if imp_id != "none" and not imp_id.is_empty() and absi(final_target.x - old_pos.x) + absi(final_target.y - old_pos.y) >= 2 and not is_stealthed_mover:
+			var imp_item := CustomizationCatalog.get_item(imp_id)
+			var imp_v := CustomizationCatalog.get_variant(imp_item, str(pvars.get("impact_fx", ""))) if not imp_item.is_empty() else {}
+			var imp_style: String = "impact_" + str(imp_v.get("id", "fire"))
+			VFX_LAB.call("spawn_custom_impact_fx", vfx_root, to_w, imp_style, imp_v.get("color", pl["accent"]), imp_v.get("color2", pl["color"]))
+
+	# Check if player jumped over a rival -> contextual reaction (only if visible!)
+	if jumped_rival_id >= 0 and jumped_rival_id != player_id and not hidden_from_viewer:
 		_trigger_rivalry_exchange("jump_over", player_id, jumped_rival_id, "smug", "surprised", true)
 
 	# 1. Check Trap on landed tile (own traps do not trigger on owner!)
-	if logic.traps.has(target):
-		var trap: Dictionary = logic.traps[target]
+	if logic.traps.has(final_target):
+		var trap: Dictionary = logic.traps[final_target]
 		if trap["owner"] != player_id:
+			if int(pl.get("stealth_turns", 0)) > 0:
+				_reveal_stealth_pawn(player_id, true)
 			var ttype: String = trap["type"]
 			var trap_owner: int = trap["owner"]
-			logic.traps.erase(target)
-			_remove_trap_visual(target)
+			logic.traps.erase(final_target)
+			_remove_trap_visual(final_target)
 			total_traps_triggered += 1
 			pl["traps_triggered"] += 1
 			_combo_count += 1
@@ -2009,7 +2091,7 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 				_trigger_camera_shake(0.14, 0.20)
 				_show_toast("Peau de banane ! %s glisse de 3 cases !" % pl["display_name"], Color(1.0, 0.86, 0.16))
 				_show_combo_callout("COUP BAS !", "Banane réussie par %s !" % logic.players[trap_owner]["name"], Color(1.0, 0.86, 0.16))
-				_spawn_burst_vfx(grid_to_world(target), Color(1.0, 0.88, 0.18))
+				_spawn_burst_vfx(grid_to_world(final_target), Color(1.0, 0.88, 0.18))
 				_trigger_rivalry_exchange("banana_slip", trap_owner, player_id, "happy", "dizzy", true)
 				var slip_target := logic.compute_banana_slip_target(player_id, 3)
 				pl["pos"] = slip_target
@@ -2019,7 +2101,7 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 				_trigger_camera_shake(0.24, 0.28)
 				_show_toast("Trou Noir ! %s retourne au départ !" % pl["display_name"], Color(0.84, 0.34, 1.0))
 				_show_combo_callout("COUP BAS !", "Trou Noir magistral de %s !" % logic.players[trap_owner]["name"], Color(0.84, 0.34, 1.0))
-				var bh_w := grid_to_world(target)
+				var bh_w := grid_to_world(final_target)
 				VFX_LAB.call("spawn_explosion_energy", vfx_root, bh_w, Color(0.76, 0.20, 1.0), Color(0.22, 0.84, 1.0), 1.05)
 				VFX_LAB.call("spawn_lightning_strike", vfx_root, bh_w + Vector3(0, 5.2, 0), bh_w, Color(0.96, 0.98, 1.0), Color(0.74, 0.18, 1.0))
 				_trigger_rivalry_exchange("black_hole", trap_owner, player_id, "smug", "surprised", true)
@@ -2027,10 +2109,11 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 				pl["pos"] = warp_target
 				await pawn_nodes[player_id].animate_warp_to(grid_to_world(warp_target))
 
-	# 2. Check Auto-Turrets (Mitrailleuses) within 1-tile radius!
-	await _check_and_fire_turrets_at(player_id)
-	if not is_inside_tree():
-		return
+	# 2. Check Auto-Turrets (Mitrailleuses) within 1-tile radius! (Stealthed ninjas sneak silently past turrets!)
+	if int(pl.get("stealth_turns", 0)) <= 0:
+		await _check_and_fire_turrets_at(player_id)
+		if not is_inside_tree():
+			return
 
 	# 3. Check Mystery / Revealed Gift tile on final landed tile
 	var cur_pos: Vector2i = pl["pos"]
@@ -2038,25 +2121,36 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 		var preset_power: String = str(logic.gifts[cur_pos])
 		logic.gifts.erase(cur_pos)
 		_sync_gift_visuals()
-		AudioManager.play_sfx("gift")
-		_spawn_burst_vfx(grid_to_world(cur_pos), Color(1.0, 0.84, 0.24))
-		_spawn_confetti_vfx(grid_to_world(cur_pos) + Vector3(0, 0.55, 0))
-		_trigger_camera_shake(0.08, 0.14)
 		var new_power := preset_power if preset_power != "" else GameState.get_random_power_id()
 		var pinfo := GameState.get_power_info(new_power)
 		if pl["powers"].size() < GameState.MAX_POWERS_HELD:
 			pl["powers"].append(new_power)
-			_show_toast("Cadeau ! %s obtient : %s" % [pl["display_name"], pinfo["name"]], Color(1.0, 0.86, 0.25))
 		else:
 			pl["powers"][0] = new_power
-			_show_toast("Cadeau ! %s récupère : %s" % [pl["display_name"], pinfo["name"]], Color(1.0, 0.86, 0.25))
-		var jealous_rival := _find_nearest_rival(player_id, 4)
-		_trigger_rivalry_exchange("gift_opened", player_id, jealous_rival, "happy", "pout", false)
-		await pawn_nodes[player_id].animate_celebrate()
+		if not hidden_from_viewer:
+			AudioManager.play_sfx("gift")
+			_spawn_burst_vfx(grid_to_world(cur_pos), Color(1.0, 0.84, 0.24))
+			_spawn_confetti_vfx(grid_to_world(cur_pos) + Vector3(0, 0.55, 0))
+			_trigger_camera_shake(0.08, 0.14)
+			_show_toast("Cadeau ! %s obtient : %s" % [pl["display_name"], pinfo["name"]], Color(1.0, 0.86, 0.25))
+			var jealous_rival := _find_nearest_rival(player_id, 4)
+			_trigger_rivalry_exchange("gift_opened", player_id, jealous_rival, "happy", "pout", false)
+			await pawn_nodes[player_id].animate_celebrate()
 
-	# 4. Check Victory Camp arrival (continue racing for remaining ranks 1er -> Dernier!)
+	# 4. Tick down Fumigène Ninja moves AFTER moving -> dramatic smoke reappearance on 0!
+	if is_stealthed_mover and int(pl.get("stealth_turns", 0)) > 0 and not logic.is_goal_tile(player_id, pl["pos"]):
+		pl["stealth_turns"] = maxi(0, int(pl["stealth_turns"]) - 1)
+		if int(pl["stealth_turns"]) <= 0:
+			_reveal_stealth_pawn(player_id, false)
+			await get_tree().create_timer(0.32).timeout
+		else:
+			_sync_stealth_visibility()
+
+	# 5. Check Victory Camp arrival (always reveals stealthed player dramatically!)
 	ReplayRecorder.capture_beat()
 	if logic.is_goal_tile(player_id, pl["pos"]):
+		if int(pl.get("stealth_turns", 0)) > 0:
+			_reveal_stealth_pawn(player_id, false)
 		await _on_player_finished_camp(player_id)
 
 func _execute_wall_placement(player_id: int, wx: int, wy: int, horizontal: bool) -> void:
@@ -2125,21 +2219,24 @@ func _execute_power_ninja(player_id: int, power_index: int) -> void:
 	var pl := logic.players[player_id]
 	pl["powers"].remove_at(power_index)
 	pl["stealth_turns"] = GameState.NINJA_DURATION_TURNS
+	pl["stealth_last_known_pos"] = pl["pos"]
 	pl["powers_used"] += 1
 	total_powers_used += 1
 	if player_id == 0:
 		GameState.record_stat("powers_used", 1)
 		GameState.record_stat("ninja_used", 1)
 	AudioManager.play_sfx("ninja")
-	pawn_nodes[player_id].set_stealth(true)
-	pawn_nodes[player_id].set_expression("smug", 2.2)
 	var nw := grid_to_world(pl["pos"])
-	VFX_LAB.call("spawn_smoke_and_dust", vfx_root, nw, Color(0.46, 0.32, 0.72), 1.15)
-	VFX_LAB.call("spawn_magic_shield", vfx_root, nw, Color(0.68, 0.38, 1.0))
-	_show_toast("Fumigène Ninja ! %s devient furtif pour 3 tours !" % pl["display_name"], Color(0.75, 0.56, 1.0))
+	VFX_LAB.call("spawn_ninja_smoke_vanish", vfx_root, nw, Color(0.68, 0.34, 1.0))
+	_trigger_camera_shake(0.10, 0.16)
+	# Immediately vanish completely from all opponents' view (only the owner can see their translucent ghost!)
+	_sync_stealth_visibility()
+	if pawn_nodes.has(player_id):
+		pawn_nodes[player_id].set_expression("smug", 2.2)
+	_update_hud()
 	var nearby := _find_nearest_rival(player_id, 6)
 	_trigger_rivalry_exchange("ninja_used", player_id, nearby, "smug", "surprised", false)
-	await get_tree().create_timer(0.30).timeout
+	await get_tree().create_timer(0.42).timeout
 
 func _execute_power_trap(player_id: int, power_index: int, trap_type: String, tile: Vector2i) -> void:
 	var pl := logic.players[player_id]
@@ -2483,6 +2580,13 @@ func _on_player_finished_camp(player_id: int) -> void:
 	else:
 		AudioManager.play_sfx("gift", 0.0)
 	VFX_LAB.call("spawn_explosion_energy", vfx_root, arrival_world, pl["accent"], Color(1.0, 0.86, 0.18), 1.12)
+	var fin_cos := CustomizationCatalog.normalize_loadout(pl.get("cosmetics", {}))
+	var vic_id: String = str(fin_cos.get("victory_fx", "none"))
+	if vic_id != "none" and not vic_id.is_empty():
+		var vic_item := CustomizationCatalog.get_item(vic_id)
+		if not vic_item.is_empty():
+			var vic_v := CustomizationCatalog.get_variant(vic_item, str((fin_cos.get("variants", {}) as Dictionary).get("victory_fx", "")))
+			VFX_LAB.call("spawn_custom_victory_fx", vfx_root, arrival_world, "victory_" + str(vic_v.get("id", "gold")), vic_v.get("color", pl["accent"]), vic_v.get("color2", pl["color"]))
 	_spawn_confetti_vfx(arrival_world + Vector3(0, 0.75, 0))
 
 	var shout := "1er ! VICTOIRE !" if rank == 1 else ("%s place ! Arrivé !" % rank_lbl)
@@ -2831,6 +2935,7 @@ func _trigger_match_end() -> void:
 		"total_players": total_p,
 		"all_bots": is_all_bots,
 		"xp_gained": xp_gained,
+		"coins_gained": int(reward_res.get("coins_gained", 80)),
 		"old_level": int(reward_res.get("old_level", 1)),
 		"new_level": int(reward_res.get("new_level", 1)),
 		"newly_unlocked_cosmetics": reward_res.get("newly_unlocked", []),
@@ -2869,26 +2974,26 @@ func _spawn_wall_visual(wx: int, wy: int, horizontal: bool, col: Color, accent: 
 	var main_sz := Vector3(wall_len, 0.64, 0.18) if horizontal else Vector3(0.18, 0.64, wall_len)
 	var rim_sz := Vector3(wall_len - 0.08, 0.08, 0.12) if horizontal else Vector3(0.12, 0.08, wall_len - 0.08)
 
-	# Sculpted beveled armored barrier body with deep rich hero pigment + brushed metallic end-posts!
-	var main_mat := _make_board_pbr_mat(col.darkened(0.14), 0.42, 0.10, 0.0, 0.0, 34.0, 0.0)
+	# Sculpted vibrant hero armored barrier body + glowing accent energy crest + brushed metallic end-posts!
+	var main_mat := _make_board_pbr_mat(col, 0.34, 0.12, 0.0, 0.0, 34.0, 0.16)
 	var post_mat := ShaderMaterial.new()
 	post_mat.shader = ACCESSORY_PBR_SHADER
-	post_mat.set_shader_parameter("albedo_color", Color(0.80, 0.84, 0.90))
+	post_mat.set_shader_parameter("albedo_color", Color(0.86, 0.90, 0.96))
 	post_mat.set_shader_parameter("material_class", 4)
 	post_mat.set_shader_parameter("pattern_scale", 130.0)
 	post_mat.set_shader_parameter("relief_strength", 0.06)
-	post_mat.set_shader_parameter("roughness_val", 0.30)
-	post_mat.set_shader_parameter("metallic_val", 0.86)
+	post_mat.set_shader_parameter("roughness_val", 0.26)
+	post_mat.set_shader_parameter("metallic_val", 0.88)
 
 	var rim_mat := ShaderMaterial.new()
 	rim_mat.shader = ACCESSORY_PBR_SHADER
-	rim_mat.set_shader_parameter("albedo_color", accent.lerp(Color(0.98, 0.80, 0.26), 0.35))
+	rim_mat.set_shader_parameter("albedo_color", accent.lerp(Color(1.0, 0.88, 0.28), 0.25))
 	rim_mat.set_shader_parameter("material_class", 4)
 	rim_mat.set_shader_parameter("pattern_scale", 130.0)
 	rim_mat.set_shader_parameter("relief_strength", 0.06)
-	rim_mat.set_shader_parameter("roughness_val", 0.26)
+	rim_mat.set_shader_parameter("roughness_val", 0.22)
 	rim_mat.set_shader_parameter("metallic_val", 0.84)
-	rim_mat.set_shader_parameter("emission_strength", 0.10)
+	rim_mat.set_shader_parameter("emission_strength", 0.58)
 
 	var mi := MeshInstance3D.new()
 	mi.mesh = _build_beveled_box_mesh(main_sz, 0.042)
@@ -3072,17 +3177,17 @@ func _sync_gift_visuals() -> void:
 				orb.material_override = ped_mat
 				gn.add_child(orb)
 		else:
-			# AAA Nintendo/Mario-style Beveled Royal Amethyst Mystery Gift Crate (?) with brushed gold ribbons!
-			var box_mat := _make_board_pbr_mat(Color(0.46, 0.14, 0.78), 0.34, 0.08, 0.24, 0.32, 34.0, 0.04)
+			# AAA Nintendo/Mario-style Beveled Radiant Mystery Gift Crate (?) with luminous gold ribbons!
+			var box_mat := _make_board_pbr_mat(Color(0.60, 0.16, 0.98), 0.28, 0.10, 0.24, 0.28, 34.0, 0.22)
 			var ribbon_mat := ShaderMaterial.new()
 			ribbon_mat.shader = ACCESSORY_PBR_SHADER
-			ribbon_mat.set_shader_parameter("albedo_color", Color(0.98, 0.76, 0.14))
+			ribbon_mat.set_shader_parameter("albedo_color", Color(1.0, 0.82, 0.12))
 			ribbon_mat.set_shader_parameter("material_class", 4)
 			ribbon_mat.set_shader_parameter("pattern_scale", 140.0)
 			ribbon_mat.set_shader_parameter("relief_strength", 0.06)
-			ribbon_mat.set_shader_parameter("roughness_val", 0.24)
-			ribbon_mat.set_shader_parameter("metallic_val", 0.90)
-			ribbon_mat.set_shader_parameter("emission_strength", 0.05)
+			ribbon_mat.set_shader_parameter("roughness_val", 0.22)
+			ribbon_mat.set_shader_parameter("metallic_val", 0.92)
+			ribbon_mat.set_shader_parameter("emission_strength", 0.34)
 
 			var cube := MeshInstance3D.new()
 			cube.mesh = _build_beveled_box_mesh(Vector3(0.48, 0.48, 0.48), 0.055)
@@ -3326,6 +3431,78 @@ func _remove_trap_visual(tile: Vector2i) -> void:
 		trap_nodes[tile].queue_free()
 		trap_nodes.erase(tile)
 
+func _get_stealth_viewer_id() -> int:
+	var humans: Array[int] = []
+	for pl in logic.players:
+		if not bool(pl.get("is_bot", true)):
+			humans.append(int(pl["id"]))
+	if humans.is_empty():
+		return -1
+	if humans.size() == 1:
+		return humans[0]
+	# Multi-human local game: ONLY the currently acting human sees their own stealthed pawn!
+	if current_player_id >= 0 and current_player_id < logic.players.size() and not bool(logic.players[current_player_id].get("is_bot", true)):
+		return current_player_id
+	return -1
+
+func _is_pawn_visible_to_viewer(player_id: int) -> bool:
+	if player_id < 0 or player_id >= logic.players.size():
+		return false
+	if int(logic.players[player_id].get("stealth_turns", 0)) <= 0:
+		return true
+	return player_id == _get_stealth_viewer_id()
+
+func _sync_stealth_visibility() -> void:
+	var viewer_id := _get_stealth_viewer_id()
+	for pl in logic.players:
+		var pid: int = int(pl["id"])
+		if not pawn_nodes.has(pid):
+			continue
+		var is_st := int(pl.get("stealth_turns", 0)) > 0
+		var vis_to_viewer := (not is_st) or (pid == viewer_id)
+		pawn_nodes[pid].set_stealth_visibility(is_st, vis_to_viewer)
+
+func _reveal_stealth_pawn(player_id: int, unmasked: bool = false) -> void:
+	if player_id < 0 or player_id >= logic.players.size():
+		return
+	var pl := logic.players[player_id]
+	pl["stealth_turns"] = 0
+	pl["stealth_last_known_pos"] = pl["pos"]
+	_sync_stealth_visibility()
+	AudioManager.play_sfx("ninja", 0.08, 0.92)
+	var rw := grid_to_world(pl["pos"])
+	VFX_LAB.call("spawn_ninja_smoke_reveal", vfx_root, rw, pl["color"])
+	if pawn_nodes.has(player_id):
+		var pn: Pawn3D = pawn_nodes[player_id]
+		pn.position = rw
+		pn.scale = Vector3(0.25, 0.25, 0.25)
+		var tw := create_tween()
+		tw.tween_property(pn, "scale", Vector3.ONE, 0.26).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		pn.set_expression("surprised" if unmasked else "smug", 2.0)
+	if unmasked:
+		dialogue_director.propose_direct_line(
+			player_id,
+			"DÉMASQUÉ !! Oups !",
+			"surprised",
+			"Démasqué !",
+			Color(1.0, 0.42, 0.22),
+			DialogueDirector.Priority.P1_CRITICAL,
+			logic.players,
+			false
+		)
+	else:
+		dialogue_director.propose_direct_line(
+			player_id,
+			"Coucou, je suis là !",
+			"smug",
+			"Réapparition !",
+			pl["accent"],
+			DialogueDirector.Priority.P2_IMPORTANT,
+			logic.players,
+			false
+		)
+	_update_hud()
+
 func _sync_trap_visibility() -> void:
 	var viewer_id := current_player_id
 	if logic.players[viewer_id]["is_bot"]:
@@ -3348,7 +3525,7 @@ func _refresh_highlights() -> void:
 		return
 
 	if action_mode == ActionMode.MOVE:
-		var moves := logic.get_valid_moves(current_player_id)
+		var moves := logic.get_valid_moves(current_player_id, true)
 		for m in moves:
 			var col: Color = Color(1.0, 0.88, 0.20) if logic.is_goal_tile(current_player_id, m) else pl["accent"]
 			_add_tile_highlight(m, col, 0.68)
@@ -3368,7 +3545,8 @@ func _refresh_highlights() -> void:
 					_add_tile_highlight(t, col, 0.38)
 	elif action_mode == ActionMode.POWER_RIVAL:
 		for other in logic.players:
-			if other["id"] != current_player_id and not bool(other.get("finished", false)):
+			var oid: int = int(other["id"])
+			if oid != current_player_id and not bool(other.get("finished", false)) and not logic.is_player_hidden_from(oid, current_player_id):
 				_add_tile_highlight(other["pos"], Color(0.24, 0.94, 1.0), 0.72)
 	elif action_mode == ActionMode.POWER_WALL:
 		var adj := logic.get_adjacent_walls(pl["pos"])
@@ -3822,23 +4000,32 @@ func _update_hud() -> void:
 				player_dist_labels[i].text = "• Arrivé"
 				player_dist_labels[i].add_theme_color_override("font_color", Color(0.45, 1.0, 0.65))
 		else:
-			player_status_labels[i].text = "Furtif" if pl["stealth_turns"] > 0 else ""
-			player_status_labels[i].add_theme_color_override("font_color", Color(0.80, 0.65, 1.0))
+			var st_turns: int = int(pl.get("stealth_turns", 0))
+			var hidden_from_me := logic.is_player_hidden_from(i, _get_stealth_viewer_id())
+			if hidden_from_me:
+				player_status_labels[i].text = "💨 Invisible"
+				player_status_labels[i].add_theme_color_override("font_color", Color(0.84, 0.56, 1.0))
+				if i < player_dist_labels.size():
+					player_dist_labels[i].text = "• ? c"
+					player_dist_labels[i].add_theme_color_override("font_color", Color(0.80, 0.64, 1.0))
+			else:
+				player_status_labels[i].text = ("💨 Furtif (%d)" % st_turns) if st_turns > 0 else ""
+				player_status_labels[i].add_theme_color_override("font_color", Color(0.80, 0.65, 1.0))
 
-			# Update distance-to-goal bar & tension readout
-			var dist := logic.shortest_distance_to_goal(i)
-			if dist < 0:
-				dist = 8
-			var progress := clampf(8.0 - float(dist), 0.0, 8.0)
-			if i < player_dist_bars.size():
-				player_dist_bars[i].value = progress
-			if i < player_dist_labels.size():
-				if dist <= 2:
-					player_dist_labels[i].text = "• %dc !" % dist
-					player_dist_labels[i].add_theme_color_override("font_color", Color(1.0, 0.42, 0.28))
-				else:
-					player_dist_labels[i].text = "• %dc" % dist
-					player_dist_labels[i].add_theme_color_override("font_color", Color(0.82, 0.94, 1.0))
+				# Update distance-to-goal bar & tension readout
+				var dist := logic.shortest_distance_to_goal(i)
+				if dist < 0:
+					dist = 8
+				var progress := clampf(8.0 - float(dist), 0.0, 8.0)
+				if i < player_dist_bars.size():
+					player_dist_bars[i].value = progress
+				if i < player_dist_labels.size():
+					if dist <= 2:
+						player_dist_labels[i].text = "• %dc !" % dist
+						player_dist_labels[i].add_theme_color_override("font_color", Color(1.0, 0.42, 0.28))
+					else:
+						player_dist_labels[i].text = "• %dc" % dist
+						player_dist_labels[i].add_theme_color_override("font_color", Color(0.82, 0.94, 1.0))
 
 		var is_active := (i == current_player_id and not is_fin)
 		var bg_col := Color(0.18, 0.10, 0.42, 0.96) if is_active else (Color(0.12, 0.22, 0.26, 0.88) if is_fin else Color(0.10, 0.05, 0.24, 0.84))
@@ -4035,6 +4222,11 @@ func _on_director_bubble_requested(entry: Dictionary) -> void:
 	var pid: int = int(entry.get("player_id", -1))
 	if pid < 0 or pid >= logic.players.size():
 		return
+	# Never reveal an invisible stealthed rival's live 3D position with a floating speech bubble!
+	if not _is_pawn_visible_to_viewer(pid):
+		var etag: String = str(entry.get("tag", ""))
+		if etag != "Furtif":
+			return
 	speaking_player_id = pid
 	var pl := logic.players[pid]
 	var expr: String = str(entry.get("expr", "happy"))
@@ -4116,7 +4308,11 @@ func _position_speech_bubble() -> void:
 		return
 	var vp_size := get_viewport().get_visible_rect().size
 	var bob := sin(anim_time * 5.0) * 0.03
-	var wpos: Vector3 = pawn_nodes[speaking_player_id].global_position + Vector3(0, 1.42 + bob, 0)
+	var anchor_pos: Vector3 = pawn_nodes[speaking_player_id].global_position
+	if not _is_pawn_visible_to_viewer(speaking_player_id) and speaking_player_id < logic.players.size():
+		# Anchor above last-known smoke cloud position so speech bubble NEVER leaks a hidden ninja's secret location!
+		anchor_pos = grid_to_world(logic.players[speaking_player_id].get("stealth_last_known_pos", Vector2i(4, 4)))
+	var wpos: Vector3 = anchor_pos + Vector3(0, 1.42 + bob, 0)
 	var head_screen := camera.unproject_position(wpos)
 	speech_bubble.update_head_anchor(head_screen, vp_size)
 

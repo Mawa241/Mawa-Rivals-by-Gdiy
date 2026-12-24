@@ -13,6 +13,7 @@ var _notif_turn_btn: Button
 var _notif_rew_btn: Button
 var _cb_btn: Button
 var _large_txt_btn: Button
+var _fx_qual_btn: Button
 
 # Chatter personality & character voice controls
 var _chatter_cards: Dictionary = {} # key -> PanelContainer
@@ -220,6 +221,12 @@ func _build() -> void:
 		GameState.app_settings["large_text"] = not bool(GameState.app_settings.get("large_text", false))
 		_sync_from_state()
 	)
+	_fx_qual_btn = _add_toggle_row(rv, "Qualité VFX 3D", func():
+		var cur_q := str(GameState.app_settings.get("fx_quality", "high"))
+		var nxt_q := "medium" if cur_q == "high" else ("low" if cur_q == "medium" else "high")
+		GameState.app_settings["fx_quality"] = nxt_q
+		_sync_from_state()
+	)
 
 	# --- FULL-WIDTH SECTION: PERSONNALITÉ SONORE & VOIX DES PERSONNAGES ---
 	var chatter_panel := PanelContainer.new()
@@ -383,6 +390,10 @@ func _sync_from_state() -> void:
 	UITheme.style_toggle_button(_notif_rew_btn, bool(GameState.app_settings.get("notif_rewards", true)), "ON", "OFF", 13)
 	UITheme.style_toggle_button(_cb_btn, bool(GameState.app_settings.get("colorblind_mode", false)), "ON", "OFF", 13)
 	UITheme.style_toggle_button(_large_txt_btn, bool(GameState.app_settings.get("large_text", false)), "ON", "OFF", 13)
+	if _fx_qual_btn != null:
+		var fq := str(GameState.app_settings.get("fx_quality", "high"))
+		_fx_qual_btn.text = "Ultra" if fq == "high" else ("Moyen" if fq == "medium" else "Mobile")
+		UITheme.style_cyan_button(_fx_qual_btn, 13, 14)
 
 	# Sync chatter level cards & voices toggle
 	var active_level := str(GameState.app_settings.get("chatter_level", "equilibre"))

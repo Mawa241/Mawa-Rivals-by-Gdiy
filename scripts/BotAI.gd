@@ -15,12 +15,14 @@ static func choose_action(logic: BoardLogic, bot_id: int) -> Dictionary:
 		if logic.is_goal_tile(bot_id, m):
 			return {"type": "move", "target": m}
 
-	# Identify the leading unfinished rival (closest to their goal)
+	# Identify the leading OBSERVABLE unfinished rival (bots CANNOT see invisible stealthed ninjas!)
 	var leader_id := -1
 	var leader_dist := 999
 	var leader_path: Array[Vector2i] = []
 	for pl in logic.players:
 		if pl["id"] == bot_id or bool(pl.get("finished", false)):
+			continue
+		if logic.is_player_hidden_from(int(pl["id"]), bot_id):
 			continue
 		var p := logic.shortest_path_to_goal(pl["id"])
 		var d := p.size() - 1 if not p.is_empty() else 99

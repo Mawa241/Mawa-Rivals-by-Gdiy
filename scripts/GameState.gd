@@ -336,10 +336,10 @@ const POWERS: Dictionary = {
 		"id": "ninja",
 		"name": "Fumigène Ninja",
 		"short_name": "Fumigène",
-		"desc": "Rend ton pion furtif et semi-transparent pendant 3 tours !",
+		"desc": "Disparais totalement de l'arène ! Seul toi vois et guides ton pion pendant 3 mouvements avant de réapparaître !",
 		"icon": "res://assets/ui/icon_ninja.png",
 		"target": "instant",
-		"color": Color(0.62, 0.45, 1.0),
+		"color": Color(0.68, 0.42, 1.0),
 	},
 	"turret": {
 		"id": "turret",
@@ -1815,22 +1815,43 @@ const DEFAULT_CHAR_OUTFITS: Dictionary = {
 }
 
 const DEFAULT_PLAYER_PROFILE: Dictionary = {
-	"schemaVersion": 6,
+	"schemaVersion": 7,
 	"pseudo": "BlueMaster",
 	"avatar_index": 0,
 	"accessory": "shades",
+	"mawa_coins": 1200,
+	"owned_cosmetics": [],
 	"equipped_cosmetics": {
-		"hair": "pics_classique",
+		"hair": "HAIR_TUFTS_001",
 		"head": "none",
-		"eyes": "lunettes_pixel",
+		"eyes": "EYE_PIXEL_001",
+		"face": "none",
 		"audio": "none",
-		"bandana": "none",
-		"neck": "chaine_or",
-		"wrists": "bracelets_or",
-		"back": "none",
+		"neck": "NECK_CHAIN_CROWN_001",
+		"chest": "none",
+		"left_hand": "none",
+		"right_hand": "none",
+		"left_wrist": "WRIST_GOLD_CHAIN_G_001",
+		"right_wrist": "WRIST_GOLD_CHAIN_D_001",
+		"cape": "none",
+		"back_gear": "none",
+		"legs": "none",
+		"feet": "FEET_SNEAKER_CLASSIC_001",
+		"feet_fx": "none",
+		"body_skin": "SKIN_VELVET_CLASSIC_001",
 		"aura": "none",
+		"trail": "TRAIL_COMET_001",
+		"spawn_fx": "SPAWN_BEAM_001",
+		"impact_fx": "none",
+		"victory_fx": "VICTORY_ROYAL_001",
+		"signature": "none",
+		"variants": {"feet": "match", "trail": "blue", "spawn_fx": "cyan"},
+		"custom_color_enabled": false,
+		"custom_color": "085cff",
+		"custom_accent": "47e6ff",
 	},
 	"char_outfits": {},
+	"saved_looks": [],
 	"favorite_emote": 0,
 	"title": "Maître du Labyrinthe",
 	"xp": 250,
@@ -1846,7 +1867,7 @@ const DEFAULT_PLAYER_PROFILE: Dictionary = {
 }
 
 const DEFAULT_APP_SETTINGS: Dictionary = {
-	"schemaVersion": 1,
+	"schemaVersion": 2,
 	"sound_enabled": true,
 	"music_volume": 0.70,
 	"sfx_volume": 0.85,
@@ -1859,6 +1880,7 @@ const DEFAULT_APP_SETTINGS: Dictionary = {
 	"large_text": false,
 	"chatter_level": "equilibre",
 	"character_voices": true,
+	"fx_quality": "high",
 }
 
 signal dialogue_settings_changed
@@ -1996,47 +2018,56 @@ func _load_profiles() -> void:
 		var ttl := str(praw.get("title", DEFAULT_PLAYER_PROFILE["title"])).strip_edges()
 		if not ttl.is_empty():
 			pdata["title"] = ttl
-		for stat_k in ["xp", "matches_played", "wins", "traps_placed", "blackholes_used", "walls_placed", "walls_smashed", "bananas_triggered", "powers_used", "ninja_used"]:
+		for stat_k in ["xp", "mawa_coins", "matches_played", "wins", "traps_placed", "blackholes_used", "walls_placed", "walls_smashed", "bananas_triggered", "powers_used", "ninja_used"]:
 			pdata[stat_k] = _finite_int(praw.get(stat_k), int(DEFAULT_PLAYER_PROFILE[stat_k]), 0)
-		# Hydrate multi-slot equipped_cosmetics safely with legacy migration
-		var eq: Dictionary = DEFAULT_EQUIPPED_COSMETICS.duplicate(true)
+		var owned_arr: Array[String] = []
+		if praw.get("owned_cosmetics") is Array:
+			for oid in praw["owned_cosmetics"]:
+				var rid := CustomizationCatalog.resolve_id(str(oid))
+				if rid != "none" and not (rid in owned_arr):
+					owned_arr.append(rid)
+		pdata["owned_cosmetics"] = owned_arr
+
 		var saved_ver: int = _finite_int(praw.get("schemaVersion"), 1, 1)
-		if saved_ver >= 3 and praw.get("equipped_cosmetics") is Dictionary:
-			var raw_eq: Dictionary = praw["equipped_cosmetics"]
-			for slot_info in COSMETIC_SLOTS:
-				var sk: String = str(slot_info["id"])
-				var cid: String = str(raw_eq.get(sk, eq.get(sk, "none")))
-				if cid == "lunettes_cool":
-					cid = "lunettes_noires"
-				if cid == "none" or not get_cosmetic_by_id(cid).is_empty():
-					eq[sk] = cid
-			# Migrate legacy items that moved to dedicated slots
-			var old_head: String = str(raw_eq.get("head", "none"))
-			if old_head == "casque_audio":
-				eq["audio"] = "casque_dj_neon"
-				eq["head"] = "none"
-			elif old_head == "bandeau_ninja":
-				eq["bandana"] = "bandeau_ninja"
-				eq["head"] = "none"
-		pdata["equipped_cosmetics"] = eq
+		var raw_eq: Dictionary = praw.get("equipped_cosmetics", {}) if praw.get("equipped_cosmetics") is Dictionary else {}
+		var eq: Dictionary = CustomizationCatalog.normalize_loadout(raw_eq)
 		var co: Dictionary = {}
 		if praw.get("char_outfits") is Dictionary:
-			co = (praw["char_outfits"] as Dictionary).duplicate(true)
+			for ck in praw["char_outfits"]:
+				if praw["char_outfits"][ck] is Dictionary:
+					co[ck] = CustomizationCatalog.serialize_loadout(CustomizationCatalog.normalize_loadout(praw["char_outfits"][ck]))
 		var loaded_ch := get_character(int(pdata["avatar_index"]))
 		var loaded_cid := str(loaded_ch["char_id"])
 		if saved_ver < 5:
-			# Ensure clean signature outfit sync on upgrade to Bible Visuelle v5
 			eq = get_default_outfit_for_char(loaded_cid)
-			pdata["equipped_cosmetics"] = eq
-		elif not co.has(loaded_cid):
-			co[loaded_cid] = eq.duplicate(true)
+		pdata["equipped_cosmetics"] = CustomizationCatalog.serialize_loadout(eq)
+		if not co.has(loaded_cid):
+			co[loaded_cid] = pdata["equipped_cosmetics"].duplicate(true)
 		pdata["char_outfits"] = co
-		pdata["schemaVersion"] = 5
+
+		var slooks: Array[Dictionary] = []
+		if praw.get("saved_looks") is Array and not (praw["saved_looks"] as Array).is_empty():
+			for lk in praw["saved_looks"]:
+				if lk is Dictionary:
+					var lcopy: Dictionary = (lk as Dictionary).duplicate(true)
+					lcopy["cosmetics"] = CustomizationCatalog.serialize_loadout(CustomizationCatalog.normalize_loadout(lcopy.get("cosmetics", {})))
+					slooks.append(lcopy)
+		if slooks.is_empty():
+			slooks = CustomizationCatalog.get_default_saved_looks()
+		pdata["saved_looks"] = slooks
+		pdata["schemaVersion"] = 7
+	else:
+		pdata["saved_looks"] = CustomizationCatalog.get_default_saved_looks()
 	if _profile_modified_locally:
 		pdata["avatar_index"] = player_profile.get("avatar_index", pdata["avatar_index"])
 		pdata["equipped_cosmetics"] = (player_profile.get("equipped_cosmetics", pdata["equipped_cosmetics"]) as Dictionary).duplicate(true)
 		if player_profile.get("char_outfits") is Dictionary:
 			pdata["char_outfits"] = (player_profile["char_outfits"] as Dictionary).duplicate(true)
+		if player_profile.get("saved_looks") is Array:
+			pdata["saved_looks"] = (player_profile["saved_looks"] as Array).duplicate(true)
+		pdata["mawa_coins"] = int(player_profile.get("mawa_coins", pdata.get("mawa_coins", 1200)))
+		if player_profile.get("owned_cosmetics") is Array:
+			pdata["owned_cosmetics"] = (player_profile["owned_cosmetics"] as Array).duplicate(true)
 	player_profile = pdata
 
 	var sres: Dictionary = await PillowfortStorage.get_value("app_settings", null)
@@ -2061,6 +2092,9 @@ func _load_profiles() -> void:
 		if cl in ["discret", "equilibre", "tres_bavard"]:
 			sdata["chatter_level"] = cl
 		sdata["character_voices"] = bool(sraw.get("character_voices", true))
+		var fxq := str(sraw.get("fx_quality", "high"))
+		if fxq in ["low", "medium", "high"]:
+			sdata["fx_quality"] = fxq
 	app_settings = sdata
 	_sync_audio_from_settings()
 
@@ -2189,81 +2223,218 @@ func get_level_xp_progress() -> Dictionary:
 		"total_xp": xp,
 	}
 
+func get_mawa_coins() -> int:
+	return int(player_profile.get("mawa_coins", 1200))
+
+func add_mawa_coins(amount: int) -> void:
+	player_profile["mawa_coins"] = maxi(0, get_mawa_coins() + amount)
+	save_player_profile()
+
 func get_cosmetic_by_id(cosmetic_id: String) -> Dictionary:
-	for item in COSMETIC_CATALOG:
-		if str(item["id"]) == cosmetic_id:
-			return item
+	var item := CustomizationCatalog.get_item(cosmetic_id)
+	if not item.is_empty():
+		return item
+	for old_it in COSMETIC_CATALOG:
+		if str(old_it["id"]) == cosmetic_id:
+			return old_it
 	return {}
 
 func get_cosmetics_for_slot(slot_id: String) -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
-	for item in COSMETIC_CATALOG:
-		if str(item["slot"]) == slot_id:
-			out.append(item)
-	return out
+	return CustomizationCatalog.get_items_for_slot(slot_id)
 
 func is_cosmetic_unlocked(cosmetic_id: String) -> bool:
 	if cosmetic_id == "none" or cosmetic_id.is_empty():
 		return true
-	var item := get_cosmetic_by_id(cosmetic_id)
-	return not item.is_empty()
+	var item := CustomizationCatalog.get_item(cosmetic_id)
+	if item.is_empty():
+		return false
+	var rid: String = str(item["id"])
+	var owned: Array = player_profile.get("owned_cosmetics", []) if player_profile.get("owned_cosmetics") is Array else []
+	if rid in owned:
+		return true
+	var utype: String = str(item.get("unlock_type", "free"))
+	if utype == "free":
+		return true
+	if utype == "level":
+		return get_player_level() >= int(item.get("unlock_level", 1))
+	return false
+
+func purchase_cosmetic(cosmetic_id: String) -> Dictionary:
+	var item := CustomizationCatalog.get_item(cosmetic_id)
+	if item.is_empty():
+		return {"ok": false, "reason": "Objet introuvable."}
+	if is_cosmetic_unlocked(str(item["id"])):
+		return {"ok": true, "already_owned": true}
+	var price: int = int(item.get("price", 0))
+	var coins: int = get_mawa_coins()
+	if coins < price:
+		return {"ok": false, "reason": "Il te manque %d Mawa Coins !" % (price - coins)}
+	player_profile["mawa_coins"] = coins - price
+	if not (player_profile.get("owned_cosmetics") is Array):
+		player_profile["owned_cosmetics"] = []
+	var rid: String = str(item["id"])
+	if not (rid in player_profile["owned_cosmetics"]):
+		player_profile["owned_cosmetics"].append(rid)
+	save_player_profile()
+	return {"ok": true, "spent": price, "item": item}
 
 func get_equipped_cosmetics() -> Dictionary:
-	var eq: Dictionary = DEFAULT_EQUIPPED_COSMETICS.duplicate(true)
-	if player_profile.get("equipped_cosmetics") is Dictionary:
-		var raw: Dictionary = player_profile["equipped_cosmetics"]
-		for s in COSMETIC_SLOTS:
-			var sk: String = str(s["id"])
-			var cid: String = str(raw.get(sk, eq.get(sk, "none")))
-			if cid == "none" or is_cosmetic_unlocked(cid):
-				eq[sk] = cid
-			else:
-				eq[sk] = "none"
-	return eq
+	var raw: Dictionary = player_profile.get("equipped_cosmetics", {}) if player_profile.get("equipped_cosmetics") is Dictionary else {}
+	return CustomizationCatalog.normalize_loadout(raw)
 
 func _save_current_char_outfit() -> void:
 	var ch := get_character(int(player_profile.get("avatar_index", 0)))
 	var cid := str(ch["char_id"])
 	if not (player_profile.get("char_outfits") is Dictionary):
 		player_profile["char_outfits"] = {}
-	player_profile["char_outfits"][cid] = get_equipped_cosmetics()
+	player_profile["char_outfits"][cid] = CustomizationCatalog.serialize_loadout(get_equipped_cosmetics())
 
 func _load_char_outfit_for_index(char_index: int) -> void:
 	var ch := get_character(char_index)
 	var cid := str(ch["char_id"])
 	var outfits: Dictionary = player_profile.get("char_outfits", {}) if player_profile.get("char_outfits") is Dictionary else {}
 	if outfits.has(cid) and outfits[cid] is Dictionary:
-		var saved: Dictionary = DEFAULT_EQUIPPED_COSMETICS.duplicate(true)
-		for k in outfits[cid]:
-			saved[k] = outfits[cid][k]
-		player_profile["equipped_cosmetics"] = saved
+		player_profile["equipped_cosmetics"] = CustomizationCatalog.serialize_loadout(CustomizationCatalog.normalize_loadout(outfits[cid]))
 	else:
-		player_profile["equipped_cosmetics"] = get_default_outfit_for_char(cid)
+		player_profile["equipped_cosmetics"] = CustomizationCatalog.serialize_loadout(get_default_outfit_for_char(cid))
 
-func equip_cosmetic(slot_id: String, cosmetic_id: String) -> bool:
+func equip_cosmetic(slot_id: String, cosmetic_id: String, variant_id: String = "", mirror_pair: bool = false) -> Dictionary:
 	if cosmetic_id != "none" and not is_cosmetic_unlocked(cosmetic_id):
-		return false
-	if not (player_profile.get("equipped_cosmetics") is Dictionary):
-		player_profile["equipped_cosmetics"] = DEFAULT_EQUIPPED_COSMETICS.duplicate(true)
-	player_profile["equipped_cosmetics"][slot_id] = cosmetic_id
+		return {"ok": false, "message": "Accessoire verrouillé !"}
+	var cur := get_equipped_cosmetics()
+	var res := CustomizationCatalog.apply_item_with_rules(cur, slot_id, cosmetic_id, variant_id)
+	var resolved: Dictionary = res["resolved"]
+	if mirror_pair:
+		var mslot := CustomizationCatalog.get_mirror_slot(slot_id)
+		if not mslot.is_empty():
+			var mid := CustomizationCatalog.get_mirror_item_id(cosmetic_id)
+			if mid == "none" or is_cosmetic_unlocked(mid):
+				var mres := CustomizationCatalog.apply_item_with_rules(resolved, mslot, mid, variant_id)
+				resolved = mres["resolved"]
+	player_profile["equipped_cosmetics"] = CustomizationCatalog.serialize_loadout(resolved)
 	_save_current_char_outfit()
 	save_player_profile()
-	return true
+	return {"ok": true, "message": str(res.get("message", "")), "removed_slots": res.get("removed_slots", [])}
+
+func set_cosmetic_variant(slot_id: String, variant_id: String, mirror_pair: bool = false) -> void:
+	var cur := get_equipped_cosmetics()
+	if not (cur.get("variants") is Dictionary):
+		cur["variants"] = {}
+	cur["variants"][slot_id] = variant_id
+	if mirror_pair:
+		var mslot := CustomizationCatalog.get_mirror_slot(slot_id)
+		if not mslot.is_empty():
+			cur["variants"][mslot] = variant_id
+	player_profile["equipped_cosmetics"] = CustomizationCatalog.serialize_loadout(cur)
+	_save_current_char_outfit()
+	save_player_profile()
+
+func set_custom_body_color(enabled: bool, primary_col: Color, accent_col: Color) -> void:
+	var cur := get_equipped_cosmetics()
+	cur["custom_color_enabled"] = enabled
+	cur["custom_color"] = primary_col
+	cur["custom_accent"] = accent_col
+	player_profile["equipped_cosmetics"] = CustomizationCatalog.serialize_loadout(cur)
+	_save_current_char_outfit()
+	save_player_profile()
+
+func equip_collection_set(set_id: String) -> Dictionary:
+	var col_set := CustomizationCatalog.get_collection_by_id(set_id)
+	if col_set.is_empty():
+		return {"ok": false, "equipped_count": 0, "locked_count": 0}
+	var cur := CustomizationCatalog.get_empty_loadout()
+	var pcs: Dictionary = col_set.get("pieces", {})
+	var vars: Dictionary = col_set.get("variants", {})
+	var eq_cnt := 0
+	var lock_cnt := 0
+	for sk in pcs:
+		var pid: String = str(pcs[sk])
+		var vid: String = str(vars.get(sk, ""))
+		if is_cosmetic_unlocked(pid):
+			var r := CustomizationCatalog.apply_item_with_rules(cur, sk, pid, vid)
+			cur = r["resolved"]
+			eq_cnt += 1
+		else:
+			lock_cnt += 1
+	player_profile["equipped_cosmetics"] = CustomizationCatalog.serialize_loadout(cur)
+	_save_current_char_outfit()
+	save_player_profile()
+	return {"ok": true, "equipped_count": eq_cnt, "locked_count": lock_cnt, "set_name": str(col_set.get("name", ""))}
+
+func get_saved_looks() -> Array[Dictionary]:
+	if not (player_profile.get("saved_looks") is Array) or (player_profile["saved_looks"] as Array).is_empty():
+		player_profile["saved_looks"] = CustomizationCatalog.get_default_saved_looks()
+	var out: Array[Dictionary] = []
+	for lk in player_profile["saved_looks"]:
+		if lk is Dictionary:
+			out.append(lk)
+	return out
+
+func save_current_to_look(look_index: int, custom_name: String = "") -> void:
+	var looks := get_saved_looks()
+	if look_index < 0 or look_index >= looks.size():
+		return
+	var ch := get_character(int(player_profile.get("avatar_index", 0)))
+	looks[look_index]["char_id"] = str(ch["char_id"])
+	looks[look_index]["cosmetics"] = CustomizationCatalog.serialize_loadout(get_equipped_cosmetics())
+	if not custom_name.strip_edges().is_empty():
+		looks[look_index]["name"] = custom_name.strip_edges().substr(0, 18)
+	player_profile["saved_looks"] = looks
+	save_player_profile()
+
+func rename_saved_look(look_index: int, new_name: String) -> void:
+	var looks := get_saved_looks()
+	if look_index < 0 or look_index >= looks.size():
+		return
+	var clean := new_name.strip_edges().substr(0, 18)
+	if not clean.is_empty():
+		looks[look_index]["name"] = clean
+		player_profile["saved_looks"] = looks
+		save_player_profile()
+
+func apply_saved_look(look_index: int) -> Dictionary:
+	var looks := get_saved_looks()
+	if look_index < 0 or look_index >= looks.size():
+		return {"ok": false}
+	var lk: Dictionary = looks[look_index]
+	var raw_cos: Dictionary = lk.get("cosmetics", {}) if lk.get("cosmetics") is Dictionary else {}
+	var norm := CustomizationCatalog.normalize_loadout(raw_cos)
+	# Only equip owned/unlocked items (never bypass unlock rules!)
+	for sm in CustomizationCatalog.SLOTS:
+		var sk: String = str(sm["id"])
+		var cid: String = str(norm.get(sk, "none"))
+		if cid != "none" and not is_cosmetic_unlocked(cid):
+			norm[sk] = "none"
+	player_profile["equipped_cosmetics"] = CustomizationCatalog.serialize_loadout(norm)
+	_save_current_char_outfit()
+	save_player_profile()
+	return {"ok": true, "name": str(lk.get("name", "Tenue"))}
 
 func get_unlocked_cosmetic_count() -> int:
 	var c := 0
-	for item in COSMETIC_CATALOG:
+	for item in CustomizationCatalog.get_all_items():
 		if is_cosmetic_unlocked(str(item["id"])):
 			c += 1
 	return c
 
 func get_default_outfit_for_char(p_char_id: String) -> Dictionary:
-	var out: Dictionary = DEFAULT_EQUIPPED_COSMETICS.duplicate(true)
-	if DEFAULT_CHAR_OUTFITS.has(p_char_id):
-		var preset: Dictionary = DEFAULT_CHAR_OUTFITS[p_char_id]
-		for k in preset:
-			out[k] = preset[k]
-	return out
+	var raw: Dictionary = DEFAULT_CHAR_OUTFITS.get(p_char_id, {})
+	var norm := CustomizationCatalog.normalize_loadout(raw)
+	norm["feet"] = "FEET_SNEAKER_CLASSIC_001"
+	norm["body_skin"] = "SKIN_VELVET_CLASSIC_001"
+	if p_char_id == "bleu":
+		norm["trail"] = "TRAIL_COMET_001"
+		norm["variants"]["trail"] = "blue"
+	elif p_char_id == "rouge":
+		norm["trail"] = "TRAIL_COMET_001"
+		norm["variants"]["trail"] = "fire"
+	elif p_char_id == "vert":
+		norm["trail"] = "TRAIL_COMET_001"
+		norm["variants"]["trail"] = "green"
+	elif p_char_id == "jaune":
+		norm["trail"] = "TRAIL_COMET_001"
+		norm["variants"]["trail"] = "violet"
+	return norm
 
 func get_bot_cosmetics_for_char(p_char_id: String) -> Dictionary:
 	return get_default_outfit_for_char(p_char_id)
@@ -2277,25 +2448,32 @@ func get_cosmetics_for_slot_index(slot_index: int) -> Dictionary:
 	if slot_index >= 0 and slot_index < slot_configs.size():
 		var cfg: Dictionary = slot_configs[slot_index]
 		if cfg.get("cosmetics") is Dictionary and not (cfg["cosmetics"] as Dictionary).is_empty():
-			return (cfg["cosmetics"] as Dictionary).duplicate(true)
+			return CustomizationCatalog.normalize_loadout(cfg["cosmetics"])
 		var ch := get_character(int(cfg["char_index"]))
 		var gen := get_default_outfit_for_char(str(ch["char_id"]))
 		cfg["cosmetics"] = gen
 		return gen.duplicate(true)
-	return DEFAULT_EQUIPPED_COSMETICS.duplicate(true)
+	return CustomizationCatalog.get_empty_loadout()
 
 func randomize_player_cosmetics() -> void:
-	var eq: Dictionary = DEFAULT_EQUIPPED_COSMETICS.duplicate(true)
+	var eq := CustomizationCatalog.get_empty_loadout()
 	var slot_probs := {
 		"hair": 0.65,
 		"head": 0.72,
 		"eyes": 0.70,
-		"audio": 0.50,
-		"bandana": 0.50,
-		"neck": 0.55,
-		"wrists": 0.55,
-		"back": 0.48,
-		"aura": 0.35,
+		"face": 0.25,
+		"audio": 0.45,
+		"neck": 0.60,
+		"chest": 0.45,
+		"left_hand": 0.40,
+		"left_wrist": 0.50,
+		"cape": 0.45,
+		"back_gear": 0.45,
+		"legs": 0.45,
+		"feet": 0.90,
+		"body_skin": 0.75,
+		"aura": 0.55,
+		"trail": 0.75,
 	}
 	for sk in slot_probs:
 		if randf() <= float(slot_probs[sk]):
@@ -2304,14 +2482,23 @@ func randomize_player_cosmetics() -> void:
 				if is_cosmetic_unlocked(str(it["id"])):
 					unlocked_items.append(it)
 			if not unlocked_items.is_empty():
-				eq[sk] = str(unlocked_items[randi() % unlocked_items.size()]["id"])
-	player_profile["equipped_cosmetics"] = eq
+				var pick: Dictionary = unlocked_items[randi() % unlocked_items.size()]
+				var vars: Array = pick.get("variants", [])
+				var vid: String = str(vars[randi() % vars.size()]["id"]) if not vars.is_empty() else "default"
+				var res := CustomizationCatalog.apply_item_with_rules(eq, sk, str(pick["id"]), vid)
+				eq = res["resolved"]
+				var mslot := CustomizationCatalog.get_mirror_slot(sk)
+				if not mslot.is_empty():
+					var mid := CustomizationCatalog.get_mirror_item_id(str(pick["id"]))
+					if is_cosmetic_unlocked(mid):
+						eq = CustomizationCatalog.apply_item_with_rules(eq, mslot, mid, vid)["resolved"]
+	player_profile["equipped_cosmetics"] = CustomizationCatalog.serialize_loadout(eq)
 	_save_current_char_outfit()
 	save_player_profile()
 
 func reset_player_cosmetics() -> void:
 	var ch := get_character(int(player_profile.get("avatar_index", 0)))
-	player_profile["equipped_cosmetics"] = get_default_outfit_for_char(str(ch["char_id"]))
+	player_profile["equipped_cosmetics"] = CustomizationCatalog.serialize_loadout(get_default_outfit_for_char(str(ch["char_id"])))
 	_save_current_char_outfit()
 	save_player_profile()
 
@@ -2379,15 +2566,17 @@ func record_match_rewards_ranked(human_rank: int, total_players: int, bonus_xp: 
 	record_stat("matches_played", 1)
 	var human_won := (human_rank == 1)
 	var xp_gain := compute_rank_xp(human_rank, total_players, 0, 0) + maxi(0, bonus_xp)
+	var coins_gain := 140 if human_won else (85 if human_rank == 2 else 50)
 	if human_won:
 		record_stat("wins", 1)
 	record_stat("xp", xp_gain)
+	player_profile["mawa_coins"] = get_mawa_coins() + coins_gain
 	var new_level := get_player_level()
 	var newly_unlocked: Array[Dictionary] = []
 	if new_level > old_level:
-		for item in COSMETIC_CATALOG:
+		for item in CustomizationCatalog.get_all_items():
 			var req_lvl: int = int(item.get("unlock_level", 1))
-			if req_lvl > old_level and req_lvl <= new_level:
+			if str(item.get("unlock_type", "free")) == "level" and req_lvl > old_level and req_lvl <= new_level:
 				newly_unlocked.append(item)
 		if not newly_unlocked.is_empty():
 			var names: Array[String] = []
@@ -2401,6 +2590,7 @@ func record_match_rewards_ranked(human_rank: int, total_players: int, bonus_xp: 
 	save_player_profile()
 	return {
 		"xp_gained": xp_gain,
+		"coins_gained": coins_gain,
 		"old_level": old_level,
 		"new_level": new_level,
 		"newly_unlocked": newly_unlocked,

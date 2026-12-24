@@ -77,18 +77,8 @@ const LOADING_TIPS: Array[String] = [
 	"Astuce : Les cases cadeaux (?) cachent Dynamite, Trou Noir, Banane et plus !",
 ]
 
-# Profil ("Compose ton style") refs
-var _prof_preview_3d: PawnPreview3D
-var _prof_char_name_lbl: Label
-var _prof_equipped_row: HBoxContainer
-var _prof_pseudo_edit: LineEdit
-var _prof_title_lbl: Label
-var _prof_level_lbl: Label
-var _prof_xp_bar: ProgressBar
-var _prof_tab: String = "head" # "color", "hair", "head", "eyes", "audio", "bandana", "neck", "wrists", "back", "aura", "emotes"
-var _prof_tab_btns: Dictionary = {}
-var _prof_items_grid: GridContainer
-var _prof_stat_labels: Dictionary = {}
+# Profil / Master Customization Studio ref
+var _custom_studio: CustomizationStudio
 
 # Collection refs
 var _col_tab: String = "trophees"
@@ -482,7 +472,7 @@ func _build_home_view() -> Control:
 	vbox.add_child(tab_bar)
 
 	var tab_specs := [
-		["PROFIL", "res://assets/ui/icon_profile.png", UITheme.COL_CYAN_BTN, UITheme.COL_CYAN_TOP, ScreenView.PROFIL],
+		["STYLE 3D", "res://assets/ui/icon_profile.png", UITheme.COL_CYAN_BTN, UITheme.COL_CYAN_TOP, ScreenView.PROFIL],
 		["COLLECTION", "res://assets/ui/icon_trophy.png", UITheme.COL_GREEN_BTN, UITheme.COL_GREEN_TOP, ScreenView.COLLECTION],
 		["RÈGLES", "res://assets/ui/icon_rules_book.png", UITheme.COL_PINK_BTN, UITheme.COL_PINK_TOP, ScreenView.RULES],
 	]
@@ -1755,548 +1745,34 @@ func _build_profil_view() -> Control:
 
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 24)
-	margin.add_theme_constant_override("margin_right", 24)
-	margin.add_theme_constant_override("margin_top", 10)
-	margin.add_theme_constant_override("margin_bottom", 12)
+	margin.add_theme_constant_override("margin_left", 16)
+	margin.add_theme_constant_override("margin_right", 16)
+	margin.add_theme_constant_override("margin_top", 8)
+	margin.add_theme_constant_override("margin_bottom", 8)
 	root.add_child(margin)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 8)
+	vbox.add_theme_constant_override("separation", 6)
 	margin.add_child(vbox)
 
 	vbox.add_child(_make_subscreen_topbar(func(): _switch_view(ScreenView.HOME)))
-	vbox.add_child(UITheme.make_banner_header("COMPOSE", "TON STYLE", 28))
 
-	var cols := HBoxContainer.new()
-	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cols.add_theme_constant_override("separation", 16)
-	vbox.add_child(cols)
-
-	# --- LEFT: LIVE 3D ROTATABLE CHARACTER STUDIO + PSEUDO + XP ---
-	var left_card := PanelContainer.new()
-	left_card.custom_minimum_size = Vector2(396, 0)
-	left_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left_card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
-		UITheme.COL_PANEL_BG, UITheme.COL_BORDER_GOLD, 22, 3, 16, 10, 10
-	))
-	cols.add_child(left_card)
-
-	var lv := VBoxContainer.new()
-	lv.alignment = BoxContainer.ALIGNMENT_CENTER
-	lv.add_theme_constant_override("separation", 6)
-	left_card.add_child(lv)
-
-	_prof_char_name_lbl = Label.new()
-	_prof_char_name_lbl.text = "BlueMaster • Mascotte Bleue"
-	_prof_char_name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UITheme.apply_label_style(_prof_char_name_lbl, 16, Color(1.0, 0.90, 0.42), true, 3)
-	lv.add_child(_prof_char_name_lbl)
-
-	var preview_row := HBoxContainer.new()
-	preview_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	preview_row.add_theme_constant_override("separation", 8)
-	lv.add_child(preview_row)
-
-	var prev_btn := Button.new()
-	prev_btn.text = "←"
-	prev_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	UITheme.style_circle_button(prev_btn, 44)
-	prev_btn.pressed.connect(func():
-		AudioManager.play_sfx("click")
-		var idx := posmod(int(GameState.player_profile.get("avatar_index", 0)) - 1, GameState.CHARACTERS.size())
-		GameState.set_slot0_character(idx)
-		GameState.save_player_profile()
-		_refresh_all_views()
-		if _prof_preview_3d != null:
-			_prof_preview_3d.play_equip_reaction("happy")
+	_custom_studio = CustomizationStudio.new()
+	_custom_studio.profile_changed.connect(func():
+		_refresh_home()
 	)
-	preview_row.add_child(prev_btn)
-
-	var stage_holder := Control.new()
-	stage_holder.custom_minimum_size = Vector2(236, 214)
-	stage_holder.clip_contents = true
-	preview_row.add_child(stage_holder)
-
-	var mini_podium := TextureRect.new()
-	if ResourceLoader.exists("res://assets/ui/podium_stage.png"):
-		mini_podium.texture = load("res://assets/ui/podium_stage.png")
-	mini_podium.position = Vector2(-12, 136)
-	mini_podium.size = Vector2(260, 82)
-	mini_podium.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	mini_podium.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	mini_podium.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	stage_holder.add_child(mini_podium)
-
-	_prof_preview_3d = PawnPreview3D.new()
-	_prof_preview_3d.configure_preview(340, true)
-	_prof_preview_3d.position = Vector2(15, 2)
-	_prof_preview_3d.size = Vector2(206, 206)
-	stage_holder.add_child(_prof_preview_3d)
-
-	var next_btn := Button.new()
-	next_btn.text = "→"
-	next_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	UITheme.style_circle_button(next_btn, 44)
-	next_btn.pressed.connect(func():
-		AudioManager.play_sfx("click")
-		var idx := posmod(int(GameState.player_profile.get("avatar_index", 0)) + 1, GameState.CHARACTERS.size())
-		GameState.set_slot0_character(idx)
-		GameState.save_player_profile()
-		_refresh_all_views()
-		if _prof_preview_3d != null:
-			_prof_preview_3d.play_equip_reaction("happy")
+	_custom_studio.toast_requested.connect(func(msg: String):
+		_show_toast(msg)
 	)
-	preview_row.add_child(next_btn)
-
-	var spin_hint := Label.new()
-	spin_hint.text = "Glisse sur le perso pour tourner à 360°"
-	spin_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UITheme.apply_label_style(spin_hint, 12, Color(0.76, 0.88, 1.0, 0.92), false, 1)
-	lv.add_child(spin_hint)
-
-	# Quick style actions: Aléatoire + Réinitialiser
-	var style_act_row := HBoxContainer.new()
-	style_act_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	style_act_row.add_theme_constant_override("separation", 10)
-	lv.add_child(style_act_row)
-
-	var rand_btn := Button.new()
-	rand_btn.text = "ALÉATOIRE"
-	rand_btn.custom_minimum_size = Vector2(146, 36)
-	UITheme.style_cyan_button(rand_btn, 14, 16)
-	rand_btn.pressed.connect(func():
-		AudioManager.play_sfx("gift")
-		GameState.randomize_player_cosmetics()
-		_refresh_all_views()
-		if _prof_preview_3d != null:
-			_prof_preview_3d.play_equip_reaction("happy")
-		_show_toast("Style aléatoire composé !")
-	)
-	style_act_row.add_child(rand_btn)
-
-	var clear_btn := Button.new()
-	clear_btn.text = "DÉFAUT"
-	clear_btn.custom_minimum_size = Vector2(118, 36)
-	UITheme.style_purple_button(clear_btn, 14, 16)
-	clear_btn.pressed.connect(func():
-		AudioManager.play_sfx("click")
-		GameState.reset_player_cosmetics()
-		_refresh_all_views()
-		if _prof_preview_3d != null:
-			_prof_preview_3d.reset_rotation()
-		_show_toast("Style d'origine rétabli !")
-	)
-	style_act_row.add_child(clear_btn)
-
-	_prof_equipped_row = HBoxContainer.new()
-	_prof_equipped_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_prof_equipped_row.add_theme_constant_override("separation", 4)
-	_prof_equipped_row.custom_minimum_size = Vector2(0, 28)
-	lv.add_child(_prof_equipped_row)
-
-	_prof_pseudo_edit = LineEdit.new()
-	_prof_pseudo_edit.placeholder_text = "Ton pseudo..."
-	_prof_pseudo_edit.max_length = 16
-	_prof_pseudo_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_prof_pseudo_edit.custom_minimum_size = Vector2(240, 38)
-	_prof_pseudo_edit.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	lv.add_child(_prof_pseudo_edit)
-
-	var badge_row := HBoxContainer.new()
-	badge_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	badge_row.add_theme_constant_override("separation", 8)
-	lv.add_child(badge_row)
-
-	var title_pill := PanelContainer.new()
-	title_pill.add_theme_stylebox_override("panel", UITheme.make_panel_style(
-		Color(0.26, 0.12, 0.58, 0.95), UITheme.COL_BORDER_GOLD, 14, 2, 10, 4, 3
-	))
-	badge_row.add_child(title_pill)
-	_prof_title_lbl = Label.new()
-	_prof_title_lbl.text = "Maître du Labyrinthe"
-	UITheme.apply_label_style(_prof_title_lbl, 13, Color(1.0, 0.90, 0.45), true, 2)
-	title_pill.add_child(_prof_title_lbl)
-
-	var lvl_pill := PanelContainer.new()
-	lvl_pill.add_theme_stylebox_override("panel", UITheme.make_panel_style(
-		Color(0.14, 0.34, 0.68, 0.95), UITheme.COL_CYAN_TOP, 14, 2, 10, 4, 3
-	))
-	badge_row.add_child(lvl_pill)
-	_prof_level_lbl = Label.new()
-	_prof_level_lbl.text = "Niv. 2 • 250 XP"
-	UITheme.apply_label_style(_prof_level_lbl, 13, Color.WHITE, true, 2)
-	lvl_pill.add_child(_prof_level_lbl)
-
-	_prof_xp_bar = ProgressBar.new()
-	_prof_xp_bar.min_value = 0
-	_prof_xp_bar.max_value = 250
-	_prof_xp_bar.value = 120
-	_prof_xp_bar.show_percentage = false
-	_prof_xp_bar.custom_minimum_size = Vector2(260, 12)
-	_prof_xp_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	lv.add_child(_prof_xp_bar)
-
-	# --- RIGHT: MODULAR BODY-PART CUSTOMIZER + COMPACT STATS ---
-	var right_col := VBoxContainer.new()
-	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right_col.add_theme_constant_override("separation", 8)
-	cols.add_child(right_col)
-
-	var pers_card := PanelContainer.new()
-	pers_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	pers_card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
-		UITheme.COL_PANEL_BG, UITheme.COL_BORDER_PURPLE, 22, 3, 14, 10, 8
-	))
-	right_col.add_child(pers_card)
-
-	var psv := VBoxContainer.new()
-	psv.add_theme_constant_override("separation", 8)
-	pers_card.add_child(psv)
-
-	var tabs_grid := GridContainer.new()
-	tabs_grid.columns = 6
-	tabs_grid.add_theme_constant_override("h_separation", 6)
-	tabs_grid.add_theme_constant_override("v_separation", 6)
-	psv.add_child(tabs_grid)
-	_prof_tab_btns.clear()
-	for tspec in [
-		["color", "Couleur"],
-		["hair", "Coiffure"],
-		["head", "Chapeaux"],
-		["eyes", "Lunettes"],
-		["audio", "Audio"],
-		["bandana", "Bandanas"],
-		["neck", "Bijoux"],
-		["wrists", "Bracelets"],
-		["back", "Capes"],
-		["aura", "Effets"],
-		["emotes", "Emotes"],
-	]:
-		var tb := Button.new()
-		tb.text = tspec[1]
-		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tb.custom_minimum_size = Vector2(0, 34)
-		var tk: String = tspec[0]
-		tb.pressed.connect(func():
-			AudioManager.play_sfx("click")
-			_prof_tab = tk
-			_refresh_profil()
-		)
-		tabs_grid.add_child(tb)
-		_prof_tab_btns[tk] = tb
-
-	var items_scroll := ScrollContainer.new()
-	items_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	items_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	items_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	psv.add_child(items_scroll)
-
-	_prof_items_grid = GridContainer.new()
-	_prof_items_grid.columns = 4
-	_prof_items_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_prof_items_grid.add_theme_constant_override("h_separation", 8)
-	_prof_items_grid.add_theme_constant_override("v_separation", 8)
-	items_scroll.add_child(_prof_items_grid)
-
-	# Compact Stats & Actions bar at bottom of right column
-	var stats_card := PanelContainer.new()
-	stats_card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
-		UITheme.COL_PANEL_BG, UITheme.COL_BORDER_PURPLE, 18, 2, 12, 8, 6
-	))
-	right_col.add_child(stats_card)
-
-	var st_row := HBoxContainer.new()
-	st_row.add_theme_constant_override("separation", 10)
-	stats_card.add_child(st_row)
-
-	var stat_defs := [
-		["matches_played", "Parties"],
-		["wins", "Victoires"],
-		["traps_placed", "Pièges"],
-	]
-	_prof_stat_labels.clear()
-	for sd in stat_defs:
-		var lbl := Label.new()
-		lbl.text = "%s : 0" % sd[1]
-		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		UITheme.apply_label_style(lbl, 14, Color(1.0, 0.94, 0.72), true, 2)
-		st_row.add_child(lbl)
-		_prof_stat_labels[sd[0]] = {"label": lbl, "title": sd[1]}
-
-	var hist_btn := Button.new()
-	hist_btn.text = "HISTORIQUE"
-	hist_btn.custom_minimum_size = Vector2(138, 36)
-	UITheme.style_cyan_button(hist_btn, 13, 16)
-	hist_btn.pressed.connect(func():
-		AudioManager.play_sfx("click")
+	_custom_studio.history_requested.connect(func():
 		_open_history_modal()
 	)
-	st_row.add_child(hist_btn)
-
-	var save_btn := Button.new()
-	save_btn.text = "SAUVEGARDER"
-	save_btn.custom_minimum_size = Vector2(180, 40)
-	UITheme.style_gold_button(save_btn, 18, 20)
-	save_btn.pressed.connect(func():
-		AudioManager.play_sfx("gift")
-		var new_ps := _prof_pseudo_edit.text.strip_edges()
-		if not new_ps.is_empty():
-			GameState.player_profile["pseudo"] = new_ps.substr(0, 16)
-		GameState.save_player_profile()
-		_refresh_all_views()
-		_show_toast("Style & profil sauvegardés !")
-	)
-	st_row.add_child(save_btn)
-
+	vbox.add_child(_custom_studio)
 	return root
 
 func _refresh_profil() -> void:
-	var ch := GameState.get_character(int(GameState.player_profile.get("avatar_index", 0)))
-	var equipped := GameState.get_equipped_cosmetics()
-	if _prof_char_name_lbl != null:
-		_prof_char_name_lbl.text = "%s • %s" % [str(ch["name"]), str(ch["title"])]
-	if _prof_preview_3d != null:
-		_prof_preview_3d.set_preview_character(str(ch["char_id"]), equipped, false, true)
-	if _prof_equipped_row != null:
-		for c in _prof_equipped_row.get_children():
-			c.queue_free()
-		var any_eq := false
-		for slot_info in GameState.COSMETIC_SLOTS:
-			var cid: String = str(equipped.get(str(slot_info["id"]), "none"))
-			if cid == "none" or cid.is_empty():
-				continue
-			var citem := GameState.get_cosmetic_by_id(cid)
-			if citem.is_empty():
-				continue
-			any_eq = true
-			var pill := PanelContainer.new()
-			pill.tooltip_text = "%s : %s" % [str(slot_info["label"]), str(citem.get("name", ""))]
-			pill.add_theme_stylebox_override("panel", UITheme.make_panel_style(
-				Color(0.20, 0.12, 0.46, 0.94), UITheme.COL_BORDER_GOLD, 9, 2, 4, 2, 2
-			))
-			var ico := TextureRect.new()
-			if ResourceLoader.exists(str(citem.get("icon", ""))):
-				ico.texture = load(str(citem["icon"]))
-			ico.custom_minimum_size = Vector2(20, 20)
-			ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			pill.add_child(ico)
-			_prof_equipped_row.add_child(pill)
-		if not any_eq:
-			var style_lbl := Label.new()
-			style_lbl.text = "Aucun accessoire équipé"
-			UITheme.apply_label_style(style_lbl, 12, Color(0.84, 0.88, 1.0, 0.85), false, 1)
-			_prof_equipped_row.add_child(style_lbl)
-	if _prof_pseudo_edit.text.is_empty() or _current_view != ScreenView.PROFIL:
-		_prof_pseudo_edit.text = GameState.get_player_pseudo()
-	_prof_title_lbl.text = str(GameState.player_profile.get("title", "Maître du Labyrinthe"))
-	var xp := int(GameState.player_profile.get("xp", 250))
-	_prof_level_lbl.text = "Niv. %d • %d XP" % [GameState.get_player_level(), xp]
-	_prof_xp_bar.value = xp % 250
-
-	for tk in _prof_tab_btns:
-		var b: Button = _prof_tab_btns[tk]
-		if tk == _prof_tab:
-			UITheme.style_gold_button(b, 13, 12)
-		else:
-			UITheme.style_button(b, Color(0.14, 0.08, 0.34), Color(0.42, 0.30, 0.78), 12, 13)
-
-	for c in _prof_items_grid.get_children():
-		c.queue_free()
-
-	if _prof_tab == "color":
-		var sel := int(GameState.player_profile.get("avatar_index", 0))
-		for i in range(GameState.CHARACTERS.size()):
-			var cinfo := GameState.CHARACTERS[i]
-			var b := Button.new()
-			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			b.custom_minimum_size = Vector2(0, 96)
-			b.tooltip_text = "%s — %s" % [str(cinfo["name"]), str(cinfo["style_label"])]
-			UITheme.style_button(b, Color(0.24, 0.14, 0.56) if i == sel else Color(0.16, 0.09, 0.36), UITheme.COL_BORDER_GOLD if i == sel else Color(cinfo["color"].r, cinfo["color"].g, cinfo["color"].b, 0.80), 14, 12)
-
-			var cv := VBoxContainer.new()
-			cv.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-			cv.alignment = BoxContainer.ALIGNMENT_CENTER
-			cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			cv.add_theme_constant_override("separation", 4)
-			b.add_child(cv)
-
-			var av_ico := TextureRect.new()
-			if ResourceLoader.exists(str(cinfo["avatar"])):
-				av_ico.texture = load(str(cinfo["avatar"]))
-			av_ico.custom_minimum_size = Vector2(54, 54)
-			av_ico.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-			av_ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			av_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			av_ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			cv.add_child(av_ico)
-
-			var nl := Label.new()
-			nl.text = str(cinfo["name"])
-			nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			nl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			UITheme.apply_label_style(nl, 12, Color(1.0, 0.92, 0.42) if i == sel else Color.WHITE, true, 2)
-			cv.add_child(nl)
-
-			var idx_copy := i
-			b.pressed.connect(func():
-				AudioManager.play_sfx("click")
-				GameState.set_slot0_character(idx_copy)
-				GameState.save_player_profile()
-				_refresh_all_views()
-				if _prof_preview_3d != null:
-					_prof_preview_3d.play_equip_reaction("happy")
-			)
-			_prof_items_grid.add_child(b)
-	elif _prof_tab == "emotes":
-		var sel_em := int(GameState.player_profile.get("favorite_emote", 0))
-		for i in range(GameState.EMOTES.size()):
-			var em := GameState.EMOTES[i]
-			var b := Button.new()
-			b.text = em["text"]
-			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			b.custom_minimum_size = Vector2(0, 96)
-			var ep := GameState.get_expression_path(ch["char_id"], em["expr"])
-			if ResourceLoader.exists(ep):
-				b.icon = load(ep)
-				b.expand_icon = true
-			UITheme.style_button(b, Color(0.24, 0.14, 0.56) if i == sel_em else Color(0.16, 0.09, 0.36), UITheme.COL_BORDER_GOLD if i == sel_em else Color(0.45, 0.34, 0.80), 14, 14)
-			b.pressed.connect(func():
-				AudioManager.play_gibberish(ch["char_id"], em["expr"])
-				GameState.player_profile["favorite_emote"] = i
-				GameState.save_player_profile()
-				_refresh_profil()
-				if _prof_preview_3d != null:
-					_prof_preview_3d.play_equip_reaction(str(em["expr"]))
-			)
-			_prof_items_grid.add_child(b)
-	else:
-		# Modular body-part & accessory selector!
-		var slot_id: String = _prof_tab
-		var cur_equipped: String = str(equipped.get(slot_id, "none"))
-
-		# "Aucun" (Unequip) option
-		var none_btn := Button.new()
-		none_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		none_btn.custom_minimum_size = Vector2(0, 102)
-		var is_none := (cur_equipped == "none")
-		UITheme.style_button(none_btn, Color(0.26, 0.14, 0.58) if is_none else Color(0.15, 0.08, 0.34), UITheme.COL_BORDER_GOLD if is_none else Color(0.45, 0.34, 0.80), 14, 14)
-		var nv_none := VBoxContainer.new()
-		nv_none.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		nv_none.alignment = BoxContainer.ALIGNMENT_CENTER
-		nv_none.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		none_btn.add_child(nv_none)
-		var x_lbl := Label.new()
-		x_lbl.text = "✕"
-		x_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		x_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		UITheme.apply_label_style(x_lbl, 24, Color(0.86, 0.84, 1.0), true, 2)
-		nv_none.add_child(x_lbl)
-		var none_lbl := Label.new()
-		none_lbl.text = "Aucun"
-		none_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		none_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		UITheme.apply_label_style(none_lbl, 13, Color(1.0, 0.92, 0.36) if is_none else Color.WHITE, true, 2)
-		nv_none.add_child(none_lbl)
-		none_btn.pressed.connect(func():
-			AudioManager.play_sfx("click")
-			GameState.equip_cosmetic(slot_id, "none")
-			_refresh_all_views()
-		)
-		_prof_items_grid.add_child(none_btn)
-
-		for item in GameState.get_cosmetics_for_slot(slot_id):
-			var cid: String = str(item["id"])
-			var req_lvl: int = int(item.get("unlock_level", 1))
-			var unlocked := GameState.is_cosmetic_unlocked(cid)
-			var is_sel := (cur_equipped == cid)
-
-			var card_btn := Button.new()
-			card_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			card_btn.custom_minimum_size = Vector2(0, 102)
-			card_btn.tooltip_text = str(item.get("desc", ""))
-			var bg_c: Color = Color(0.26, 0.14, 0.58) if is_sel else (Color(0.17, 0.10, 0.38) if unlocked else Color(0.13, 0.12, 0.22))
-			var item_col: Color = item.get("color", Color(0.55, 0.44, 0.90))
-			var item_col2: Color = item.get("color2", item_col.lightened(0.25))
-			var bd_c: Color = UITheme.COL_BORDER_GOLD if is_sel else (item_col if unlocked else Color(0.42, 0.40, 0.54))
-			UITheme.style_button(card_btn, bg_c, bd_c, 14, 12)
-
-			var iv := VBoxContainer.new()
-			iv.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-			iv.alignment = BoxContainer.ALIGNMENT_CENTER
-			iv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			iv.add_theme_constant_override("separation", 3)
-			card_btn.add_child(iv)
-
-			var top_visual := HBoxContainer.new()
-			top_visual.alignment = BoxContainer.ALIGNMENT_CENTER
-			top_visual.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			top_visual.add_theme_constant_override("separation", 6)
-			iv.add_child(top_visual)
-
-			var ico := TextureRect.new()
-			var ico_path: String = str(item["icon"]) if unlocked else "res://assets/ui/icon_lock.png"
-			if ResourceLoader.exists(ico_path):
-				ico.texture = load(ico_path)
-			ico.custom_minimum_size = Vector2(34, 34)
-			ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			top_visual.add_child(ico)
-
-			if unlocked:
-				var sw := PanelContainer.new()
-				sw.custom_minimum_size = Vector2(20, 20)
-				sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-				sw.mouse_filter = Control.MOUSE_FILTER_IGNORE
-				sw.add_theme_stylebox_override("panel", UITheme.make_panel_style(
-					item_col, item_col2, 10, 3, 0, 0, 0
-				))
-				top_visual.add_child(sw)
-
-			var nl := Label.new()
-			nl.text = str(item["name"])
-			nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			nl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			UITheme.apply_label_style(nl, 11, Color.WHITE if unlocked else Color(0.70, 0.70, 0.80), true, 2)
-			iv.add_child(nl)
-
-			var sub := Label.new()
-			sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			if is_sel:
-				sub.text = "✓ ÉQUIPÉ"
-				UITheme.apply_label_style(sub, 10, Color(1.0, 0.90, 0.28), true, 2)
-			elif unlocked:
-				sub.text = "Libre" if req_lvl <= 1 else ("Niv. %d" % req_lvl)
-				UITheme.apply_label_style(sub, 10, Color(0.58, 1.0, 0.72), false, 1)
-			else:
-				sub.text = "🔒 Niv. %d" % req_lvl
-				UITheme.apply_label_style(sub, 10, Color(1.0, 0.62, 0.44), true, 1)
-			iv.add_child(sub)
-
-			card_btn.pressed.connect(func():
-				if unlocked:
-					AudioManager.play_sfx("gift")
-					GameState.equip_cosmetic(slot_id, cid)
-					_refresh_all_views()
-					if _prof_preview_3d != null:
-						_prof_preview_3d.play_equip_reaction("happy")
-					_show_toast("%s équipé !" % str(item["name"]))
-				else:
-					AudioManager.play_sfx("click")
-					_show_toast("Débloqué au Niveau %d (%d XP) — Joue des parties pour progresser !" % [req_lvl, GameState.get_xp_for_level(req_lvl)])
-			)
-			_prof_items_grid.add_child(card_btn)
-
-	for k in _prof_stat_labels:
-		var entry: Dictionary = _prof_stat_labels[k]
-		var val := GameState.get_stat_value(k)
-		entry["label"].text = "%s : %d" % [entry["title"], val]
+	if _custom_studio != null:
+		_custom_studio.refresh_studio()
 
 # ==============================================================================
 # 4. COLLECTION & RÉCOMPENSES SCREEN
@@ -2461,10 +1937,11 @@ func _refresh_collection() -> void:
 		UITheme.apply_label_style(nl, 16, Color.WHITE if unlocked else Color(0.74, 0.74, 0.82), true, 3)
 		iv.add_child(nl)
 
-		var cos_id: String = str(item.get("cosmetic_id", ""))
+		var raw_cos_id: String = str(item.get("cosmetic_id", ""))
+		var cos_id: String = CustomizationCatalog.resolve_id(raw_cos_id) if not raw_cos_id.is_empty() else ""
 		if unlocked and not cos_id.is_empty():
 			var cinfo := GameState.get_cosmetic_by_id(cos_id)
-			var cslot: String = str(cinfo.get("slot", "head"))
+			var cslot: String = str(cinfo.get("slot", "headwear"))
 			var is_eq: bool = (str(equipped.get(cslot, "none")) == cos_id)
 			var eq_btn := Button.new()
 			eq_btn.text = "✓ ÉQUIPÉ" if is_eq else "ÉQUIPER"
@@ -2612,7 +2089,7 @@ func _build_rules_view() -> Control:
 	_rules_mystery_panel = m_grid
 
 	var mystery_defs := [
-		["Fumigène Ninja", "res://assets/ui/icon_ninja.png", Color(0.62, 0.45, 1.0), "Rend ton pion furtif et semi-transparent pendant 3 tours."],
+		["Fumigène Ninja", "res://assets/ui/icon_ninja.png", Color(0.68, 0.42, 1.0), "Disparais totalement de l'arène ! Seul toi vois ton pion pendant 3 mouvements avant de réapparaître !"],
 		["Peau de Banane", "res://assets/ui/icon_banana.png", Color(1.0, 0.84, 0.15), "Fait glisser le prochain rival de 3 cases en arrière !"],
 		["Trou Noir", "res://assets/ui/icon_blackhole.png", Color(0.78, 0.26, 1.0), "Téléporte le rival qui marche dessus sur son bord de départ."],
 		["Mur Laser", "res://assets/ui/icon_wall.png", Color(0.18, 0.88, 1.0), "Pose une barrière néon infranchissable pour détourner l'adversaire."],
