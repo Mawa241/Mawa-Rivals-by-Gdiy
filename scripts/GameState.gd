@@ -318,7 +318,7 @@ const POWERS: Dictionary = {
 		"id": "blackhole",
 		"name": "Trou Noir",
 		"short_name": "Trou Noir",
-		"desc": "Piège une case : renvoie le prochain rival sur son bord de départ !",
+		"desc": "Piège une case : aspire le prochain rival jusqu'à 5 cases vers son camp de départ !",
 		"icon": "res://assets/ui/icon_blackhole.png",
 		"target": "tile",
 		"color": Color(0.78, 0.26, 1.0),
@@ -327,7 +327,7 @@ const POWERS: Dictionary = {
 		"id": "swap",
 		"name": "Échange",
 		"short_name": "Échange",
-		"desc": "Échange instantanément ta position avec le rival de ton choix !",
+		"desc": "Échange ta position avec un rival (les joueurs à 1 case de la victoire sont protégés) !",
 		"icon": "res://assets/ui/icon_swap.png",
 		"target": "rival",
 		"color": Color(0.18, 0.88, 0.98),
@@ -350,15 +350,34 @@ const POWERS: Dictionary = {
 		"target": "tile",
 		"color": Color(0.14, 0.88, 0.82),
 	},
+	"laser_wall": {
+		"id": "laser_wall",
+		"name": "Mur Laser",
+		"short_name": "Mur Laser",
+		"desc": "Pose gratuitement une barrière néon indestructible au Marteau pendant 3 tours !",
+		"icon": "res://assets/ui/icon_wall.png",
+		"target": "laser_wall",
+		"color": Color(0.12, 0.92, 1.0),
+	},
 }
 
-# Weight action-packed powers nicely
+# Weight action-packed powers nicely (all 8 Mystery Powers!)
 const POWER_KEYS: Array[String] = [
 	"hammer", "hammer",
 	"dynamite", "dynamite",
 	"turret", "turret",
+	"laser_wall", "laser_wall",
 	"banana", "blackhole", "swap", "ninja"
 ]
+
+const BOT_DIFFICULTIES: Dictionary = {
+	"detente": {"id": "detente", "label": "Détente", "skill": 0.32, "depth2": false, "wall_mult": 0.55, "trap_mult": 0.60, "color": Color(0.14, 0.84, 0.36)},
+	"rival": {"id": "rival", "label": "Rival", "skill": 0.65, "depth2": false, "wall_mult": 0.88, "trap_mult": 0.85, "color": Color(0.14, 0.78, 1.0)},
+	"stratege": {"id": "stratege", "label": "Stratège", "skill": 0.88, "depth2": true, "wall_mult": 1.08, "trap_mult": 1.00, "color": Color(0.76, 0.30, 1.0)},
+	"legende": {"id": "legende", "label": "Légende", "skill": 1.00, "depth2": true, "wall_mult": 1.25, "trap_mult": 1.15, "color": Color(1.0, 0.72, 0.08)},
+}
+
+const COLORBLIND_SYMBOLS: Array[String] = ["●", "▲", "◆", "★"]
 
 const EMOTES: Array[Dictionary] = [
 	{"text": "Hahaha !", "expr": "happy"},
@@ -1881,12 +1900,15 @@ const DEFAULT_APP_SETTINGS: Dictionary = {
 	"chatter_level": "equilibre",
 	"character_voices": true,
 	"fx_quality": "high",
+	"bot_difficulty": "stratege",
 }
 
 signal dialogue_settings_changed
 signal profile_loaded
+signal settings_changed
 
 var game_mode: String = "local" # "local", "ranked", or "salon"
+var bot_difficulty: String = "stratege"
 var player_count: int = 4
 var slot_configs: Array[Dictionary] = []
 
@@ -2095,7 +2117,11 @@ func _load_profiles() -> void:
 		var fxq := str(sraw.get("fx_quality", "high"))
 		if fxq in ["low", "medium", "high"]:
 			sdata["fx_quality"] = fxq
+		var bdiff := str(sraw.get("bot_difficulty", "stratege"))
+		if BOT_DIFFICULTIES.has(bdiff):
+			sdata["bot_difficulty"] = bdiff
 	app_settings = sdata
+	bot_difficulty = str(app_settings.get("bot_difficulty", "stratege"))
 	_sync_audio_from_settings()
 
 	var hres: Dictionary = await PillowfortStorage.get_value("match_history", null)
@@ -2129,10 +2155,34 @@ func save_app_settings() -> void:
 	app_settings["sfx_volume"] = sfx_volume
 	app_settings["chatter_level"] = chatter_level
 	app_settings["character_voices"] = character_voices_enabled
+	app_settings["bot_difficulty"] = bot_difficulty
 	PillowfortStorage.set_value("app_settings", app_settings.duplicate(true))
 	if AudioManager != null:
 		AudioManager.apply_audio_settings()
 	dialogue_settings_changed.emit()
+	settings_changed.emit()
+
+func get_bot_difficulty_profile() -> Dictionary:
+	return BOT_DIFFICULTIES.get(bot_difficulty, BOT_DIFFICULTIES["stratege"])
+
+func set_bot_difficulty(diff_id: String) -> void:
+	if BOT_DIFFICULTIES.has(diff_id):
+		bot_difficulty = diff_id
+		app_settings["bot_difficulty"] = diff_id
+		save_app_settings()
+
+func is_colorblind_enabled() -> bool:
+	return bool(app_settings.get("colorblind_mode", false))
+
+func get_colorblind_symbol(player_id: int) -> String:
+	return COLORBLIND_SYMBOLS[posmod(player_id, COLORBLIND_SYMBOLS.size())]
+
+func trigger_haptic(duration_ms: int = 24) -> void:
+	if not bool(app_settings.get("vibrations", true)):
+		return
+	if DisplayServer.get_name() == "headless":
+		return
+	Input.vibrate_handheld(clampi(duration_ms, 8, 120))
 
 func get_unread_notification_count() -> int:
 	var c := 0

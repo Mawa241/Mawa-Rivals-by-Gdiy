@@ -221,7 +221,7 @@ func _build() -> void:
 		GameState.app_settings["large_text"] = not bool(GameState.app_settings.get("large_text", false))
 		_sync_from_state()
 	)
-	_fx_qual_btn = _add_toggle_row(rv, "Qualité VFX 3D", func():
+	_fx_qual_btn = _add_toggle_row(rv, "Graphismes & VFX", func():
 		var cur_q := str(GameState.app_settings.get("fx_quality", "high"))
 		var nxt_q := "medium" if cur_q == "high" else ("low" if cur_q == "medium" else "high")
 		GameState.app_settings["fx_quality"] = nxt_q

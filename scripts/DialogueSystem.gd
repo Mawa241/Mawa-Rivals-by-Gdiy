@@ -92,6 +92,38 @@ const PERSONALITIES: Dictionary = {
 # Keys: event_key -> role ("actor", "victim", "observer") -> archetype -> lines
 # ==============================================================================
 const CONTEXTUAL_LINES: Dictionary = {
+	"laser_wall_block": {
+		"actor": {
+			"cool":      ["Mur Laser !", "Haute tension !", "Indestructible !"],
+			"fiery":     ["LASER VERROUILLÉ !", "ZAP ! BLOQUÉ !", "CASSE ÇA !"],
+			"sneaky":    ["Barrière laser…", "Marteau inutile…", "3 tours d'enfer."],
+			"clown":     ["BZZT ! Un laser !", "Pas touche, ça pique !", "Mur néon !"],
+			"grumpy":    ["Laser posé.", "Essaie de casser.", "Route grillée."],
+			"bubbly":    ["Joli laser !", "BZZT, fermé !", "Trop stylé !"],
+			"gentleman": ["Barrière laser.", "Haute technologie.", "Inviolable."],
+			"diva":      ["Laser VIP !", "Trop brillant !", "Accès interdit !"],
+		},
+		"victim": {
+			"cool":      ["Un Mur Laser ?!", "Mon marteau sert à rien !", "3 tours ?!"],
+			"fiery":     ["UN LASER ?! GRRR !", "C'EST DE LA TRICHE !", "ZAP ?! NON !"],
+			"sneaky":    ["Indestructible… grr.", "Bien joué ce laser…", "Gênant…"],
+			"clown":     ["BZZT ! Ça chatouille !", "Un mur lumineux ?!", "Oh le laser !"],
+			"grumpy":    ["Pfff, un laser.", "Encore 3 tours…", "Fatigant."],
+			"bubbly":    ["Oh ! Un laser !", "Ça pique !", "Pas juste !"],
+			"gentleman": ["Diable, un laser !", "Ingénieux…", "Quelle barrière !"],
+			"diva":      ["Un laser devant MOI ?!", "Scandale néon !", "Inacceptable !"],
+		},
+		"observer": {
+			"cool":      ["Beau laser !", "Bien bloqué.", "Haute tension !"],
+			"fiery":     ["ZAP ! BIEN FAIT !", "GRILLÉ !", "MAGNIFIQUE !"],
+			"sneaky":    ["Un laser… héhé.", "Bloqué 3 tours…", "Malin."],
+			"clown":     ["BZZT ! Haha !", "Oh les lumières !", "Laser surprise !"],
+			"grumpy":    ["Un laser de plus.", "Bien fait.", "Chaud devant."],
+			"bubbly":    ["Ouh, joli laser !", "BZZT, hihi !", "Trop beau !"],
+			"gentleman": ["Superbe barrière.", "Tactique brillante.", "Chapeau."],
+			"diva":      ["Quelle mise en scène !", "Très futuriste !", "Bien joué !"],
+		},
+	},
 	"wall_placed": {
 		"actor": {
 			"cool":      ["Mur posé !", "Accès fermé.", "Par ici, non."],
@@ -585,7 +617,7 @@ func get_silent_reaction_for_event(event_key: String, role: String, char_id: Str
 	var norm_key := normalize_event_key(event_key)
 	var sad := get_sad_style(char_id)
 	match norm_key:
-		"wall_block", "alliance_betrayal":
+		"wall_block", "laser_wall_block", "alliance_betrayal":
 			if role == "victim":
 				if sad == "cry":
 					return {"expr": "cry", "anim": "cry"}
@@ -747,7 +779,7 @@ func build_event_scene(
 				if not e.is_empty():
 					scene.append(e)
 
-		"wall_block":
+		"wall_block", "laser_wall_block":
 			if has_target:
 				var t_cid := _char_of(players, target_id)
 				var t_sad := get_sad_style(t_cid)

@@ -204,7 +204,7 @@ func classify_event_priority(event_key: String) -> int:
 	match nk:
 		"victory", "banana_slip", "black_hole", "turret_hit", "dynamite", "near_victory":
 			return Priority.P1_CRITICAL
-		"alliance_betrayal", "wall_block", "wall_broken", "swap_used", "gift_opened", "turn_timeout", "player_emote":
+		"alliance_betrayal", "wall_block", "laser_wall_block", "wall_broken", "swap_used", "gift_opened", "turn_timeout", "player_emote":
 			return Priority.P2_IMPORTANT
 		"wall_placed", "trap_placed", "turret_placed", "ninja_used", "jump_over", "wall_recycle", "stunned":
 			return Priority.P3_FUN

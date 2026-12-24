@@ -97,6 +97,7 @@ var _rules_mystery_panel: Control
 var _play_mode_modal: Control
 var _play_mode_league_lbl: Label
 var _play_mode_player_btns: Dictionary = {}
+var _play_mode_diff_btns: Dictionary = {}
 var _play_mode_arena_btns: Dictionary = {}
 var _play_mode_arena_thumb: TextureRect
 var _play_mode_arena_desc: Label
@@ -123,6 +124,12 @@ func _ready() -> void:
 	await get_tree().process_frame
 	if is_inside_tree():
 		_refresh_all_views()
+
+func _exit_tree() -> void:
+	if _toast_tween != null and _toast_tween.is_valid():
+		_toast_tween.kill()
+	if GameState != null and GameState.profile_loaded.is_connected(_refresh_all_views):
+		GameState.profile_loaded.disconnect(_refresh_all_views)
 
 func _process(delta: float) -> void:
 	_anim_time += delta
@@ -2091,12 +2098,12 @@ func _build_rules_view() -> Control:
 	var mystery_defs := [
 		["Fumigène Ninja", "res://assets/ui/icon_ninja.png", Color(0.68, 0.42, 1.0), "Disparais totalement de l'arène ! Seul toi vois ton pion pendant 3 mouvements avant de réapparaître !"],
 		["Peau de Banane", "res://assets/ui/icon_banana.png", Color(1.0, 0.84, 0.15), "Fait glisser le prochain rival de 3 cases en arrière !"],
-		["Trou Noir", "res://assets/ui/icon_blackhole.png", Color(0.78, 0.26, 1.0), "Téléporte le rival qui marche dessus sur son bord de départ."],
-		["Mur Laser", "res://assets/ui/icon_wall.png", Color(0.18, 0.88, 1.0), "Pose une barrière néon infranchissable pour détourner l'adversaire."],
-		["Dynamite", "res://assets/ui/icon_dynamite.png", Color(1.0, 0.28, 0.16), "Explose une zone : détruit les murs et repousse les rivaux !"],
-		["Échange", "res://assets/ui/icon_swap.png", Color(0.18, 0.88, 0.98), "Inverse instantanément ta position avec le rival choisi."],
-		["Marteau", "res://assets/ui/icon_hammer.png", Color(1.0, 0.50, 0.14), "Fracasse un mur adjacent pour ouvrir un raccourci direct."],
-		["Mitrailleuse", "res://assets/ui/icon_turret.png", Color(0.14, 0.88, 0.82), "Tourelle auto qui tire sur tout rival à 1 case autour !"],
+		["Trou Noir", "res://assets/ui/icon_blackhole.png", Color(0.78, 0.26, 1.0), "Aspire le rival qui marche dessus jusqu'à 5 cases vers son camp de départ."],
+		["Mur Laser", "res://assets/ui/icon_wall.png", Color(0.14, 0.94, 1.0), "Barrière néon gratuite, indestructible au Marteau, active pendant 3 tours !"],
+		["Dynamite", "res://assets/ui/icon_dynamite.png", Color(1.0, 0.28, 0.16), "Explose une zone : détruit tous les murs (même Laser) et repousse les rivaux !"],
+		["Échange", "res://assets/ui/icon_swap.png", Color(0.18, 0.88, 0.98), "Inverse ta position avec un rival (les joueurs à 1 case de la victoire sont protégés)."],
+		["Marteau", "res://assets/ui/icon_hammer.png", Color(1.0, 0.50, 0.14), "Fracasse un mur classique adjacent pour ouvrir un raccourci direct."],
+		["Mitrailleuse", "res://assets/ui/icon_turret.png", Color(0.14, 0.88, 0.82), "Tourelle auto qui tire sur tout rival visible à 1 case autour !"],
 	]
 	for md in mystery_defs:
 		var mc := PanelContainer.new()
@@ -2207,7 +2214,7 @@ func _build_play_mode_modal() -> void:
 		var pc_val: int = int(pc)
 		var pcb := Button.new()
 		pcb.text = "%d JOUEURS" % pc_val
-		pcb.custom_minimum_size = Vector2(138, 44)
+		pcb.custom_minimum_size = Vector2(124, 42)
 		pcb.pressed.connect(func():
 			AudioManager.play_sfx("click")
 			GameState.player_count = pc_val
@@ -2215,6 +2222,32 @@ func _build_play_mode_modal() -> void:
 		)
 		pc_strip.add_child(pcb)
 		_play_mode_player_btns[pc_val] = pcb
+
+	# AI Difficulty 4-tier selector (Détente / Rival / Stratège / Légende)
+	var diff_strip := HBoxContainer.new()
+	diff_strip.alignment = BoxContainer.ALIGNMENT_CENTER
+	diff_strip.add_theme_constant_override("separation", 8)
+	mv.add_child(diff_strip)
+
+	var diff_lbl := Label.new()
+	diff_lbl.text = "NIVEAU IA :"
+	UITheme.apply_label_style(diff_lbl, 14, Color(0.90, 0.92, 1.0), true, 3)
+	diff_strip.add_child(diff_lbl)
+
+	_play_mode_diff_btns.clear()
+	for did in ["detente", "rival", "stratege", "legende"]:
+		var dinfo: Dictionary = GameState.BOT_DIFFICULTIES[did]
+		var db := Button.new()
+		db.text = str(dinfo["label"])
+		db.custom_minimum_size = Vector2(114, 38)
+		var did_c: String = did
+		db.pressed.connect(func():
+			AudioManager.play_sfx("click")
+			GameState.set_bot_difficulty(did_c)
+			_refresh_play_mode_modal()
+		)
+		diff_strip.add_child(db)
+		_play_mode_diff_btns[did_c] = db
 
 	# --- VISUAL ARENA SELECTOR (WORLD + MATCHING PBR BOARD THEME!) ---
 	var arena_panel := PanelContainer.new()
@@ -2373,6 +2406,14 @@ func _refresh_play_mode_modal() -> void:
 			UITheme.style_gold_button(pcb, 16, 18)
 		else:
 			UITheme.style_button(pcb, Color(0.18, 0.11, 0.42), Color(0.45, 0.32, 0.82), 16, 18)
+	var cur_diff: String = GameState.bot_difficulty
+	for did_raw in _play_mode_diff_btns:
+		var did_s: String = str(did_raw)
+		var db: Button = _play_mode_diff_btns[did_raw]
+		var dinfo: Dictionary = GameState.BOT_DIFFICULTIES.get(did_s, GameState.BOT_DIFFICULTIES["stratege"])
+		var dcol: Color = dinfo["color"]
+		var is_sel_d: bool = (did_s == cur_diff)
+		UITheme.style_button(db, dcol if is_sel_d else Color(0.16, 0.10, 0.40), Color.WHITE if is_sel_d else dcol, 14, 14)
 	if _play_mode_local_btn != null:
 		_play_mode_local_btn.custom_minimum_size = Vector2(0, 86)
 		_play_mode_local_btn.text = "PARTIE RAPIDE\n(Locale • %dJ)" % n

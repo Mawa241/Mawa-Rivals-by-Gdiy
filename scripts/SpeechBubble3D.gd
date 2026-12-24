@@ -61,6 +61,10 @@ func _ready() -> void:
 	_palette = _palette_for_player("bleu", Color(0.14, 0.62, 1.0))
 	_build_ui()
 
+func _exit_tree() -> void:
+	if _tween != null and _tween.is_valid():
+		_tween.kill()
+
 func _process(delta: float) -> void:
 	if not visible:
 		return

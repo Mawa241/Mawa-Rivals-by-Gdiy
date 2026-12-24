@@ -14,6 +14,7 @@ enum ActionMode {
 	POWER_TILE,
 	POWER_WALL,
 	POWER_RIVAL,
+	POWER_LASER_WALL,
 }
 
 @onready var camera: Camera3D = $Camera3D
@@ -40,11 +41,19 @@ var total_traps_triggered: int = 0
 var total_powers_used: int = 0
 var _combo_count: int = 0
 
-# Camera base & shake
+# Camera base, dynamic micro-zoom focus & impact shake
 var _cam_base_pos: Vector3 = Vector3(0.0, 18.2, 13.4)
+var _cam_base_look: Vector3 = Vector3(0.0, -0.35, 0.85)
 var _cam_shake_time: float = 0.0
 var _cam_shake_duration: float = 0.26
 var _cam_shake_strength: float = 0.0
+var _cam_focus_world: Vector3 = Vector3.ZERO
+var _cam_focus_timer: float = 0.0
+var _cam_focus_duration: float = 0.55
+var _cam_focus_strength: float = 0.0
+var _wall_tactic_pill: PanelContainer
+var _wall_tactic_lbl: Label
+var _colorblind_badges_3d: Dictionary = {} # player_id -> Label3D
 
 # 3D visual containers & lookups
 var pawns_root: Node3D
@@ -168,17 +177,46 @@ func _ready() -> void:
 	_build_ambient_motes()
 	_build_hud()
 	_build_pause_menu()
+	if not GameState.settings_changed.is_connected(_on_runtime_settings_changed):
+		GameState.settings_changed.connect(_on_runtime_settings_changed)
 	_start_match()
+
+func _exit_tree() -> void:
+	Engine.time_scale = 1.0
+	if GameState != null and GameState.settings_changed.is_connected(_on_runtime_settings_changed):
+		GameState.settings_changed.disconnect(_on_runtime_settings_changed)
+	_colorblind_badges_3d.clear()
+	_goal_camp_pulse_mats.clear()
+	_tile_meshes.clear()
+	_tile_base_mats.clear()
+	torch_flames.clear()
+	_ambient_motes.clear()
+	_decor_orbiters.clear()
+	_corner_lights.clear()
+
+func _on_runtime_settings_changed() -> void:
+	if not is_inside_tree():
+		return
+	_apply_arena_environment()
+	_sync_colorblind_visuals()
+	_rebuild_player_cards()
+	_update_hud()
 
 func _apply_arena_environment() -> void:
 	if _active_arena.is_empty():
 		_active_arena = GameState.get_active_arena()
+	var fx_qual: String = str(GameState.app_settings.get("fx_quality", "high"))
+	var is_web_compat: bool = OS.has_feature("web")
+	var use_low: bool = (fx_qual == "low") or is_web_compat
+	var use_med: bool = (fx_qual == "medium") and not is_web_compat
+	var use_ultra: bool = (fx_qual == "high") and not is_web_compat
+
 	if world_env != null and world_env.environment != null:
 		var env: Environment = world_env.environment.duplicate()
 		env.background_mode = Environment.BG_COLOR
 		env.background_color = _active_arena["bg_color"]
 
-		# Vulkan Forward+ AAA Environment: Sky IBL + Hardware SSAO + SSIL + AgX Color Grading!
+		# Vulkan Forward+ AAA Environment with Adaptive Mobile/Medium/Ultra GPU Profiles!
 		var amb_col: Color = _active_arena["ambient_color"]
 		var sky := Sky.new()
 		var sky_mat := ProceduralSkyMaterial.new()
@@ -190,25 +228,24 @@ func _apply_arena_environment() -> void:
 		sky.sky_material = sky_mat
 		env.sky = sky
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-		env.ambient_light_energy = clampf(float(_active_arena["ambient_energy"]) * 0.56, 0.30, 0.44)
+		env.ambient_light_energy = clampf(float(_active_arena["ambient_energy"]) * (0.66 if use_low else 0.56), 0.30, 0.48)
 		env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
-		# True Hardware Screen-Space Ambient Occlusion (carves rich shadow depth in every tile corner, wall base & foot!)
-		env.ssao_enabled = true
+		# Adaptive Hardware SSAO (Medium + Ultra only -> 60 FPS on Mobile!)
+		env.ssao_enabled = (use_med or use_ultra)
 		env.ssao_radius = 0.68
-		env.ssao_intensity = 1.65
+		env.ssao_intensity = 1.65 if use_ultra else 1.25
 		env.ssao_power = 1.42
 		env.ssao_detail = 0.68
 		env.ssao_horizon = 0.06
 
-		# True Hardware Screen-Space Indirect Lighting (vivid color bounce from camps, VFX & heroes onto carved stone!)
-		env.ssil_enabled = true
+		# Hardware SSIL & SSR (Ultra only -> saves huge GPU budget on Mobile/Medium!)
+		env.ssil_enabled = use_ultra
 		env.ssil_radius = 3.2
 		env.ssil_intensity = 0.78
 		env.ssil_sharpness = 0.85
 
-		# True Hardware Screen-Space Reflections (dynamic reflections of explosions, lighting & heroes on Cyber Metal / Ice / Marble!)
-		env.ssr_enabled = true
+		env.ssr_enabled = use_ultra
 		env.ssr_max_steps = 48
 		env.ssr_fade_in = 0.14
 		env.ssr_fade_out = 1.65
@@ -225,18 +262,18 @@ func _apply_arena_environment() -> void:
 		# Punchy Multi-level Cinematic HDR Glow/Bloom (ONLY true emissives & neon VFX bloom — marble stays razor crisp!)
 		env.glow_enabled = true
 		env.glow_normalized = true
-		env.glow_intensity = 0.34
-		env.glow_bloom = 0.05
+		env.glow_intensity = 0.26 if use_low else 0.34
+		env.glow_bloom = 0.03 if use_low else 0.05
 		env.glow_hdr_threshold = 1.28
 		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 		env.set_glow_level(0, 0.28)
 		env.set_glow_level(1, 0.78)
 		env.set_glow_level(2, 0.92)
-		env.set_glow_level(3, 0.58)
-		env.set_glow_level(4, 0.26)
+		env.set_glow_level(3, 0.58 if not use_low else 0.0)
+		env.set_glow_level(4, 0.26 if use_ultra else 0.0)
 
-		# True Vulkan Forward+ Volumetric Fog (makes ceiling Spotlight shafts visibly slice through the arena air!)
-		env.volumetric_fog_enabled = true
+		# True Vulkan Forward+ Volumetric Fog (Ultra only!)
+		env.volumetric_fog_enabled = use_ultra
 		env.volumetric_fog_density = 0.011
 		env.volumetric_fog_albedo = amb_col.lerp(Color(0.86, 0.90, 1.0), 0.45)
 		env.volumetric_fog_emission = Color(0.0, 0.0, 0.0)
@@ -254,6 +291,9 @@ func _apply_arena_environment() -> void:
 		env.fog_depth_end = 74.0
 		env.fog_depth_curve = 1.25
 		world_env.environment = env
+
+	if dir_light != null:
+		dir_light.shadow_enabled = not use_low
 
 	# ReflectionProbe centered over the 9x9 arena so metallic trim, cyber-metal & glacier ice reflect the world!
 	if get_node_or_null("ArenaReflectionProbe") == null:
@@ -299,10 +339,10 @@ func _apply_arena_environment() -> void:
 			add_child(sp)
 			sp.look_at_from_position(bspec[1], bspec[2], Vector3.UP)
 
-	# Real Vulkan Forward+ Cinematic Tilt-Shift Depth-of-Field Bokeh (sharp 9x9 board, dreamy blurred animated 3D worlds!)
+	# Real Vulkan Forward+ Cinematic Tilt-Shift Depth-of-Field Bokeh (disabled on Mobile low profile for 60 FPS!)
 	if camera != null:
 		var cam_attr := CameraAttributesPractical.new()
-		cam_attr.dof_blur_far_enabled = true
+		cam_attr.dof_blur_far_enabled = not use_low
 		cam_attr.dof_blur_far_distance = 25.5
 		cam_attr.dof_blur_far_transition = 12.0
 		cam_attr.dof_blur_near_enabled = false
@@ -310,12 +350,12 @@ func _apply_arena_environment() -> void:
 		camera.attributes = cam_attr
 
 	if dir_light != null:
-		# Real 4096x4096 PCSS Soft Sun casting crisp natural character, crown, wall & crate silhouettes onto the stone!
+		# Real 4096x4096 PCSS Soft Sun (shadows off on Mobile low profile for 60 FPS!)
 		dir_light.light_color = (_active_arena["dir_light_color"] as Color).lerp(Color(1.0, 0.985, 0.94), 0.32)
 		dir_light.light_energy = clampf(float(_active_arena["dir_light_energy"]) * 1.24, 1.24, 1.48)
 		dir_light.light_angular_distance = 1.65
 		dir_light.rotation_degrees = Vector3(-46.0, 36.0, 0.0)
-		dir_light.shadow_enabled = true
+		dir_light.shadow_enabled = not use_low
 		dir_light.shadow_blur = 1.85
 		dir_light.shadow_opacity = 0.70
 		dir_light.shadow_bias = 0.018
@@ -1170,6 +1210,20 @@ func _start_match() -> void:
 		pawn.set_initial_facing(grid_to_world(goal_center))
 		pawn.expression_changed.connect(_on_pawn_expression_changed)
 		pawn_nodes[pl["id"]] = pawn
+		# High-contrast 3D geometric shape badge above pawn for Colorblind Accessibility Mode!
+		var cb_lbl := Label3D.new()
+		cb_lbl.text = GameState.get_colorblind_symbol(int(pl["id"]))
+		cb_lbl.font_size = 112
+		cb_lbl.pixel_size = 0.0065
+		cb_lbl.outline_size = 24
+		cb_lbl.modulate = Color.WHITE
+		cb_lbl.outline_modulate = Color(0.04, 0.04, 0.12)
+		cb_lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		cb_lbl.no_depth_test = true
+		cb_lbl.position = Vector3(0.0, 1.48, 0.0)
+		cb_lbl.visible = GameState.is_colorblind_enabled()
+		pawn.add_child(cb_lbl)
+		_colorblind_badges_3d[int(pl["id"])] = cb_lbl
 		# Planche 07 Custom Spawn Entrance FX!
 		var norm_cos := CustomizationCatalog.normalize_loadout(cosmetics)
 		var sp_id: String = str(norm_cos.get("spawn_fx", "none"))
@@ -1180,10 +1234,18 @@ func _start_match() -> void:
 				VFX_LAB.call("spawn_custom_spawn_fx", vfx_root, pawn.position, str(sp_item.get("mesh_key", "spawn_beam")), sp_v.get("color", pl["accent"]), sp_v.get("color2", pl["color"]))
 
 	_sync_gift_visuals()
+	_sync_colorblind_visuals()
 	_rebuild_player_cards()
 	ReplayRecorder.start_recording()
 	ReplayRecorder.capture_beat()
 	_begin_turn(0)
+
+func _sync_colorblind_visuals() -> void:
+	var cb_on := GameState.is_colorblind_enabled()
+	for pid in _colorblind_badges_3d:
+		var lbl: Label3D = _colorblind_badges_3d[pid]
+		if is_instance_valid(lbl):
+			lbl.visible = cb_on and _is_pawn_visible_to_viewer(int(pid))
 
 func _on_pawn_expression_changed(player_id: int, expr: String) -> void:
 	if player_id < 0 or player_id >= player_avatars.size() or player_id >= logic.players.size():
@@ -1223,10 +1285,26 @@ func _begin_turn(player_id: int) -> void:
 	emotes_popup.visible = false
 
 	var pl := logic.players[current_player_id]
+	# Tick temporary Laser Walls owned by current player (auto-dissolve after 3 turns!)
+	var expired_lasers := logic.tick_laser_walls(current_player_id)
+	for lw in expired_lasers:
+		var ltag := BoardLogic.make_wall_tag(lw["key"], bool(lw["horizontal"]))
+		if wall_nodes.has(ltag):
+			var wn: Node3D = wall_nodes[ltag]
+			wall_nodes.erase(ltag)
+			var lpos := wall_to_world(lw["key"].x, lw["key"].y)
+			_spawn_burst_vfx(lpos, Color(0.14, 0.94, 1.0))
+			if is_instance_valid(wn):
+				wn.queue_free()
+	if not expired_lasers.is_empty():
+		AudioManager.play_sfx("swap", 0.06, 0.65)
+		_show_toast("Mur Laser dissipé !", Color(0.24, 0.92, 1.0))
+
 	for pid in pawn_nodes:
 		pawn_nodes[pid].set_active_turn(pid == current_player_id and not logic.is_player_finished(pid))
 
 	_sync_stealth_visibility()
+	_sync_colorblind_visuals()
 	_sync_trap_visibility()
 	_update_panic_states()
 	_update_dynamic_music_intensity()
@@ -1313,6 +1391,8 @@ func _run_bot_turn() -> void:
 			await _execute_power_hammer(current_player_id, p_idx, decision["wall"])
 		elif pid == "swap":
 			await _execute_power_swap(current_player_id, p_idx, decision["rival_id"])
+		elif pid == "laser_wall":
+			await _execute_power_laser_wall(current_player_id, p_idx, int(decision["wx"]), int(decision["wy"]), bool(decision["horizontal"]))
 	else:
 		_show_toast("%s passe son tour." % pl["display_name"], pl["accent"])
 
@@ -1350,25 +1430,48 @@ func _trigger_camera_shake(strength: float = 0.22, duration: float = 0.26) -> vo
 	_cam_shake_duration = maxf(0.08, duration)
 	_cam_shake_time = duration
 
+func _trigger_cam_focus(world_pos: Vector3, strength: float = 0.28, duration: float = 0.56) -> void:
+	_cam_focus_world = world_pos
+	_cam_focus_strength = clampf(strength, 0.0, 0.42)
+	_cam_focus_duration = maxf(0.20, duration)
+	_cam_focus_timer = _cam_focus_duration
+
+func _trigger_hitstop(duration_sec: float = 0.042) -> void:
+	if not is_inside_tree() or DisplayServer.get_name() == "headless":
+		return
+	Engine.time_scale = 0.05
+	await get_tree().create_timer(duration_sec, true, false, true).timeout
+	if is_inside_tree():
+		Engine.time_scale = 1.0
+
 func _process(delta: float) -> void:
 	anim_time += delta
 	_update_sky_backdrop_scale()
 
-	# Living subtle diorama camera parallax breathing + crisp impact shake
+	# Living diorama parallax + dynamic cinematic micro-zoom focus + impact shake!
 	var sway_off := Vector3(
 		sin(anim_time * 0.34) * 0.22,
 		sin(anim_time * 0.48) * 0.09,
 		cos(anim_time * 0.28) * 0.14
 	)
+	var focus_t := 0.0
+	if _cam_focus_timer > 0.0:
+		_cam_focus_timer = maxf(0.0, _cam_focus_timer - delta)
+		var norm := 1.0 - (_cam_focus_timer / maxf(0.01, _cam_focus_duration))
+		# Fast punch-in (first 25%) + smooth glide back to tactical overview!
+		var env_curve := sin(clampf(norm, 0.0, 1.0) * PI)
+		focus_t = env_curve * _cam_focus_strength
+	var focus_cam_pos := _cam_base_pos.lerp(_cam_focus_world + Vector3(0.0, 9.2, 6.8), focus_t)
+	var focus_look := _cam_base_look.lerp(_cam_focus_world, focus_t * 0.65)
 	if _cam_shake_time > 0.0:
 		_cam_shake_time = maxf(0.0, _cam_shake_time - delta)
 		var amt := _cam_shake_strength * (_cam_shake_time / _cam_shake_duration)
-		camera.position = _cam_base_pos + sway_off + Vector3(randf_range(-amt, amt), randf_range(-amt, amt), randf_range(-amt, amt))
+		camera.position = focus_cam_pos + sway_off + Vector3(randf_range(-amt, amt), randf_range(-amt, amt), randf_range(-amt, amt))
 		if _cam_shake_time <= 0.0:
 			_cam_shake_strength = 0.0
 	else:
-		camera.position = _cam_base_pos + sway_off
-	camera.look_at(Vector3(0.0, -0.35, 0.85), Vector3.UP)
+		camera.position = focus_cam_pos + sway_off
+	camera.look_at(focus_look, Vector3.UP)
 
 	# Animate torch flames
 	for i in range(torch_flames.size()):
@@ -1439,6 +1542,8 @@ func _process(delta: float) -> void:
 			if sec <= 4 and sec > 0:
 				var urgent_pitch := 1.0 + float(4 - sec) * 0.10
 				AudioManager.play_sfx_pitched("tick_urgent", urgent_pitch, 0.90)
+				if sec <= 3:
+					GameState.trigger_haptic(16)
 				_update_dynamic_music_intensity()
 			elif sec <= 7 and sec > 4:
 				AudioManager.play_sfx_pitched("tick", 1.0, 0.45)
@@ -1508,7 +1613,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_set_action_mode(ActionMode.WALL if action_mode != ActionMode.WALL else ActionMode.MOVE)
 		return
 	elif event.is_action_pressed("rotate_wall"):
-		if action_mode == ActionMode.WALL:
+		if action_mode == ActionMode.WALL or action_mode == ActionMode.POWER_LASER_WALL:
 			_toggle_wall_orientation()
 		return
 	elif event.is_action_pressed("toggle_emotes"):
@@ -1524,7 +1629,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_active_touch_id = event.index
 				_touch_start_pos = event.position
 				_touch_moved = false
-				if action_mode == ActionMode.WALL:
+				if action_mode == ActionMode.WALL or action_mode == ActionMode.POWER_LASER_WALL:
 					_update_wall_preview_at_screen(event.position + Vector2(0.0, -26.0))
 					if hovered_wall_key != Vector2i(-1, -1):
 						selected_wall_key = hovered_wall_key
@@ -1542,7 +1647,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					_try_direction_move(swipe_dir)
 				else:
 					_handle_board_tap(event.position, true)
-			elif action_mode == ActionMode.WALL:
+			elif action_mode == ActionMode.WALL or action_mode == ActionMode.POWER_LASER_WALL:
 				if _touch_moved:
 					_update_wall_preview_at_screen(event.position + Vector2(0.0, -26.0))
 					if hovered_wall_key != Vector2i(-1, -1):
@@ -1558,7 +1663,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_last_touch_time_msec = Time.get_ticks_msec()
 			if (event.position - _touch_start_pos).length() >= 14.0:
 				_touch_moved = true
-			if action_mode == ActionMode.WALL:
+			if action_mode == ActionMode.WALL or action_mode == ActionMode.POWER_LASER_WALL:
 				_update_wall_preview_at_screen(event.position + Vector2(0.0, -26.0))
 				if hovered_wall_key != Vector2i(-1, -1):
 					selected_wall_key = hovered_wall_key
@@ -1569,7 +1674,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if (Time.get_ticks_msec() - _last_touch_time_msec) < 350:
 		return
 	if event is InputEventMouseMotion:
-		if action_mode == ActionMode.WALL and selected_wall_key == Vector2i(-1, -1):
+		if (action_mode == ActionMode.WALL or action_mode == ActionMode.POWER_LASER_WALL) and selected_wall_key == Vector2i(-1, -1):
 			_mouse_hovered_wall = true
 			_update_wall_preview_at_screen(event.position)
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
@@ -1588,8 +1693,9 @@ func _screen_to_board_point(screen_pos: Vector2) -> Dictionary:
 
 func _show_wall_preview_at_key(wx: int, wy: int) -> void:
 	hovered_wall_key = Vector2i(wx, wy)
-	var check := logic.can_place_wall(wx, wy, wall_horizontal, current_player_id)
-	hovered_wall_valid = check["ok"]
+	var is_laser := (action_mode == ActionMode.POWER_LASER_WALL)
+	var impact := logic.evaluate_wall_tactical_impact(wx, wy, wall_horizontal, current_player_id, is_laser)
+	hovered_wall_valid = bool(impact["ok"])
 
 	var bm := BoxMesh.new()
 	if wall_horizontal:
@@ -1598,16 +1704,47 @@ func _show_wall_preview_at_key(wx: int, wy: int) -> void:
 		bm.size = Vector3(0.18, 0.68, TILE_SPACING * 2.0 - 0.14)
 	wall_preview_node.mesh = bm
 	wall_preview_node.position = wall_to_world(wx, wy)
-	var col := Color(0.24, 0.96, 0.62, 0.68) if hovered_wall_valid else Color(1.0, 0.24, 0.24, 0.68)
+	var valid_col := Color(0.14, 0.94, 1.0, 0.72) if is_laser else Color(0.24, 0.96, 0.62, 0.68)
+	var col := valid_col if hovered_wall_valid else Color(1.0, 0.24, 0.24, 0.68)
 	wall_preview_mat.albedo_color = col
 	wall_preview_mat.emission = Color(col.r, col.g, col.b)
 	wall_preview_node.visible = true
+	_update_wall_tactic_pill(impact, is_laser)
+
+func _update_wall_tactic_pill(impact: Dictionary, is_laser: bool) -> void:
+	if _wall_tactic_pill == null or _wall_tactic_lbl == null:
+		return
+	_wall_tactic_pill.visible = true
+	if not bool(impact.get("ok", false)):
+		_wall_tactic_lbl.text = "✕ " + str(impact.get("reason", "Emplacement invalide"))
+		UITheme.apply_label_style(_wall_tactic_lbl, 14, Color(1.0, 0.44, 0.42), true, 2)
+		return
+	var r_id: int = int(impact.get("best_rival_id", -1))
+	var r_delta: int = int(impact.get("rival_delta", 0))
+	var s_delta: int = int(impact.get("self_delta", 0))
+	var prefix := "⚡ MUR LASER (3 tours) • " if is_laser else "🧱 MUR • "
+	if r_id >= 0 and r_delta > 0:
+		var rname := str(logic.players[r_id]["name"])
+		var extra := (" (attention : +%dc pour toi)" % s_delta) if s_delta > 0 else ""
+		_wall_tactic_lbl.text = "%sBloque %s : +%d case%s !%s" % [prefix, rname, r_delta, "s" if r_delta > 1 else "", extra]
+		UITheme.apply_label_style(_wall_tactic_lbl, 14, Color(1.0, 0.92, 0.30) if s_delta <= 0 else Color(1.0, 0.72, 0.32), true, 2)
+	elif s_delta > 0:
+		_wall_tactic_lbl.text = "%sAttention : te rallonge de +%d case%s !" % [prefix, s_delta, "s" if s_delta > 1 else ""]
+		UITheme.apply_label_style(_wall_tactic_lbl, 14, Color(1.0, 0.68, 0.28), true, 2)
+	else:
+		_wall_tactic_lbl.text = "%sPosition valide (aucun détour immédiat)" % prefix
+		UITheme.apply_label_style(_wall_tactic_lbl, 14, Color(0.76, 0.96, 1.0), true, 2)
+
+func _hide_wall_tactic_pill() -> void:
+	if _wall_tactic_pill != null:
+		_wall_tactic_pill.visible = false
 
 func _update_wall_preview_at_screen(screen_pos: Vector2) -> void:
 	var res := _screen_to_board_point(screen_pos)
 	if not res["hit"]:
 		wall_preview_node.visible = false
 		hovered_wall_key = Vector2i(-1, -1)
+		_hide_wall_tactic_pill()
 		return
 	var pt: Vector3 = res["point"]
 	var raw_wx := pt.x / TILE_SPACING + 3.5
@@ -1615,6 +1752,7 @@ func _update_wall_preview_at_screen(screen_pos: Vector2) -> void:
 	if raw_wx < -0.6 or raw_wx > 7.6 or raw_wy < -0.6 or raw_wy > 7.6:
 		wall_preview_node.visible = false
 		hovered_wall_key = Vector2i(-1, -1)
+		_hide_wall_tactic_pill()
 		return
 	var wx := clampi(roundi(raw_wx), 0, BoardLogic.WALL_GRID - 1)
 	var wy := clampi(roundi(raw_wy), 0, BoardLogic.WALL_GRID - 1)
@@ -1645,7 +1783,8 @@ func _handle_board_tap(screen_pos: Vector2, is_touch: bool = false) -> void:
 					best_m = m
 			if best_m != Vector2i(-1, -1):
 				_player_commit_move(best_m)
-	elif action_mode == ActionMode.WALL:
+	elif action_mode == ActionMode.WALL or action_mode == ActionMode.POWER_LASER_WALL:
+		var is_laser := (action_mode == ActionMode.POWER_LASER_WALL)
 		var raw_wx := pt.x / TILE_SPACING + 3.5
 		var raw_wy := pt.z / TILE_SPACING + 3.5
 		if raw_wx < -0.6 or raw_wx > 7.6 or raw_wy < -0.6 or raw_wy > 7.6:
@@ -1655,9 +1794,12 @@ func _handle_board_tap(screen_pos: Vector2, is_touch: bool = false) -> void:
 		var tapped_key := Vector2i(wx, wy)
 
 		if tapped_key == selected_wall_key or (not is_touch and _mouse_hovered_wall and selected_wall_key == Vector2i(-1, -1)):
-			var check := logic.can_place_wall(wx, wy, wall_horizontal, current_player_id)
+			var check := logic.can_place_wall(wx, wy, wall_horizontal, current_player_id, is_laser)
 			if check["ok"]:
-				_player_commit_wall(wx, wy, wall_horizontal)
+				if is_laser:
+					_player_commit_power_laser_wall(wx, wy, wall_horizontal)
+				else:
+					_player_commit_wall(wx, wy, wall_horizontal)
 			else:
 				selected_wall_key = tapped_key
 				_show_wall_preview_at_key(wx, wy)
@@ -1684,7 +1826,7 @@ func _handle_board_tap(screen_pos: Vector2, is_touch: bool = false) -> void:
 		if active_power_id == "dynamite":
 			if logic.is_in_bounds(tile) and tile != logic.players[current_player_id]["pos"]:
 				_player_commit_power_trap(tile)
-		elif logic.can_place_trap_at(tile):
+		elif logic.can_place_trap_at(tile, current_player_id):
 			_player_commit_power_trap(tile)
 	elif action_mode == ActionMode.POWER_RIVAL:
 		var rival_id := logic.get_player_at(tile)
@@ -1703,10 +1845,15 @@ func _handle_board_tap(screen_pos: Vector2, is_touch: bool = false) -> void:
 				if d < best_d:
 					best_d = d
 					rival_id = oid
-		if rival_id >= 0 and rival_id != current_player_id and not logic.is_player_finished(rival_id) and not logic.is_player_hidden_from(rival_id, current_player_id):
-			_player_commit_power_swap(rival_id)
+		if rival_id >= 0 and rival_id != current_player_id:
+			var sw_check := logic.can_swap_with_rival(current_player_id, rival_id)
+			if bool(sw_check["ok"]):
+				_player_commit_power_swap(rival_id)
+			else:
+				AudioManager.play_sfx("click", 0.0)
+				_show_toast(str(sw_check["reason"]), Color(1.0, 0.72, 0.22))
 	elif action_mode == ActionMode.POWER_WALL:
-		var adj := logic.get_adjacent_walls(logic.players[current_player_id]["pos"])
+		var adj := logic.get_adjacent_walls(logic.players[current_player_id]["pos"], false)
 		var closest_w: Dictionary = {}
 		var best_dist := 1.90 if is_touch else 1.45
 		for w in adj:
@@ -1719,15 +1866,19 @@ func _handle_board_tap(screen_pos: Vector2, is_touch: bool = false) -> void:
 			_player_commit_power_hammer(closest_w)
 
 func _on_confirm_wall_pressed() -> void:
-	if action_mode != ActionMode.WALL or is_busy or match_over:
+	if (action_mode != ActionMode.WALL and action_mode != ActionMode.POWER_LASER_WALL) or is_busy or match_over:
 		return
+	var is_laser := (action_mode == ActionMode.POWER_LASER_WALL)
 	var key := selected_wall_key if selected_wall_key != Vector2i(-1, -1) else hovered_wall_key
 	if key == Vector2i(-1, -1):
 		_show_toast("Touche d'abord un emplacement sur le plateau !", Color(1.0, 0.78, 0.24))
 		return
-	var check := logic.can_place_wall(key.x, key.y, wall_horizontal, current_player_id)
+	var check := logic.can_place_wall(key.x, key.y, wall_horizontal, current_player_id, is_laser)
 	if check["ok"]:
-		_player_commit_wall(key.x, key.y, wall_horizontal)
+		if is_laser:
+			_player_commit_power_laser_wall(key.x, key.y, wall_horizontal)
+		else:
+			_player_commit_wall(key.x, key.y, wall_horizontal)
 	else:
 		AudioManager.play_sfx("click", 0.0)
 		_show_toast(check["reason"], Color(1.0, 0.36, 0.32))
@@ -1769,8 +1920,22 @@ func _player_commit_wall(wx: int, wy: int, horizontal: bool) -> void:
 	is_busy = true
 	selected_wall_key = Vector2i(-1, -1)
 	wall_preview_node.visible = false
+	_hide_wall_tactic_pill()
 	_clear_highlights()
 	await _execute_wall_placement(current_player_id, wx, wy, horizontal)
+	is_busy = false
+	if not match_over:
+		_advance_to_next_player()
+
+func _player_commit_power_laser_wall(wx: int, wy: int, horizontal: bool) -> void:
+	if is_busy or match_over:
+		return
+	is_busy = true
+	selected_wall_key = Vector2i(-1, -1)
+	wall_preview_node.visible = false
+	_hide_wall_tactic_pill()
+	_clear_highlights()
+	await _execute_power_laser_wall(current_player_id, active_power_index, wx, wy, horizontal)
 	is_busy = false
 	if not match_over:
 		_advance_to_next_player()
@@ -1901,6 +2066,8 @@ func _get_dialogue_tag_for_event(event_key: String, is_reply: bool) -> Dictionar
 				return {"tag": "Coup bas", "color": Color(1.0, 0.52, 0.20)}
 			"wall_block":
 				return {"tag": "Blocage", "color": Color(1.0, 0.72, 0.22)}
+			"laser_wall_block":
+				return {"tag": "Mur Laser", "color": Color(0.14, 0.94, 1.0)}
 			"swap_used":
 				return {"tag": "Hold-up", "color": Color(0.24, 0.94, 1.0)}
 			"hammer_smash":
@@ -1956,10 +2123,10 @@ func _trigger_rivalry_exchange(
 	_actor_taunt_anim: bool = false
 ) -> void:
 	if actor_id >= 0 and actor_id < logic.players.size():
-		if event_key in ["wall_block", "trap_placed", "turret_placed", "trap_hit_banana", "trap_hit_blackhole", "turret_hit", "dynamite_hit", "swap_used", "ninja_used"]:
+		if event_key in ["wall_block", "laser_wall_block", "trap_placed", "turret_placed", "trap_hit_banana", "trap_hit_blackhole", "turret_hit", "dynamite_hit", "swap_used", "ninja_used"]:
 			_last_observable_suspect_id = actor_id
 
-	var hostile_event := event_key in ["wall_block", "trap_hit_banana", "trap_hit_blackhole", "turret_hit", "dynamite_hit", "swap_used"]
+	var hostile_event := event_key in ["wall_block", "laser_wall_block", "trap_hit_banana", "trap_hit_blackhole", "turret_hit", "dynamite_hit", "swap_used"]
 	var effective_key := event_key
 	if hostile_event and target_id >= 0 and target_id != actor_id:
 		var bet := _is_alliance_betrayal(actor_id, target_id)
@@ -2166,6 +2333,7 @@ func _execute_wall_placement(player_id: int, wx: int, wy: int, horizontal: bool)
 	if player_id == 0:
 		GameState.record_stat("walls_placed", 1)
 	AudioManager.play_sfx("wall")
+	GameState.trigger_haptic(20)
 	var pl := logic.players[player_id]
 	if pawn_nodes.has(player_id):
 		pawn_nodes[player_id].animate_wall_cast(wall_to_world(wx, wy))
@@ -2238,6 +2406,47 @@ func _execute_power_ninja(player_id: int, power_index: int) -> void:
 	_trigger_rivalry_exchange("ninja_used", player_id, nearby, "smug", "surprised", false)
 	await get_tree().create_timer(0.42).timeout
 
+func _execute_power_laser_wall(player_id: int, power_index: int, wx: int, wy: int, horizontal: bool) -> void:
+	var pl := logic.players[player_id]
+	var prev_dists: Dictionary = {}
+	for other in logic.players:
+		var oid: int = int(other["id"])
+		if oid != player_id and not bool(other.get("finished", false)):
+			prev_dists[oid] = logic.shortest_distance_to_goal(oid)
+	if not logic.place_laser_wall(wx, wy, horizontal, player_id, 3):
+		return
+	pl["powers"].remove_at(power_index)
+	pl["powers_used"] += 1
+	total_powers_used += 1
+	total_walls_placed += 1
+	if player_id == 0:
+		GameState.record_stat("powers_used", 1)
+		GameState.record_stat("walls_placed", 1)
+	var wall_world := wall_to_world(wx, wy)
+	_spawn_laser_wall_visual(wx, wy, horizontal, pl["color"])
+	AudioManager.play_sfx("wall", 0.08, 1.0)
+	AudioManager.play_sfx("swap", 0.06, 0.72)
+	GameState.trigger_haptic(32)
+	_trigger_camera_shake(0.18, 0.22)
+	_trigger_cam_focus(wall_world, 0.18, 0.44)
+	_show_toast("⚡ MUR LASER déployé par %s (indestructible au Marteau • 3 tours) !" % pl["display_name"], Color(0.14, 0.94, 1.0))
+	var blocked_id := -1
+	var worst_delta := 0
+	for other in logic.players:
+		var oid: int = int(other["id"])
+		if oid == player_id or bool(other.get("finished", false)):
+			continue
+		var d := logic.shortest_distance_to_goal(oid) - int(prev_dists.get(oid, 0))
+		if d > worst_delta:
+			worst_delta = d
+			blocked_id = oid
+	if blocked_id >= 0:
+		_trigger_rivalry_exchange("laser_wall_block", player_id, blocked_id, "smug", "angry", true)
+	else:
+		dialogue_director.propose_event("wall_placed", player_id, -1, logic.players, _build_banter_context())
+	await get_tree().create_timer(0.30).timeout
+	ReplayRecorder.capture_beat()
+
 func _execute_power_trap(player_id: int, power_index: int, trap_type: String, tile: Vector2i) -> void:
 	var pl := logic.players[player_id]
 	pl["powers"].remove_at(power_index)
@@ -2248,10 +2457,18 @@ func _execute_power_trap(player_id: int, power_index: int, trap_type: String, ti
 		GameState.record_stat("traps_placed", 1)
 		if trap_type == "blackhole":
 			GameState.record_stat("blackholes_used", 1)
+	# If placed blindly on top of an invisible stealthed ninja -> instant DÉMASQUÉ ambush!
+	var hidden_pid := logic.get_player_at(tile)
+	if hidden_pid >= 0 and hidden_pid != player_id and logic.is_player_hidden_from(hidden_pid, player_id):
+		_reveal_stealth_pawn(hidden_pid, true)
+		_show_combo_callout("DÉMASQUÉ !", "Piège posé pile sur le ninja !", Color(1.0, 0.42, 0.22))
+		await get_tree().create_timer(0.28).timeout
+		return
 	logic.traps[tile] = {"type": trap_type, "owner": player_id}
 	_spawn_trap_visual(tile, trap_type, pl["color"])
 	_sync_trap_visibility()
 	AudioManager.play_sfx("gift" if trap_type == "banana" else "blackhole")
+	GameState.trigger_haptic(22)
 	var pname: String = GameState.get_power_info(trap_type).get("name", "Piège")
 	_show_toast("%s a dissimulé un piège (%s) !" % [pl["display_name"], pname], Color(1.0, 0.80, 0.22))
 	var nearby := _find_nearest_rival(player_id, 5)
@@ -2266,9 +2483,17 @@ func _execute_power_turret(player_id: int, power_index: int, tile: Vector2i) -> 
 	if player_id == 0:
 		GameState.record_stat("powers_used", 1)
 		GameState.record_stat("traps_placed", 1)
+	# If deployed directly on a hidden stealthed ninja -> instant DÉMASQUÉ!
+	var hidden_pid := logic.get_player_at(tile)
+	if hidden_pid >= 0 and hidden_pid != player_id and logic.is_player_hidden_from(hidden_pid, player_id):
+		_reveal_stealth_pawn(hidden_pid, true)
+		_show_combo_callout("DÉMASQUÉ !", "Tourelle larguée sur le ninja !", Color(1.0, 0.42, 0.22))
+		await get_tree().create_timer(0.28).timeout
+		return
 	logic.turrets[tile] = {"owner": player_id, "ammo": 3}
 	_spawn_turret_visual(tile, pl["color"], pl["accent"])
 	AudioManager.play_sfx("turret_place")
+	GameState.trigger_haptic(26)
 	_spawn_burst_vfx(grid_to_world(tile), Color(0.16, 0.92, 0.86))
 	_show_toast("Mitrailleuse déployée par %s ! Gare aux 1 case autour !" % pl["display_name"], Color(0.18, 0.94, 0.86))
 	var rivals := logic.get_rivals_in_turret_range(tile, player_id)
@@ -2278,7 +2503,7 @@ func _execute_power_turret(player_id: int, power_index: int, tile: Vector2i) -> 
 	await get_tree().create_timer(0.26).timeout
 	if not is_inside_tree():
 		return
-	# Immediately fire at any rival already within 1-tile radius!
+	# Immediately fire at any visible rival already within 1-tile radius!
 	for rid in rivals:
 		if logic.turrets.has(tile):
 			await _fire_single_turret(tile, rid)
@@ -2294,11 +2519,16 @@ func _execute_power_dynamite(player_id: int, power_index: int, tile: Vector2i) -
 	var blast_world := grid_to_world(tile)
 
 	AudioManager.play_sfx("dynamite")
+	GameState.trigger_haptic(55)
+	_trigger_cam_focus(blast_world, 0.30, 0.62)
+	await _trigger_hitstop(0.045)
+	if not is_inside_tree():
+		return
 	_trigger_camera_shake(0.38, 0.40)
 	VFX_LAB.call("spawn_explosion_fire", vfx_root, blast_world, 1.18)
 
-	# Destroy adjacent walls around target tile!
-	var adj_walls := logic.get_adjacent_walls(tile)
+	# Destroy adjacent walls (including Laser Walls!) around target tile!
+	var adj_walls := logic.get_adjacent_walls(tile, true)
 	var broken_count := 0
 	for w in adj_walls:
 		var k: Vector2i = w["key"]
@@ -2490,6 +2720,11 @@ func _execute_power_hammer(player_id: int, power_index: int, wall_dict: Dictiona
 
 	if logic.remove_wall(k, horiz):
 		AudioManager.play_sfx("hammer")
+		GameState.trigger_haptic(45)
+		_trigger_cam_focus(wall_world, 0.26, 0.54)
+		await _trigger_hitstop(0.038)
+		if not is_inside_tree():
+			return
 		_trigger_camera_shake(0.30, 0.30)
 		var tag := ("h_%d_%d" if horiz else "v_%d_%d") % [k.x, k.y]
 		var w_col: Color = pl["color"]
@@ -2520,6 +2755,8 @@ func _execute_power_swap(player_id: int, power_index: int, rival_id: int) -> voi
 	rv["pos"] = p_pos
 
 	AudioManager.play_sfx("swap")
+	GameState.trigger_haptic(34)
+	_trigger_cam_focus((grid_to_world(p_pos) + grid_to_world(r_pos)) * 0.5, 0.22, 0.52)
 	_trigger_camera_shake(0.18, 0.24)
 	_show_toast("Échange ! %s et %s inversent leurs positions !" % [pl["display_name"], rv["display_name"]], Color(0.22, 0.90, 1.0))
 	var pw := grid_to_world(p_pos)
@@ -2577,8 +2814,16 @@ func _on_player_finished_camp(player_id: int) -> void:
 
 	if rank == 1:
 		AudioManager.play_sfx("victory", 0.0)
+		GameState.trigger_haptic(70)
+		_trigger_cam_focus(arrival_world, 0.34, 0.95)
+		if DisplayServer.get_name() != "headless":
+			Engine.time_scale = 0.42
+			await get_tree().create_timer(0.34, true, false, true).timeout
+			if is_inside_tree():
+				Engine.time_scale = 1.0
 	else:
 		AudioManager.play_sfx("gift", 0.0)
+		GameState.trigger_haptic(30)
 	VFX_LAB.call("spawn_explosion_energy", vfx_root, arrival_world, pl["accent"], Color(1.0, 0.86, 0.18), 1.12)
 	var fin_cos := CustomizationCatalog.normalize_loadout(pl.get("cosmetics", {}))
 	var vic_id: String = str(fin_cos.get("victory_fx", "none"))
@@ -2962,6 +3207,91 @@ func _trigger_match_end() -> void:
 # ==============================================================================
 # 3D VISUALS: WALLS, GIFTS, TRAPS, HIGHLIGHTS, VFX
 # ==============================================================================
+
+func _spawn_laser_wall_visual(wx: int, wy: int, horizontal: bool, owner_col: Color) -> void:
+	var tag := BoardLogic.make_wall_tag(Vector2i(wx, wy), horizontal)
+	var root := Node3D.new()
+	root.position = wall_to_world(wx, wy)
+	walls_root.add_child(root)
+	wall_nodes[tag] = root
+
+	var wall_len := TILE_SPACING * 2.0 - 0.16
+	var neon_col := Color(0.12, 0.94, 1.0).lerp(owner_col, 0.22)
+	var post_mat := ShaderMaterial.new()
+	post_mat.shader = ACCESSORY_PBR_SHADER
+	post_mat.set_shader_parameter("albedo_color", Color(0.14, 0.16, 0.24))
+	post_mat.set_shader_parameter("material_class", 4)
+	post_mat.set_shader_parameter("pattern_scale", 130.0)
+	post_mat.set_shader_parameter("relief_strength", 0.06)
+	post_mat.set_shader_parameter("roughness_val", 0.26)
+	post_mat.set_shader_parameter("metallic_val", 0.92)
+
+	var core_mat := StandardMaterial3D.new()
+	core_mat.albedo_color = Color(neon_col.r, neon_col.g, neon_col.b, 0.38)
+	core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	core_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	core_mat.emission_enabled = true
+	core_mat.emission = neon_col
+	core_mat.emission_energy_multiplier = 2.2
+	core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+
+	var beam_mat := StandardMaterial3D.new()
+	beam_mat.albedo_color = Color(0.86, 0.99, 1.0)
+	beam_mat.emission_enabled = true
+	beam_mat.emission = neon_col.lightened(0.32)
+	beam_mat.emission_energy_multiplier = 3.2
+	beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+
+	# Translucent laser energy curtain
+	var curtain := MeshInstance3D.new()
+	var cm := BoxMesh.new()
+	cm.size = Vector3(wall_len - 0.14, 0.56, 0.06) if horizontal else Vector3(0.06, 0.56, wall_len - 0.14)
+	curtain.mesh = cm
+	curtain.material_override = core_mat
+	curtain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(curtain)
+
+	# 3 crisp horizontal laser emitter beams
+	var beam_m := CylinderMesh.new()
+	beam_m.top_radius = 0.022
+	beam_m.bottom_radius = 0.022
+	beam_m.height = wall_len - 0.12
+	for by in [-0.18, 0.02, 0.22]:
+		var bm := MeshInstance3D.new()
+		bm.mesh = beam_m
+		bm.material_override = beam_mat
+		bm.position = Vector3(0, float(by), 0)
+		bm.rotation_degrees = Vector3(0, 0, 90) if horizontal else Vector3(90, 0, 0)
+		bm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(bm)
+
+	# Armored Cyber Laser Emitter End-Posts with glowing tops
+	var post_m := CylinderMesh.new()
+	post_m.top_radius = 0.11
+	post_m.bottom_radius = 0.13
+	post_m.height = 0.72
+	var cap_m := SphereMesh.new()
+	cap_m.radius = 0.08
+	cap_m.height = 0.14
+	for end_s in [-1.0, 1.0]:
+		var es: float = float(end_s)
+		var ppos := Vector3(es * (wall_len * 0.48), 0.02, 0.0) if horizontal else Vector3(0.0, 0.02, es * (wall_len * 0.48))
+		var post := MeshInstance3D.new()
+		post.mesh = post_m
+		post.material_override = post_mat
+		post.position = ppos
+		root.add_child(post)
+		var cap := MeshInstance3D.new()
+		cap.mesh = cap_m
+		cap.material_override = beam_mat
+		cap.position = ppos + Vector3(0, 0.36, 0)
+		cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(cap)
+
+	root.scale = Vector3(1.0, 0.08, 1.0)
+	var tw := create_tween()
+	tw.tween_property(root, "scale", Vector3.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	VFX_LAB.call("spawn_shockwave", vfx_root, Vector3(root.position.x, 0.14, root.position.z), neon_col, 1.65, 0.34)
 
 func _spawn_wall_visual(wx: int, wy: int, horizontal: bool, col: Color, accent: Color) -> void:
 	var tag := ("h_%d_%d" if horizontal else "v_%d_%d") % [wx, wy]
@@ -3480,6 +3810,8 @@ func _reveal_stealth_pawn(player_id: int, unmasked: bool = false) -> void:
 		tw.tween_property(pn, "scale", Vector3.ONE, 0.26).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		pn.set_expression("surprised" if unmasked else "smug", 2.0)
 	if unmasked:
+		GameState.trigger_haptic(40)
+		_trigger_cam_focus(grid_to_world(pl["pos"]), 0.24, 0.50)
 		dialogue_director.propose_direct_line(
 			player_id,
 			"DÉMASQUÉ !! Oups !",
@@ -3501,6 +3833,7 @@ func _reveal_stealth_pawn(player_id: int, unmasked: bool = false) -> void:
 			logic.players,
 			false
 		)
+	_sync_colorblind_visuals()
 	_update_hud()
 
 func _sync_trap_visibility() -> void:
@@ -3541,15 +3874,16 @@ func _refresh_highlights() -> void:
 				if active_power_id == "dynamite":
 					if t != pl["pos"]:
 						_add_tile_highlight(t, col, 0.32)
-				elif logic.can_place_trap_at(t):
+				elif logic.can_place_trap_at(t, current_player_id):
 					_add_tile_highlight(t, col, 0.38)
 	elif action_mode == ActionMode.POWER_RIVAL:
 		for other in logic.players:
 			var oid: int = int(other["id"])
 			if oid != current_player_id and not bool(other.get("finished", false)) and not logic.is_player_hidden_from(oid, current_player_id):
-				_add_tile_highlight(other["pos"], Color(0.24, 0.94, 1.0), 0.72)
+				var sw_ok: bool = bool(logic.can_swap_with_rival(current_player_id, oid)["ok"])
+				_add_tile_highlight(other["pos"], Color(0.24, 0.94, 1.0) if sw_ok else Color(1.0, 0.72, 0.22), 0.72 if sw_ok else 0.45)
 	elif action_mode == ActionMode.POWER_WALL:
-		var adj := logic.get_adjacent_walls(pl["pos"])
+		var adj := logic.get_adjacent_walls(pl["pos"], false)
 		for w in adj:
 			_add_wall_highlight(w["key"], w["horizontal"], Color(1.0, 0.50, 0.14))
 
@@ -3732,6 +4066,21 @@ func _build_hud() -> void:
 	# In-world sequential Speech Bubble anchored directly above the active speaker's 3D head!
 	speech_bubble = SpeechBubble3D.new()
 	bubble_layer.add_child(speech_bubble)
+
+	# Floating Tactical Wall Detour Pill (ONLY visible while previewing a Wall or Laser Wall!)
+	_wall_tactic_pill = PanelContainer.new()
+	_wall_tactic_pill.visible = false
+	_wall_tactic_pill.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_wall_tactic_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_wall_tactic_pill.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		Color(0.10, 0.06, 0.30, 0.95), Color(0.22, 0.92, 1.0), 14, 2, 16, 6, 6
+	))
+	outer_vbox.add_child(_wall_tactic_pill)
+	_wall_tactic_lbl = Label.new()
+	_wall_tactic_lbl.text = ""
+	_wall_tactic_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UITheme.apply_label_style(_wall_tactic_lbl, 14, Color(1.0, 0.92, 0.32), true, 2)
+	_wall_tactic_pill.add_child(_wall_tactic_lbl)
 
 	# Emotes Popover (with character expression portraits!)
 	emotes_popup = PanelContainer.new()
@@ -3918,11 +4267,12 @@ func _rebuild_player_cards() -> void:
 
 		var name_l := Label.new()
 		name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var cb_prefix := ("%s " % GameState.get_colorblind_symbol(int(pl["id"]))) if GameState.is_colorblind_enabled() else ""
 		var country_tag := str(pl.get("country", ""))
 		if GameState.game_mode == "ranked" and country_tag != "" and pl["is_bot"]:
-			name_l.text = "[%s] %s" % [country_tag, pl["name"]]
+			name_l.text = "%s[%s] %s" % [cb_prefix, country_tag, pl["name"]]
 		else:
-			name_l.text = pl["name"] + (" (IA)" if pl["is_bot"] else "")
+			name_l.text = cb_prefix + pl["name"] + (" (IA)" if pl["is_bot"] else "")
 		UITheme.apply_label_style(name_l, 13, pl["accent"], true, 3)
 		top_name_row.add_child(name_l)
 
@@ -4049,12 +4399,15 @@ func _update_hud() -> void:
 		btn_wall_mode.disabled = true
 		btn_wall_mode.text = "Mur (0)"
 
-	var in_wall_mode := (action_mode == ActionMode.WALL and is_human)
+	var in_wall_mode := ((action_mode == ActionMode.WALL or action_mode == ActionMode.POWER_LASER_WALL) and is_human)
 	btn_wall_orient.visible = in_wall_mode
 	btn_wall_orient.disabled = not in_wall_mode
 	btn_wall_orient.text = "Pivoter (%s)" % ("H" if wall_horizontal else "V")
 	btn_wall_confirm.visible = in_wall_mode and selected_wall_key != Vector2i(-1, -1)
 	btn_wall_confirm.disabled = not (in_wall_mode and selected_wall_key != Vector2i(-1, -1) and hovered_wall_valid)
+	btn_wall_confirm.text = "⚡ Poser Laser" if action_mode == ActionMode.POWER_LASER_WALL else "✓ Poser"
+	if not in_wall_mode:
+		_hide_wall_tactic_pill()
 	if btn_mode_cancel != null:
 		btn_mode_cancel.visible = is_human and action_mode != ActionMode.MOVE
 
@@ -4096,7 +4449,7 @@ func _update_hud() -> void:
 			if icon_tex != null:
 				pb.icon = icon_tex
 				pb.expand_icon = true
-			var is_sel := (idx == active_power_index and action_mode in [ActionMode.POWER_TILE, ActionMode.POWER_WALL, ActionMode.POWER_RIVAL])
+			var is_sel := (idx == active_power_index and action_mode in [ActionMode.POWER_TILE, ActionMode.POWER_WALL, ActionMode.POWER_RIVAL, ActionMode.POWER_LASER_WALL])
 			var pcol: Color = pinfo.get("color", Color(0.75, 0.35, 1.0))
 			UITheme.style_button(
 				pb,
@@ -4146,7 +4499,7 @@ func _set_action_mode(new_mode: ActionMode) -> void:
 func _toggle_wall_orientation() -> void:
 	AudioManager.play_sfx("click")
 	wall_horizontal = not wall_horizontal
-	if action_mode != ActionMode.WALL and logic.players[current_player_id]["walls_left"] > 0:
+	if action_mode != ActionMode.WALL and action_mode != ActionMode.POWER_LASER_WALL and logic.players[current_player_id]["walls_left"] > 0:
 		action_mode = ActionMode.WALL
 	if selected_wall_key != Vector2i(-1, -1):
 		_show_wall_preview_at_key(selected_wall_key.x, selected_wall_key.y)
@@ -4182,9 +4535,13 @@ func _on_power_slot_clicked(idx: int) -> void:
 		_update_hud()
 		_refresh_highlights()
 	elif target_mode == "wall":
-		var adj := logic.get_adjacent_walls(cur["pos"])
+		var adj := logic.get_adjacent_walls(cur["pos"], false)
 		if adj.is_empty():
-			_show_toast("Place-toi à côté d'un mur pour utiliser le Marteau !", Color(1.0, 0.52, 0.20))
+			var all_adj := logic.get_adjacent_walls(cur["pos"], true)
+			if not all_adj.is_empty():
+				_show_toast("Mur Laser indestructible au Marteau ! Utilise une Dynamite.", Color(0.22, 0.94, 1.0))
+			else:
+				_show_toast("Place-toi à côté d'un mur pour utiliser le Marteau !", Color(1.0, 0.52, 0.20))
 			return
 		active_power_index = idx
 		active_power_id = pid
@@ -4193,7 +4550,25 @@ func _on_power_slot_clicked(idx: int) -> void:
 		wall_preview_node.visible = false
 		_update_hud()
 		_refresh_highlights()
+	elif target_mode == "laser_wall":
+		active_power_index = idx
+		active_power_id = pid
+		action_mode = ActionMode.POWER_LASER_WALL
+		selected_wall_key = Vector2i(-1, -1)
+		wall_preview_node.visible = false
+		_show_toast("⚡ Choisis où poser ton Mur Laser gratuit (3 tours) !", Color(0.14, 0.94, 1.0))
+		_update_hud()
+		_refresh_highlights()
 	elif target_mode == "rival":
+		var any_valid := false
+		for other in logic.players:
+			var oid: int = int(other["id"])
+			if oid != current_player_id and bool(logic.can_swap_with_rival(current_player_id, oid)["ok"]):
+				any_valid = true
+				break
+		if not any_valid:
+			_show_toast("Aucun rival échangeable (les joueurs à 1 case de la victoire sont protégés) !", Color(1.0, 0.74, 0.24))
+			return
 		active_power_index = idx
 		active_power_id = pid
 		action_mode = ActionMode.POWER_RIVAL

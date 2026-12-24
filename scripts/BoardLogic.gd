@@ -9,6 +9,8 @@ const WALL_GRID: int = 8
 # Vertical wall at (wx, wy): sits between col wx and wx+1, spanning rows wy and wy+1
 var h_walls: Dictionary = {}
 var v_walls: Dictionary = {}
+# Temporary energy Laser Walls: tag ("h_x_y"|"v_x_y") -> {"key": Vector2i, "horizontal": bool, "owner": int, "turns_left": int}
+var laser_walls: Dictionary = {}
 
 # Players: Array of Dictionary:
 # {id, name, display_name, color, accent, avatar, is_bot, pos: Vector2i, start_pos: Vector2i,
@@ -36,6 +38,7 @@ const DIRS: Array[Vector2i] = [
 func setup_game(slots: Array[Dictionary], walls_per_player: int, powers_enabled: bool = true) -> void:
 	h_walls.clear()
 	v_walls.clear()
+	laser_walls.clear()
 	players.clear()
 	finish_order.clear()
 	gifts.clear()
@@ -239,8 +242,14 @@ func get_valid_moves(player_id: int, hide_stealthed_rivals: bool = false) -> Arr
 							moves.append(diag)
 	return moves
 
-func can_place_wall(wx: int, wy: int, is_horizontal: bool, player_id: int) -> Dictionary:
-	if players[player_id]["walls_left"] <= 0:
+static func make_wall_tag(k: Vector2i, is_horizontal: bool) -> String:
+	return ("h_%d_%d" if is_horizontal else "v_%d_%d") % [k.x, k.y]
+
+func is_laser_wall(k: Vector2i, is_horizontal: bool) -> bool:
+	return laser_walls.has(make_wall_tag(k, is_horizontal))
+
+func can_place_wall(wx: int, wy: int, is_horizontal: bool, player_id: int, is_laser: bool = false) -> Dictionary:
+	if not is_laser and players[player_id]["walls_left"] <= 0:
 		return {"ok": false, "reason": "Plus de murs disponibles !"}
 	if wx < 0 or wx >= WALL_GRID or wy < 0 or wy >= WALL_GRID:
 		return {"ok": false, "reason": "Hors du plateau."}
@@ -281,7 +290,7 @@ func can_place_wall(wx: int, wy: int, is_horizontal: bool, player_id: int) -> Di
 	return {"ok": true, "reason": ""}
 
 func place_wall(wx: int, wy: int, is_horizontal: bool, player_id: int) -> bool:
-	var check := can_place_wall(wx, wy, is_horizontal, player_id)
+	var check := can_place_wall(wx, wy, is_horizontal, player_id, false)
 	if not check["ok"]:
 		return false
 	var key := Vector2i(wx, wy)
@@ -293,7 +302,101 @@ func place_wall(wx: int, wy: int, is_horizontal: bool, player_id: int) -> bool:
 	players[player_id]["walls_placed"] += 1
 	return true
 
-func get_adjacent_walls(pos: Vector2i) -> Array[Dictionary]:
+func place_laser_wall(wx: int, wy: int, is_horizontal: bool, player_id: int, duration_turns: int = 3) -> bool:
+	var check := can_place_wall(wx, wy, is_horizontal, player_id, true)
+	if not check["ok"]:
+		return false
+	var key := Vector2i(wx, wy)
+	if is_horizontal:
+		h_walls[key] = player_id
+	else:
+		v_walls[key] = player_id
+	var tag := make_wall_tag(key, is_horizontal)
+	laser_walls[tag] = {
+		"key": key,
+		"horizontal": is_horizontal,
+		"owner": player_id,
+		"turns_left": duration_turns,
+	}
+	players[player_id]["walls_placed"] += 1
+	return true
+
+func tick_laser_walls(owner_id: int) -> Array[Dictionary]:
+	var expired: Array[Dictionary] = []
+	var to_remove: Array[String] = []
+	for tag in laser_walls:
+		var info: Dictionary = laser_walls[tag]
+		if int(info.get("owner", -1)) == owner_id:
+			var tl: int = int(info.get("turns_left", 1)) - 1
+			info["turns_left"] = tl
+			if tl <= 0:
+				to_remove.append(tag)
+				expired.append(info.duplicate(true))
+	for tag in to_remove:
+		var info: Dictionary = laser_walls[tag]
+		var k: Vector2i = info["key"]
+		var h: bool = bool(info["horizontal"])
+		if h:
+			h_walls.erase(k)
+		else:
+			v_walls.erase(k)
+		laser_walls.erase(tag)
+	return expired
+
+func evaluate_wall_tactical_impact(wx: int, wy: int, is_horizontal: bool, actor_id: int, is_laser: bool = false) -> Dictionary:
+	var check := can_place_wall(wx, wy, is_horizontal, actor_id, is_laser)
+	if not check["ok"]:
+		return {"ok": false, "reason": check["reason"], "best_rival_id": -1, "rival_delta": 0, "self_delta": 0}
+	var prev_self := shortest_distance_to_goal(actor_id)
+	var prev_rivals: Dictionary = {}
+	for pl in players:
+		var pid: int = int(pl["id"])
+		if pid == actor_id or bool(pl.get("finished", false)) or is_player_hidden_from(pid, actor_id):
+			continue
+		prev_rivals[pid] = shortest_distance_to_goal(pid)
+
+	var key := Vector2i(wx, wy)
+	if is_horizontal:
+		h_walls[key] = actor_id
+	else:
+		v_walls[key] = actor_id
+
+	var new_self := shortest_distance_to_goal(actor_id)
+	var best_rival := -1
+	var best_delta := 0
+	for pid in prev_rivals:
+		var nd := shortest_distance_to_goal(int(pid))
+		var d := nd - int(prev_rivals[pid])
+		if d > best_delta:
+			best_delta = d
+			best_rival = int(pid)
+
+	if is_horizontal:
+		h_walls.erase(key)
+	else:
+		v_walls.erase(key)
+	return {
+		"ok": true,
+		"reason": "",
+		"best_rival_id": best_rival,
+		"rival_delta": best_delta,
+		"self_delta": new_self - prev_self,
+	}
+
+func can_swap_with_rival(actor_id: int, rival_id: int) -> Dictionary:
+	if rival_id < 0 or rival_id >= players.size() or rival_id == actor_id:
+		return {"ok": false, "reason": "Cible invalide."}
+	if bool(players[rival_id].get("finished", false)):
+		return {"ok": false, "reason": "Ce joueur a déjà franchi la ligne !"}
+	if is_player_hidden_from(rival_id, actor_id):
+		return {"ok": false, "reason": "Impossible de cibler un ninja invisible !"}
+	# Fair competitive counterplay: a player at 1 step from victory has Finish-Line Shield against Swap!
+	var rdist := shortest_distance_to_goal(rival_id)
+	if rdist >= 0 and rdist <= 1:
+		return {"ok": false, "reason": "%s est protégé à 1 case de la victoire !" % str(players[rival_id]["name"])}
+	return {"ok": true, "reason": ""}
+
+func get_adjacent_walls(pos: Vector2i, include_laser: bool = true) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	var seen: Dictionary = {}
 	# Check horizontal walls touching pos (above: y-1, below: y)
@@ -302,21 +405,29 @@ func get_adjacent_walls(pos: Vector2i) -> Array[Dictionary]:
 			var k := Vector2i(pos.x + dx, pos.y + dy)
 			if h_walls.has(k):
 				var tag := "h_%d_%d" % [k.x, k.y]
+				var is_las := laser_walls.has(tag)
+				if not include_laser and is_las:
+					continue
 				if not seen.has(tag):
 					seen[tag] = true
-					result.append({"key": k, "horizontal": true, "owner": h_walls[k]})
+					result.append({"key": k, "horizontal": true, "owner": h_walls[k], "is_laser": is_las})
 	# Check vertical walls touching pos (left: x-1, right: x)
 	for dx in [-1, 0]:
 		for dy in [-1, 0]:
 			var k := Vector2i(pos.x + dx, pos.y + dy)
 			if v_walls.has(k):
 				var tag := "v_%d_%d" % [k.x, k.y]
+				var is_las := laser_walls.has(tag)
+				if not include_laser and is_las:
+					continue
 				if not seen.has(tag):
 					seen[tag] = true
-					result.append({"key": k, "horizontal": false, "owner": v_walls[k]})
+					result.append({"key": k, "horizontal": false, "owner": v_walls[k], "is_laser": is_las})
 	return result
 
 func remove_wall(key: Vector2i, is_horizontal: bool) -> bool:
+	var tag := make_wall_tag(key, is_horizontal)
+	laser_walls.erase(tag)
 	if is_horizontal and h_walls.has(key):
 		h_walls.erase(key)
 		return true
@@ -328,10 +439,10 @@ func remove_wall(key: Vector2i, is_horizontal: bool) -> bool:
 func get_player_walls(player_id: int) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for k in h_walls:
-		if int(h_walls[k]) == player_id:
+		if int(h_walls[k]) == player_id and not laser_walls.has(make_wall_tag(k, true)):
 			result.append({"key": k, "horizontal": true, "owner": player_id})
 	for k in v_walls:
-		if int(v_walls[k]) == player_id:
+		if int(v_walls[k]) == player_id and not laser_walls.has(make_wall_tag(k, false)):
 			result.append({"key": k, "horizontal": false, "owner": player_id})
 	return result
 
@@ -425,27 +536,52 @@ func compute_banana_slip_target(player_id: int, steps: int = 3) -> Vector2i:
 			break
 	return cur
 
-func compute_blackhole_target(player_id: int) -> Vector2i:
+func compute_blackhole_target(player_id: int, max_pullback: int = 5) -> Vector2i:
+	# Balanced vortex pull: warps victim up to 5 tiles back toward their start edge (dramatic yet recoverable!)
 	var pl := players[player_id]
+	var cur: Vector2i = pl["pos"]
 	var start: Vector2i = pl["start_pos"]
-	if not is_tile_occupied(start, player_id):
-		return start
-	# Find nearest unoccupied tile on the starting edge
-	var best := start
-	var best_dist := 999
-	for i in range(GRID_SIZE):
-		var cand := Vector2i(i, start.y) if pl["goal_axis"] == "y" else Vector2i(start.x, i)
-		if not is_tile_occupied(cand, player_id):
-			var dist := absi(cand.x - start.x) + absi(cand.y - start.y)
-			if dist < best_dist:
-				best_dist = dist
-				best = cand
-	return best
+	var dist_to_start: int = absi(cur.x - start.x) + absi(cur.y - start.y)
+	if dist_to_start <= max_pullback:
+		if not is_tile_occupied(start, player_id):
+			return start
+		var best := start
+		var best_dist := 999
+		for i in range(GRID_SIZE):
+			var cand := Vector2i(i, start.y) if pl["goal_axis"] == "y" else Vector2i(start.x, i)
+			if not is_tile_occupied(cand, player_id):
+				var dist := absi(cand.x - start.x) + absi(cand.y - start.y)
+				if dist < best_dist:
+					best_dist = dist
+					best = cand
+		return best
 
-func can_place_trap_at(tile: Vector2i) -> bool:
+	var target_coord := cur
+	if pl["goal_axis"] == "y":
+		var dir_y := -1 if int(pl["goal_val"]) == 8 else 1
+		target_coord.y = clampi(cur.y + dir_y * max_pullback, 0, GRID_SIZE - 1)
+	else:
+		var dir_x := -1 if int(pl["goal_val"]) == 8 else 1
+		target_coord.x = clampi(cur.x + dir_x * max_pullback, 0, GRID_SIZE - 1)
+
+	if not is_tile_occupied(target_coord, player_id) and not turrets.has(target_coord):
+		return target_coord
+	# Search nearest unoccupied tile around vortex pull destination
+	for radius in range(1, 5):
+		for dx in range(-radius, radius + 1):
+			for dy in range(-radius, radius + 1):
+				if absi(dx) + absi(dy) != radius:
+					continue
+				var cand := target_coord + Vector2i(dx, dy)
+				if is_in_bounds(cand) and not is_tile_occupied(cand, player_id) and not turrets.has(cand):
+					return cand
+	return start
+
+func can_place_trap_at(tile: Vector2i, viewer_id: int = -2) -> bool:
 	if not is_in_bounds(tile):
 		return false
-	if is_tile_occupied(tile):
+	# Ignore hidden stealthed ninjas when viewer_id >= 0 so trap hovering NEVER leaks ninja position!
+	if is_tile_occupied(tile, -1, viewer_id):
 		return false
 	if traps.has(tile) or gifts.has(tile) or turrets.has(tile):
 		return false
@@ -455,7 +591,11 @@ func get_turrets_in_range(pos: Vector2i, target_player_id: int) -> Array[Vector2
 	var hits: Array[Vector2i] = []
 	for tpos in turrets:
 		var tinfo: Dictionary = turrets[tpos]
-		if int(tinfo["owner"]) == target_player_id:
+		var owner_id: int = int(tinfo["owner"])
+		if owner_id == target_player_id:
+			continue
+		# Auto-turrets CANNOT lock onto an invisible stealthed ninja!
+		if is_player_hidden_from(target_player_id, owner_id):
 			continue
 		if absi(pos.x - tpos.x) <= 1 and absi(pos.y - tpos.y) <= 1:
 			hits.append(tpos)
@@ -466,11 +606,15 @@ func get_rivals_in_turret_range(turret_tile: Vector2i, owner_id: int) -> Array[i
 	for pl in players:
 		if bool(pl.get("finished", false)):
 			continue
-		if int(pl["id"]) == owner_id:
+		var pid: int = int(pl["id"])
+		if pid == owner_id:
+			continue
+		# Auto-turrets CANNOT detect invisible stealthed ninjas!
+		if is_player_hidden_from(pid, owner_id):
 			continue
 		var p: Vector2i = pl["pos"]
 		if absi(p.x - turret_tile.x) <= 1 and absi(p.y - turret_tile.y) <= 1:
-			targets.append(int(pl["id"]))
+			targets.append(pid)
 	return targets
 
 func compute_turret_knockback(player_id: int, turret_tile: Vector2i) -> Vector2i:
