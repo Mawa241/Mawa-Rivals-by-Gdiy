@@ -86,6 +86,11 @@ var _tile_meshes: Dictionary = {} # Vector2i -> MeshInstance3D
 var _tile_base_mats: Array[ShaderMaterial] = []
 var _last_emotes_char_id: String = ""
 var _panic_announced: Dictionary = {}
+var _match_point_spotlight: SpotLight3D
+var _match_point_ring: MeshInstance3D
+var _match_point_ring_mat: StandardMaterial3D
+var _match_point_target_id: int = -1
+var _match_point_announced: Dictionary = {}
 
 var wall_preview_node: MeshInstance3D
 var wall_preview_mat: StandardMaterial3D
@@ -1022,12 +1027,14 @@ func _start_match() -> void:
 	var aid_active := str(_active_arena.get("id", "ciel_eternel"))
 	var mods_on := GameState.arena_modifiers_enabled and not GameState.tutorial_match_active
 	var match_seed := OnlineMultiplayer.get_match_rng_seed() if is_online else 0
-	logic.setup_game(slots, walls_per_player, GameState.powers_enabled, aid_active, mods_on, match_seed)
+	var is_2v2 := GameState.team_mode_2v2 and slots.size() >= 4
+	logic.setup_game(slots, walls_per_player, GameState.powers_enabled, aid_active, mods_on, match_seed, is_2v2)
 	_remote_action_queue.clear()
 	_executing_remote = false
 	_update_online_badge()
 	_add_goal_edge_strips()
 	_spawn_arena_special_visuals()
+	_setup_match_point_rig()
 	if GameState.tutorial_match_active:
 		_tutorial_step = 1
 		logic.gifts[Vector2i(4, 1)] = ""
@@ -1039,6 +1046,8 @@ func _start_match() -> void:
 	total_traps_triggered = 0
 	total_powers_used = 0
 	_panic_announced.clear()
+	_match_point_announced.clear()
+	_match_point_target_id = -1
 	_active_alliance.clear()
 	_grudge_map.clear()
 	_prev_leader_id = -1
@@ -1403,6 +1412,7 @@ func _begin_turn(player_id: int) -> void:
 	_sync_colorblind_visuals()
 	_sync_trap_visibility()
 	_update_panic_states()
+	_update_match_point_drama()
 	_update_dynamic_music_intensity()
 	_maybe_trigger_table_scheme()
 	_rebuild_emotes_popup()
@@ -1638,6 +1648,23 @@ func _process(delta: float) -> void:
 						cn.scale = Vector3(p, 0.8 + 0.4 * sin(anim_time * 7.5), p)
 					elif stype == "star_portal" or stype == "wind_boost":
 						cn.position.y = 0.14 + 0.06 * sin(anim_time * 4.5)
+
+	# Animate Final Stretch Match-Point Stadium Beacon Ring!
+	if _match_point_ring != null and _match_point_ring.visible and _match_point_target_id >= 0 and pawn_nodes.has(_match_point_target_id):
+		var mp_p: Pawn3D = pawn_nodes[_match_point_target_id]
+		if is_instance_valid(mp_p) and _is_pawn_visible_to_viewer(_match_point_target_id):
+			var mp_pos := mp_p.position
+			_match_point_ring.position = Vector3(mp_pos.x, 0.14, mp_pos.z)
+			var pulse_mp := 1.0 + 0.16 * sin(anim_time * 7.5)
+			_match_point_ring.scale = Vector3(pulse_mp, 0.35, pulse_mp)
+			_match_point_ring.rotation.y += delta * 2.8
+			if _match_point_spotlight != null:
+				_match_point_spotlight.position = Vector3(mp_pos.x, 8.6, mp_pos.z + 1.4)
+				_match_point_spotlight.look_at(mp_pos + Vector3(0.0, 0.35, 0.0), Vector3.UP)
+		else:
+			_match_point_ring.visible = false
+			if _match_point_spotlight != null:
+				_match_point_spotlight.visible = false
 
 	# Animate gifts & revealed power-ups (bob + spin)
 	for gpos in gift_nodes:
@@ -2461,10 +2488,11 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 	if jumped_rival_id >= 0 and jumped_rival_id != player_id and not hidden_from_viewer:
 		_trigger_rivalry_exchange("jump_over", player_id, jumped_rival_id, "smug", "surprised", true)
 
-	# 1. Check Trap on landed tile (own traps do not trigger on owner!)
+	# 1. Check Trap on landed tile (own traps & 2v2 ally traps NEVER trigger on teammates!)
 	if logic.traps.has(final_target):
 		var trap: Dictionary = logic.traps[final_target]
-		if trap["owner"] != player_id:
+		var t_owner := int(trap["owner"])
+		if t_owner != player_id and not logic.are_allies(t_owner, player_id):
 			if int(pl.get("stealth_turns", 0)) > 0:
 				_reveal_stealth_pawn(player_id, true)
 			var ttype: String = trap["type"]
@@ -2846,11 +2874,11 @@ func _execute_power_dynamite(player_id: int, power_index: int, tile: Vector2i) -
 
 	if broken_count > 0 and player_id == 0:
 		_track_human_mission("wall_smashed", broken_count)
-	# Knock back any unfinished rival on or within 1 tile of the blast!
+	# Knock back any unfinished ENEMY on or within 1 tile of the blast (2v2 allies protected!)
 	var hit_rivals: Array[int] = []
 	for other in logic.players:
 		var oid: int = int(other["id"])
-		if oid == player_id or bool(other.get("finished", false)):
+		if oid == player_id or bool(other.get("finished", false)) or logic.are_allies(player_id, oid):
 			continue
 		var opos: Vector2i = other["pos"]
 		if absi(opos.x - tile.x) <= 1 and absi(opos.y - tile.y) <= 1:
@@ -3002,6 +3030,87 @@ func _update_panic_states() -> void:
 				_active_alliance = {"a": others[0], "b": others[1], "target": early_snitch_id, "turns_left": 5}
 			dialogue_director.propose_event("near_win", early_snitch_id, others[0], logic.players, _build_banter_context())
 			_last_snitch_turn = total_turns
+
+func _setup_match_point_rig() -> void:
+	if _match_point_spotlight != null and is_instance_valid(_match_point_spotlight):
+		_match_point_spotlight.queue_free()
+	if _match_point_ring != null and is_instance_valid(_match_point_ring):
+		_match_point_ring.queue_free()
+
+	_match_point_spotlight = SpotLight3D.new()
+	_match_point_spotlight.name = "MatchPointSpotlight"
+	_match_point_spotlight.light_color = Color(1.0, 0.78, 0.18)
+	_match_point_spotlight.light_energy = 4.2
+	_match_point_spotlight.spot_range = 14.0
+	_match_point_spotlight.spot_angle = 14.5
+	_match_point_spotlight.spot_attenuation = 1.15
+	_match_point_spotlight.shadow_enabled = false
+	_match_point_spotlight.visible = false
+	board_root.add_child(_match_point_spotlight)
+
+	_match_point_ring = MeshInstance3D.new()
+	_match_point_ring.name = "MatchPointBeaconRing"
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.44
+	tm.outer_radius = 0.54
+	_match_point_ring.mesh = tm
+	_match_point_ring_mat = StandardMaterial3D.new()
+	_match_point_ring_mat.albedo_color = Color(1.0, 0.34, 0.14)
+	_match_point_ring_mat.emission_enabled = true
+	_match_point_ring_mat.emission = Color(1.0, 0.28, 0.10)
+	_match_point_ring_mat.emission_energy_multiplier = 2.2
+	_match_point_ring.material_override = _match_point_ring_mat
+	_match_point_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_match_point_ring.visible = false
+	board_root.add_child(_match_point_ring)
+
+func _update_match_point_drama() -> void:
+	if match_over or logic == null:
+		if _match_point_spotlight != null:
+			_match_point_spotlight.visible = false
+		if _match_point_ring != null:
+			_match_point_ring.visible = false
+		_match_point_target_id = -1
+		return
+	# Find the closest VISIBLE unfinished player at <= 2 tiles from victory (NEVER leaks invisible ninjas!)
+	var best_id := -1
+	var best_d := 99
+	for pl in logic.players:
+		var pid: int = int(pl["id"])
+		if bool(pl.get("finished", false)) or not _is_pawn_visible_to_viewer(pid):
+			continue
+		var d := logic.shortest_distance_to_goal(pid)
+		if d >= 1 and d <= 2 and d < best_d:
+			best_d = d
+			best_id = pid
+
+	_match_point_target_id = best_id
+	if best_id < 0:
+		if _match_point_spotlight != null:
+			_match_point_spotlight.visible = false
+		if _match_point_ring != null:
+			_match_point_ring.visible = false
+		return
+
+	var mpl := logic.players[best_id]
+	var col: Color = mpl.get("accent", Color(1.0, 0.82, 0.18))
+	if _match_point_spotlight != null:
+		_match_point_spotlight.light_color = col.lerp(Color(1.0, 0.86, 0.24), 0.55)
+		_match_point_spotlight.visible = true
+	if _match_point_ring != null and _match_point_ring_mat != null:
+		_match_point_ring_mat.albedo_color = col
+		_match_point_ring_mat.emission = Color(1.0, 0.30, 0.10) if best_d == 1 else col
+		_match_point_ring.visible = true
+
+	var prev_announced: int = int(_match_point_announced.get(best_id, 99))
+	if best_d < prev_announced:
+		_match_point_announced[best_id] = best_d
+		var case_word := "1 CASE" if best_d == 1 else ("%d CASES" % best_d)
+		_show_combo_callout("🔥 BALLE DE MATCH !", "%s est à %s de la victoire !" % [str(mpl["name"]), case_word], Color(1.0, 0.34, 0.14))
+		AudioManager.play_sfx("panic", 0.04, 0.78)
+		var mp_ctx := _build_banter_context()
+		mp_ctx["dist"] = best_d
+		dialogue_director.propose_event("match_point", best_id, -1, logic.players, mp_ctx)
 
 func _execute_power_hammer(player_id: int, power_index: int, wall_dict: Dictionary) -> void:
 	var pl := logic.players[player_id]
@@ -3168,6 +3277,16 @@ func _on_player_finished_camp(player_id: int) -> void:
 
 	ReplayRecorder.record_event("finish_rank", player_id, "%s termine %s !" % [pl["display_name"], rank_lbl])
 	_update_hud()
+
+	# 2v2 TEAM MODE: First teammate to cross the finish line wins IMMEDIATELY for the whole team!
+	if logic.team_mode_2v2:
+		var ally_id := logic.get_ally_id(player_id)
+		if ally_id >= 0 and not logic.is_player_finished(ally_id):
+			logic.mark_player_finished(ally_id)
+			if pawn_nodes.has(ally_id):
+				pawn_nodes[ally_id].animate_victory_dance()
+		_trigger_match_end()
+		return
 
 	var unfinished := logic.get_unfinished_player_ids()
 	if unfinished.size() <= 1:
@@ -3395,6 +3514,9 @@ func _trigger_match_end() -> void:
 		var pid := logic.finish_order[idx]
 		var p_dict: Dictionary = logic.players[pid].duplicate(true)
 		var r := idx + 1
+		if logic.team_mode_2v2 and not logic.finish_order.is_empty():
+			var w_tid: int = int(logic.players[logic.finish_order[0]].get("team_id", -1))
+			r = 1 if int(p_dict.get("team_id", -2)) == w_tid else 2
 		p_dict["finish_rank"] = r
 		p_dict["rank_label"] = _format_rank_label(r)
 		p_dict["xp_earned"] = GameState.compute_rank_xp(
@@ -3404,6 +3526,8 @@ func _trigger_match_end() -> void:
 
 	var winner_id: int = logic.finish_order[0] if not logic.finish_order.is_empty() else 0
 	var pl := logic.players[winner_id]
+	var winning_team_id: int = int(pl.get("team_id", -1)) if logic.team_mode_2v2 else -1
+	var partner_id: int = logic.get_ally_id(winner_id) if logic.team_mode_2v2 else -1
 
 	var is_all_bots := true
 	var human_rank := total_p
@@ -3412,6 +3536,8 @@ func _trigger_match_end() -> void:
 		if not bool(r_item.get("is_bot", false)):
 			is_all_bots = false
 			var r_val := int(r_item.get("finish_rank", total_p))
+			if logic.team_mode_2v2 and int(r_item.get("team_id", -2)) == winning_team_id:
+				r_val = 1
 			if r_val < human_rank or human_id == -1:
 				human_rank = r_val
 				human_id = int(r_item.get("id", 0))
@@ -3430,6 +3556,11 @@ func _trigger_match_end() -> void:
 	var h_powers := int(logic.players[human_id].get("powers_used", 0)) if human_id >= 0 else 0
 	var action_bonus_xp := mini(120, h_walls * 8 + h_powers * 15)
 	var reward_res := GameState.record_match_rewards_ranked(human_rank, total_p, action_bonus_xp)
+	var mastery_res: Dictionary = {}
+	if not is_all_bots and human_id >= 0:
+		var h_cid := str(logic.players[human_id].get("char_id", "bleu"))
+		var m_xp := (95 if human_won else 45) + mini(35, h_walls * 4 + h_powers * 8)
+		mastery_res = GameState.add_hero_mastery_xp(h_cid, m_xp)
 	var xp_gained: int = int(reward_res.get("xp_gained", GameState.compute_rank_xp(human_rank, total_p, h_walls, h_powers)))
 	var winner_cosmetics: Dictionary = pl.get("cosmetics", GameState.get_cosmetics_for_slot_index(winner_id))
 
@@ -3443,15 +3574,18 @@ func _trigger_match_end() -> void:
 	var key_cid := last_key_actor_char_id if not last_key_moment.is_empty() else str(pl["char_id"])
 	var key_actor := last_key_actor_name if not last_key_moment.is_empty() else str(pl["display_name"])
 
-	var mode_lbl := "Combat de Bots (%dJ)" % total_p if is_all_bots else "Partie Rapide (%dJ)" % total_p
+	var mode_lbl := "Équipes 2v2" if logic.team_mode_2v2 else ("Combat de Bots (%dJ)" % total_p if is_all_bots else "Partie Rapide (%dJ)" % total_p)
 	if GameState.game_mode == "ranked":
 		mode_lbl = "Mode Classé (%dJ)" % total_p
 	elif GameState.game_mode == "salon":
-		mode_lbl = "Salon %s (%dJ)" % [GameState.salon_room_code, total_p]
+		mode_lbl = "Salon %s (%s)" % [GameState.salon_room_code, "2v2" if logic.team_mode_2v2 else ("%dJ" % total_p)]
+
+	var partner_pl: Dictionary = logic.players[partner_id] if (partner_id >= 0 and partner_id < logic.players.size()) else {}
+	var team_info: Dictionary = GameState.get_team_info(winning_team_id) if winning_team_id >= 0 else {}
 
 	GameState.record_match_history({
 		"mode_label": mode_lbl,
-		"winner_name": pl["display_name"],
+		"winner_name": str(team_info.get("name", pl["display_name"])) if logic.team_mode_2v2 else pl["display_name"],
 		"winner_char_id": pl["char_id"],
 		"human_won": human_won,
 		"human_rank": human_rank,
@@ -3467,6 +3601,14 @@ func _trigger_match_end() -> void:
 		"winner_color": pl["color"],
 		"winner_avatar": pl["avatar"],
 		"winner_cosmetics": winner_cosmetics,
+		"team_mode_2v2": logic.team_mode_2v2,
+		"winning_team_id": winning_team_id,
+		"winning_team_name": str(team_info.get("name", "")),
+		"winning_team_color": team_info.get("color", pl["accent"]),
+		"partner_name": str(partner_pl.get("display_name", "")),
+		"partner_char_id": str(partner_pl.get("char_id", "")),
+		"partner_cosmetics": partner_pl.get("cosmetics", {}),
+		"mastery_result": mastery_res,
 		"human_won": human_won,
 		"human_rank": human_rank,
 		"total_players": total_p,
@@ -4556,7 +4698,7 @@ func _rebuild_player_cards() -> void:
 	for pl in logic.players:
 		var card := PanelContainer.new()
 		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		card.custom_minimum_size = Vector2(176, 64)
+		card.custom_minimum_size = Vector2(168, 64)
 		cards_holder.add_child(card)
 		player_cards.append(card)
 
@@ -4589,13 +4731,18 @@ func _rebuild_player_cards() -> void:
 
 		var name_l := Label.new()
 		name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_l.clip_text = true
+		name_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		var cb_prefix := ("%s " % GameState.get_colorblind_symbol(int(pl["id"]))) if GameState.is_colorblind_enabled() else ""
+		var team_prefix := ""
+		if logic.team_mode_2v2:
+			team_prefix = "A•" if int(pl.get("team_id", 0)) == 0 else "F•"
 		var country_tag := str(pl.get("country", ""))
 		if GameState.game_mode == "ranked" and country_tag != "" and pl["is_bot"]:
 			name_l.text = "%s[%s] %s" % [cb_prefix, country_tag, pl["name"]]
 		else:
-			name_l.text = cb_prefix + pl["name"] + (" (IA)" if pl["is_bot"] else "")
-		UITheme.apply_label_style(name_l, 13, pl["accent"], true, 3)
+			name_l.text = team_prefix + cb_prefix + pl["name"] + (" (IA)" if pl["is_bot"] else "")
+		UITheme.apply_label_style(name_l, 12, pl["accent"], true, 3)
 		top_name_row.add_child(name_l)
 
 		var goal_tag := Label.new()

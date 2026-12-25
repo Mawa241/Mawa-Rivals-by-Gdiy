@@ -25,6 +25,9 @@ var _home_league_lbl: Label
 var _home_notif_badge: Label
 var _home_missions_btn: Button
 var _home_missions_badge: Label
+var _home_spin_btn: Button
+var _home_spin_badge: Label
+var _daily_spin_modal: DailySpinModal
 var _home_hero_preview: PawnPreview3D
 var _home_style_btn: Button
 var _home_play_btn: Button
@@ -34,6 +37,7 @@ var _home_tab_btns: Dictionary = {}
 # Create Salon refs
 var _salon_net_mode: String = "supabase" # "supabase" | "lan" | "local"
 var _salon_net_btns: Dictionary = {}
+var _salon_mode_btns: Dictionary = {}
 var _salon_net_status_lbl: Label
 var _salon_cloud_cfg_btn: Button
 var _salon_create_btn: Button
@@ -118,6 +122,7 @@ var _play_mode_pc_lbl: Label
 var _play_mode_diff_lbl: Label
 var _play_mode_living_lbl: Label
 var _play_mode_player_btns: Dictionary = {}
+var _play_mode_team_btn: Button
 var _play_mode_diff_btns: Dictionary = {}
 var _play_mode_arena_btns: Dictionary = {}
 var _play_mode_living_btn: Button
@@ -230,6 +235,12 @@ func _build_ui() -> void:
 	_build_notifications_modal()
 	_build_missions_modal()
 	_build_history_modal()
+	_daily_spin_modal = DailySpinModal.new()
+	_daily_spin_modal.spin_completed.connect(func(reward: Dictionary):
+		_refresh_all_views()
+		_show_toast("🎡 " + str(reward.get("message", "Récompense gagnée !")))
+	)
+	add_child(_daily_spin_modal)
 	_settings_modal = SettingsModal.new()
 	_settings_modal.settings_saved.connect(func():
 		_show_toast("Paramètres sauvegardés !")
@@ -467,6 +478,31 @@ func _build_home_view() -> Control:
 	UITheme.apply_label_style(_home_league_lbl, 16, Color(1.0, 0.90, 0.45), true, 3)
 	lg_row.add_child(_home_league_lbl)
 
+	# Daily MAWA SPIN Wheel Button with live FREE badge!
+	var spin_holder := Control.new()
+	spin_holder.custom_minimum_size = Vector2(102, 52)
+	spin_holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	right_wrap.add_child(spin_holder)
+
+	_home_spin_btn = Button.new()
+	_home_spin_btn.text = "🎡 Roue"
+	_home_spin_btn.position = Vector2(0, 3)
+	_home_spin_btn.size = Vector2(98, 46)
+	UITheme.style_gold_button(_home_spin_btn, 14, 18)
+	_home_spin_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		if _daily_spin_modal != null:
+			_daily_spin_modal.open_modal()
+	)
+	spin_holder.add_child(_home_spin_btn)
+
+	_home_spin_badge = Label.new()
+	_home_spin_badge.text = "★"
+	_home_spin_badge.position = Vector2(82, -2)
+	_home_spin_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UITheme.apply_label_style(_home_spin_badge, 16, Color(1.0, 0.26, 0.34), true, 3)
+	spin_holder.add_child(_home_spin_badge)
+
 	# Daily Missions & Challenges Button with live Claimable badge!
 	var miss_holder := Control.new()
 	miss_holder.custom_minimum_size = Vector2(124, 52)
@@ -628,7 +664,15 @@ func _refresh_home() -> void:
 	if _home_hero_preview != null:
 		_home_hero_preview.set_preview_character(str(ch["char_id"]), eq_cos, false, true)
 	_home_pseudo_lbl.text = GameState.get_player_pseudo()
-	_home_level_lbl.text = Localization.tf("lvl_short", [GameState.get_player_level()], "Niv. %d")
+	var m_info := GameState.get_hero_mastery_info(str(ch["char_id"]))
+	_home_level_lbl.text = "Niv. %d • %s" % [GameState.get_player_level(), str(m_info["name"])]
+	if _home_spin_badge != null:
+		_home_spin_badge.visible = GameState.is_daily_spin_available()
+	if _home_spin_btn != null:
+		if GameState.is_daily_spin_available():
+			UITheme.style_gold_button(_home_spin_btn, 14, 18)
+		else:
+			UITheme.style_purple_button(_home_spin_btn, 14, 18)
 	var lg := GameState.get_league_info()
 	var trophies := int(GameState.ranked_profile.get("trophies", 120))
 	_home_league_lbl.text = "%s • %d" % [str(lg["name"]), trophies]
@@ -872,6 +916,27 @@ func _build_create_salon_view() -> Control:
 	UITheme.apply_label_style(pm_hdr, 19, Color(1.0, 0.88, 0.24), true, 4)
 	pmv.add_child(pm_hdr)
 
+	var fm_row := HBoxContainer.new()
+	fm_row.add_theme_constant_override("separation", 8)
+	pmv.add_child(fm_row)
+	_salon_mode_btns.clear()
+	for fspec in [["ffa", "⚔ Chacun pour soi"], ["2v2", "🤝 Équipes 2v2"]]:
+		var fk: String = str(fspec[0])
+		var fb := Button.new()
+		fb.text = str(fspec[1])
+		fb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		fb.custom_minimum_size = Vector2(0, 42)
+		fb.pressed.connect(func():
+			AudioManager.play_sfx("click")
+			GameState.team_mode_2v2 = (fk == "2v2")
+			if GameState.team_mode_2v2:
+				GameState.player_count = 4
+			_refresh_create_salon()
+			_refresh_waiting_lobby()
+		)
+		fm_row.add_child(fb)
+		_salon_mode_btns[fk] = fb
+
 	var j_lbl := Label.new()
 	j_lbl.text = "Nombre de joueurs (2 à 4)"
 	UITheme.apply_label_style(j_lbl, 13, Color(0.90, 0.92, 1.0), false, 2)
@@ -889,6 +954,8 @@ func _build_create_salon_view() -> Control:
 		b.pressed.connect(func():
 			AudioManager.play_sfx("click")
 			GameState.player_count = n_val
+			if n_val < 4:
+				GameState.team_mode_2v2 = false
 			_refresh_create_salon()
 			_refresh_waiting_lobby()
 		)
@@ -1068,6 +1135,7 @@ func _on_create_salon_pressed() -> void:
 		"arena_id": GameState.selected_arena_id,
 		"walls_override": GameState.salon_walls_override,
 		"turn_duration": GameState.salon_turn_duration,
+		"team_mode_2v2": GameState.team_mode_2v2 and GameState.player_count >= 4,
 		"powers_enabled": GameState.powers_enabled,
 		"arena_modifiers_enabled": GameState.arena_modifiers_enabled,
 		"game_mode": "salon",
@@ -1170,6 +1238,18 @@ func _refresh_create_salon() -> void:
 			_salon_create_btn.text = "📡 HÉBERGER UN SALON WI-FI / LAN"
 		else:
 			_salon_create_btn.text = "🤖 OUVRIR LE SALON LOCAL"
+	for fk in _salon_mode_btns:
+		var fb: Button = _salon_mode_btns[fk]
+		var sel_f := (str(fk) == ("2v2" if GameState.team_mode_2v2 else "ffa"))
+		if sel_f:
+			if str(fk) == "2v2":
+				UITheme.style_gold_button(fb, 14, 14)
+			else:
+				UITheme.style_cyan_button(fb, 14, 14)
+		else:
+			UITheme.style_button(fb, Color(0.18, 0.11, 0.42), Color(0.45, 0.32, 0.82), 14, 14)
+		_compact_btn_padding(fb, 8, 4)
+
 	for n in _salon_player_btns:
 		var b: Button = _salon_player_btns[n]
 		if n == GameState.player_count:
@@ -2901,14 +2981,28 @@ func _build_play_mode_modal() -> void:
 		var pc_val: int = int(pc)
 		var pcb := Button.new()
 		pcb.text = "%d JOUEURS" % pc_val
-		pcb.custom_minimum_size = Vector2(120, 36)
+		pcb.custom_minimum_size = Vector2(114, 36)
 		pcb.pressed.connect(func():
 			AudioManager.play_sfx("click")
 			GameState.player_count = pc_val
+			if pc_val < 4:
+				GameState.team_mode_2v2 = false
 			_refresh_play_mode_modal()
 		)
 		pc_strip.add_child(pcb)
 		_play_mode_player_btns[pc_val] = pcb
+
+	_play_mode_team_btn = Button.new()
+	_play_mode_team_btn.text = "🤝 2v2 ÉQUIPES"
+	_play_mode_team_btn.custom_minimum_size = Vector2(148, 36)
+	_play_mode_team_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		GameState.team_mode_2v2 = not GameState.team_mode_2v2
+		if GameState.team_mode_2v2:
+			GameState.player_count = 4
+		_refresh_play_mode_modal()
+	)
+	pc_strip.add_child(_play_mode_team_btn)
 
 	# AI Difficulty 4-tier selector (Détente / Rival / Stratège / Légende)
 	var diff_strip := HBoxContainer.new()
@@ -3053,7 +3147,7 @@ func _build_play_mode_modal() -> void:
 		GameState.slot_configs[0]["is_bot"] = false
 		GameState.sync_profile_to_slot0()
 		GameState.ensure_unique_slot_characters()
-		_start_loading_to_arena("PARTIE RAPIDE • %d JOUEURS" % GameState.player_count)
+		_start_loading_to_arena("ÉQUIPES 2v2 • AZUR vs FLAMME" if GameState.team_mode_2v2 else ("PARTIE RAPIDE • %d JOUEURS" % GameState.player_count))
 	)
 	modes_row.add_child(_play_mode_local_btn)
 
@@ -3147,10 +3241,15 @@ func _refresh_play_mode_modal() -> void:
 	for pc in _play_mode_player_btns:
 		var pcb: Button = _play_mode_player_btns[pc]
 		pcb.text = Localization.tf("play_players_btn", [int(pc)], "%d JOUEURS")
-		if int(pc) == n:
-			UITheme.style_gold_button(pcb, 15, 16)
+		if int(pc) == n and not GameState.team_mode_2v2:
+			UITheme.style_gold_button(pcb, 14, 16)
 		else:
-			UITheme.style_button(pcb, Color(0.18, 0.11, 0.42), Color(0.45, 0.32, 0.82), 15, 16)
+			UITheme.style_button(pcb, Color(0.18, 0.11, 0.42), Color(0.45, 0.32, 0.82), 14, 16)
+	if _play_mode_team_btn != null:
+		if GameState.team_mode_2v2:
+			UITheme.style_cyan_button(_play_mode_team_btn, 14, 16)
+		else:
+			UITheme.style_button(_play_mode_team_btn, Color(0.18, 0.11, 0.42), Color(0.28, 0.84, 1.0), 14, 16)
 	var cur_diff: String = GameState.bot_difficulty
 	for did_raw in _play_mode_diff_btns:
 		var did_s: String = str(did_raw)
@@ -3169,7 +3268,7 @@ func _refresh_play_mode_modal() -> void:
 			UITheme.style_purple_button(_play_mode_living_btn, 13, 14)
 	if _play_mode_local_btn != null:
 		_play_mode_local_btn.custom_minimum_size = Vector2(0, 80)
-		_play_mode_local_btn.text = Localization.tf("play_quick", [n], "PARTIE RAPIDE\n(Locale • %dJ)")
+		_play_mode_local_btn.text = "PARTIE 2v2\n(AZUR vs FLAMME)" if GameState.team_mode_2v2 else Localization.tf("play_quick", [n], "PARTIE RAPIDE\n(Locale • %dJ)")
 	if _play_mode_ranked_btn != null:
 		_play_mode_ranked_btn.custom_minimum_size = Vector2(0, 80)
 		_play_mode_ranked_btn.text = Localization.tf("play_ranked", [n], "MODE CLASSÉ\n(Arène • %dJ)")

@@ -254,6 +254,7 @@ func create_supabase_room(settings: Dictionary) -> Dictionary:
 	_disconnect_timers.clear()
 	room_settings = row.duplicate(true)
 	room_settings["game_mode"] = str(settings.get("game_mode", "salon"))
+	room_settings["team_mode_2v2"] = bool(settings.get("team_mode_2v2", GameState.team_mode_2v2)) and pc >= 4
 
 	_init_host_roster(pc, host_entry)
 	GameState.salon_room_code = code
@@ -304,6 +305,7 @@ func create_lan_room(settings: Dictionary, preferred_port: int = LanRelayTranspo
 		"arena_modifiers_enabled": bool(settings.get("arena_modifiers_enabled", GameState.arena_modifiers_enabled)),
 		"rng_seed": 0,
 		"game_mode": str(settings.get("game_mode", "salon")),
+		"team_mode_2v2": bool(settings.get("team_mode_2v2", GameState.team_mode_2v2)) and pc >= 4,
 	}
 	var host_entry := _make_local_player_entry(0)
 	host_entry["is_ready"] = true
@@ -689,6 +691,7 @@ func apply_roster_to_gamestate(roster_arr: Array, settings: Dictionary) -> void:
 	var pc := clampi(int(settings.get("player_count", roster_arr.size())), 2, 4)
 	GameState.player_count = pc
 	GameState.game_mode = str(settings.get("game_mode", "salon"))
+	GameState.team_mode_2v2 = bool(settings.get("team_mode_2v2", false)) and pc >= 4
 	GameState.salon_room_code = room_code
 	GameState.salon_walls_override = int(settings.get("walls_override", 0))
 	GameState.salon_turn_duration = float(settings.get("turn_duration", 12.0))

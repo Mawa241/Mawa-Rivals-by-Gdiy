@@ -136,7 +136,7 @@ func _process(delta: float) -> void:
 		_dynamic_intensity = lerpf(_dynamic_intensity, _target_intensity, clampf(delta * 2.2, 0.0, 1.0))
 		var ap := _get_active_bgm_player()
 		if ap != null and ap.playing:
-			ap.pitch_scale = 1.0 + _dynamic_intensity * 0.055
+			ap.pitch_scale = 1.0 + _dynamic_intensity * 0.085
 			if _crossfade_tween == null or not _crossfade_tween.is_valid():
 				ap.volume_db = _get_target_bgm_db()
 
@@ -178,6 +178,9 @@ func play_arena_bgm(arena_id: String) -> void:
 
 func set_dynamic_intensity(intensity: float) -> void:
 	_target_intensity = clampf(intensity, 0.0, 1.0)
+
+func get_dynamic_intensity() -> float:
+	return _target_intensity
 
 func _switch_bgm_track(track_key: String) -> void:
 	if _bgm_players.size() < 2:

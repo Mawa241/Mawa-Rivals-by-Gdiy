@@ -28,6 +28,9 @@ static func _find_best_wall_for_target(
 	for step_i in range(mini(leader_path.size() - 1, 4 if use_depth2 else 3)):
 		focus_cells.append(leader_path[step_i])
 
+	var ally_id := logic.get_ally_id(bot_id)
+	var ally_dist := logic.shortest_distance_to_goal(ally_id) if ally_id >= 0 else -1
+
 	for cell in focus_cells:
 		for wx in range(maxi(0, cell.x - 1), mini(BoardLogic.WALL_GRID, cell.x + 2)):
 			for wy in range(maxi(0, cell.y - 1), mini(BoardLogic.WALL_GRID, cell.y + 2)):
@@ -49,27 +52,35 @@ static func _find_best_wall_for_target(
 					var new_leader_d := (new_leader_path.size() - 1) if not new_leader_path.is_empty() else 99
 					var new_my_d := logic.shortest_distance_to_goal(bot_id)
 					var gain := float(new_leader_d - leader_dist) - float(new_my_d - my_dist) * 1.18
+					# 2v2 Cooperative Intelligence: NEVER sabotage our teammate's route!
+					if ally_id >= 0 and ally_dist >= 0:
+						var new_ally_d := logic.shortest_distance_to_goal(ally_id)
+						if new_ally_d > ally_dist:
+							gain -= float(new_ally_d - ally_dist) * 1.55
+					# Match-Point Clutch Urgency: bonus value when stopping a rival at <= 2 tiles from victory!
+					if leader_dist <= 2 and new_leader_d > leader_dist:
+						gain += 1.65
 
 					# Multi-leader bonus in 3-4 player games + Trap/Turret funneling synergy (Stratège/Légende)!
 					if use_depth2 and gain > 0.0:
 						for step_p in range(1, mini(new_leader_path.size(), 5)):
 							var pt: Vector2i = new_leader_path[step_p]
-							if logic.traps.has(pt) and int(logic.traps[pt].get("owner", -1)) == bot_id:
+							if logic.traps.has(pt) and (int(logic.traps[pt].get("owner", -1)) == bot_id or logic.are_allies(bot_id, int(logic.traps[pt].get("owner", -1)))):
 								gain += 2.2
 							for tpos in logic.turrets:
-								if int(logic.turrets[tpos].get("owner", -1)) == bot_id:
+								var towner: int = int(logic.turrets[tpos].get("owner", -1))
+								if towner == bot_id or logic.are_allies(bot_id, towner):
 									if absi(pt.x - tpos.x) <= 1 and absi(pt.y - tpos.y) <= 1:
 										gain += 1.6
-						# Extra reward if it ALSO slows another observable rival close to winning
+						# Extra reward if it ALSO slows another observable enemy close to winning
 						for other in logic.players:
 							var oid: int = int(other["id"])
-							if oid == bot_id or oid == leader_id or bool(other.get("finished", false)):
+							if oid == bot_id or oid == leader_id or oid == ally_id or bool(other.get("finished", false)):
 								continue
 							if logic.is_player_hidden_from(oid, bot_id):
 								continue
 							var od_after := logic.shortest_distance_to_goal(oid)
 							if od_after >= 0 and od_after <= 4:
-								# Compare without this wall (quick restore below isn't needed if we approximate, or check delta!)
 								gain += 0.35
 
 					if horiz:
@@ -102,20 +113,21 @@ static func choose_action(logic: BoardLogic, bot_id: int) -> Dictionary:
 		if logic.is_goal_tile(bot_id, m):
 			return {"type": "move", "target": m}
 
-	# Identify the leading OBSERVABLE unfinished rival (bots NEVER cheat against invisible ninjas!)
+	# Identify the leading OBSERVABLE unfinished ENEMY (2v2 allies are NEVER targeted; invisible ninjas NEVER leaked!)
 	var leader_id := -1
 	var leader_dist := 999
 	var leader_path: Array[Vector2i] = []
 	for pl in logic.players:
-		if pl["id"] == bot_id or bool(pl.get("finished", false)):
+		var oid: int = int(pl["id"])
+		if oid == bot_id or bool(pl.get("finished", false)) or logic.are_allies(bot_id, oid):
 			continue
-		if logic.is_player_hidden_from(int(pl["id"]), bot_id):
+		if logic.is_player_hidden_from(oid, bot_id):
 			continue
-		var p := logic.shortest_path_to_goal(pl["id"])
+		var p := logic.shortest_path_to_goal(oid)
 		var d := p.size() - 1 if not p.is_empty() else 99
 		if d < leader_dist:
 			leader_dist = d
-			leader_id = pl["id"]
+			leader_id = oid
 			leader_path = p
 
 	# 2. Strategic Power Evaluation (all 8 Mystery Powers including Mur Laser!)
@@ -204,9 +216,13 @@ static func choose_action(logic: BoardLogic, bot_id: int) -> Dictionary:
 			if not best_recycle.is_empty():
 				return {"type": "retrieve_wall", "wall": best_recycle}
 
-	# 4. Consider placing a regular wall if leader is ahead or close to winning
+	# 4. Consider placing a regular wall if leader is ahead or on Match Point (<= 2 tiles)!
+	var ally_id := logic.get_ally_id(bot_id)
+	var ally_ahead := (ally_id >= 0 and logic.shortest_distance_to_goal(ally_id) < my_dist)
 	var should_consider_wall: bool = int(bot["walls_left"]) > 0 and leader_id >= 0 and (
-		leader_dist <= 3
+		leader_dist <= 2
+		or leader_dist <= 3
+		or (ally_ahead and leader_dist <= 5 and randf() < wall_aggr * 1.15)
 		or (leader_dist < my_dist and randf() < wall_aggr)
 		or randf() < (wall_aggr * 0.42)
 	)

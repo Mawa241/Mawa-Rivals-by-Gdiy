@@ -19,6 +19,10 @@ static func has_portrait(char_id: String) -> bool:
 static func get_cached_portrait(char_id: String) -> Texture2D:
 	return _cache.get(char_id, null)
 
+static func clear_cache() -> void:
+	_cache.clear()
+	_is_rendering = false
+
 static func render_all_base_portraits(host_node: Node, on_ready: Callable = Callable()) -> void:
 	if host_node == null or not host_node.is_inside_tree():
 		return

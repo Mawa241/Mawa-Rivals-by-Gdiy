@@ -32,6 +32,7 @@ var turrets: Dictionary = {}
 # Vector2i -> { "type": String, "pair": Vector2i, "active": bool, "used_by": Dictionary }
 var arena_id: String = "ciel_eternel"
 var arena_modifiers_enabled: bool = false
+var team_mode_2v2: bool = false
 var arena_specials: Dictionary = {}
 var modifier_turn_counter: int = 0
 var rng: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -53,7 +54,8 @@ func setup_game(
 	powers_enabled: bool = true,
 	p_arena_id: String = "ciel_eternel",
 	p_modifiers_enabled: bool = false,
-	p_rng_seed: int = 0
+	p_rng_seed: int = 0,
+	p_team_mode_2v2: bool = false
 ) -> void:
 	if p_rng_seed != 0:
 		rng.seed = p_rng_seed
@@ -74,6 +76,7 @@ func setup_game(
 	arena_specials.clear()
 	arena_id = p_arena_id
 	arena_modifiers_enabled = p_modifiers_enabled
+	team_mode_2v2 = p_team_mode_2v2 and slots.size() >= 4
 	modifier_turn_counter = 0
 
 	var starts: Array[Dictionary] = [
@@ -88,6 +91,7 @@ func setup_game(
 		var st := starts[i]
 		players.append({
 			"id": i,
+			"team_id": (i % 2) if team_mode_2v2 else -1,
 			"char_id": s.get("char_id", "bleu"),
 			"name": s.get("name", "Joueur %d" % (i + 1)),
 			"display_name": s.get("display_name", "Joueur %d" % (i + 1)),
@@ -403,10 +407,27 @@ func mark_player_finished(player_id: int) -> int:
 	pl["pos"] = Vector2i(-99, -99)
 	return rank
 
+func are_allies(pid_a: int, pid_b: int) -> bool:
+	if not team_mode_2v2 or pid_a == pid_b:
+		return false
+	if pid_a < 0 or pid_a >= players.size() or pid_b < 0 or pid_b >= players.size():
+		return false
+	var ta: int = int(players[pid_a].get("team_id", -1))
+	return ta >= 0 and ta == int(players[pid_b].get("team_id", -2))
+
+func get_ally_id(pid: int) -> int:
+	if not team_mode_2v2 or pid < 0 or pid >= players.size():
+		return -1
+	for pl in players:
+		var oid: int = int(pl["id"])
+		if oid != pid and are_allies(pid, oid):
+			return oid
+	return -1
+
 func is_player_hidden_from(target_id: int, viewer_id: int) -> bool:
 	if target_id < 0 or target_id >= players.size():
 		return false
-	if target_id == viewer_id:
+	if target_id == viewer_id or are_allies(target_id, viewer_id):
 		return false
 	return int(players[target_id].get("stealth_turns", 0)) > 0
 
@@ -671,6 +692,8 @@ func evaluate_wall_tactical_impact(wx: int, wy: int, is_horizontal: bool, actor_
 func can_swap_with_rival(actor_id: int, rival_id: int) -> Dictionary:
 	if rival_id < 0 or rival_id >= players.size() or rival_id == actor_id:
 		return {"ok": false, "reason": "Cible invalide."}
+	if are_allies(actor_id, rival_id):
+		return {"ok": false, "reason": "Tu ne peux pas échanger avec ton coéquipier !"}
 	if bool(players[rival_id].get("finished", false)):
 		return {"ok": false, "reason": "Ce joueur a déjà franchi la ligne !"}
 	if is_player_hidden_from(rival_id, actor_id):
@@ -880,7 +903,7 @@ func get_turrets_in_range(pos: Vector2i, target_player_id: int) -> Array[Vector2
 	for tpos in turrets:
 		var tinfo: Dictionary = turrets[tpos]
 		var owner_id: int = int(tinfo["owner"])
-		if owner_id == target_player_id:
+		if owner_id == target_player_id or are_allies(owner_id, target_player_id):
 			continue
 		# Auto-turrets CANNOT lock onto an invisible stealthed ninja!
 		if is_player_hidden_from(target_player_id, owner_id):
@@ -895,7 +918,7 @@ func get_rivals_in_turret_range(turret_tile: Vector2i, owner_id: int) -> Array[i
 		if bool(pl.get("finished", false)):
 			continue
 		var pid: int = int(pl["id"])
-		if pid == owner_id:
+		if pid == owner_id or are_allies(owner_id, pid):
 			continue
 		# Auto-turrets CANNOT detect invisible stealthed ninjas!
 		if is_player_hidden_from(pid, owner_id):

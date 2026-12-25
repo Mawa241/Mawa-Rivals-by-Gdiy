@@ -1,6 +1,7 @@
 extends Control
 
 var _hero_preview: PawnPreview3D
+var _partner_preview: PawnPreview3D
 var _hero_trophy: TextureRect
 var _anim_time: float = 0.0
 var _hero_base_y: float = 12.0
@@ -129,10 +130,16 @@ func _build_ui() -> void:
 	r_box.add_child(gear_btn)
 
 	# --- TITLE BANNER + WINNER BADGE ---
+	var is_2v2: bool = bool(stats.get("team_mode_2v2", false))
+	var win_team_name: String = str(stats.get("winning_team_name", ""))
+	var partner_cid: String = str(stats.get("partner_char_id", ""))
+	var partner_name: String = str(stats.get("partner_name", ""))
 	var human_rank: int = int(stats.get("human_rank", 1 if human_won else 2))
 	var total_players: int = int(stats.get("total_players", maxi(2, (stats.get("players", []) as Array).size())))
 	var rank_text := "1re PLACE" if human_rank == 1 else ("%de PLACE" % human_rank)
-	if all_bots:
+	if is_2v2 and not win_team_name.is_empty():
+		vbox.add_child(UITheme.make_banner_header("VICTOIRE 2v2 !", win_team_name.to_upper(), 30))
+	elif all_bots:
 		vbox.add_child(UITheme.make_banner_header("CLASSEMENT FINAL", "COMBAT DE BOTS", 30))
 	elif human_won:
 		vbox.add_child(UITheme.make_banner_header("1re PLACE", "VICTOIRE !", 32))
@@ -148,7 +155,9 @@ func _build_ui() -> void:
 	))
 	vbox.add_child(star_pill)
 	var star_lbl := Label.new()
-	if all_bots:
+	if is_2v2 and not partner_name.is_empty():
+		star_lbl.text = "🤝  DUO CHAMPION : %s & %s  (%s)" % [win_name.to_upper(), partner_name.to_upper(), win_team_name.to_upper()]
+	elif all_bots:
 		star_lbl.text = "🥇  1er : %s  •  CLASSEMENT COMPLET (%dJ)" % [win_name.to_upper(), total_players]
 	elif human_won:
 		star_lbl.text = "🥇  COUP DE MAÎTRE ! — %s REMPORTE LA 1re PLACE !" % win_name.to_upper()
@@ -182,23 +191,41 @@ func _build_ui() -> void:
 	podium_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	stage_box.add_child(podium_rect)
 
+	var has_duo := (is_2v2 and not partner_cid.is_empty())
+	_hero_trophy = TextureRect.new()
+	if ResourceLoader.exists("res://assets/ui/icon_trophy.png"):
+		_hero_trophy.texture = load("res://assets/ui/icon_trophy.png")
+	_hero_trophy.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_hero_trophy.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	if has_duo:
+		_hero_base_y = -62.0
+		_hero_trophy.custom_minimum_size = Vector2(56, 56)
+		_hero_trophy.position = Vector2(162, _hero_base_y + 20.0)
+		_hero_trophy.size = Vector2(56, 56)
+	else:
+		_hero_trophy.custom_minimum_size = Vector2(76, 76)
+		_hero_trophy.position = Vector2(26, _hero_base_y + 20.0)
+		_hero_trophy.size = Vector2(76, 76)
+	stage_box.add_child(_hero_trophy)
+
 	_hero_preview = PawnPreview3D.new()
 	_hero_preview.configure_preview(320, true)
-	_hero_preview.position = Vector2(90, -14)
-	_hero_preview.size = Vector2(204, 204)
+	_hero_preview.position = Vector2(6 if has_duo else 90, 4 if has_duo else -14)
+	_hero_preview.size = Vector2(182 if has_duo else 204, 188 if has_duo else 204)
 	stage_box.add_child(_hero_preview)
 	var win_cos: Dictionary = stats.get("winner_cosmetics", GameState.get_equipped_cosmetics() if human_won else GameState.get_default_outfit_for_char(win_char))
 	_hero_preview.set_preview_character(win_char, win_cos, false, true)
 	_hero_preview.set_victory_celebrating(true)
 
-	_hero_trophy = TextureRect.new()
-	if ResourceLoader.exists("res://assets/ui/icon_trophy.png"):
-		_hero_trophy.texture = load("res://assets/ui/icon_trophy.png")
-	_hero_trophy.position = Vector2(26, _hero_base_y + 20.0)
-	_hero_trophy.size = Vector2(76, 76)
-	_hero_trophy.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_hero_trophy.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	stage_box.add_child(_hero_trophy)
+	if has_duo:
+		_partner_preview = PawnPreview3D.new()
+		_partner_preview.configure_preview(280, true)
+		_partner_preview.position = Vector2(192, 4)
+		_partner_preview.size = Vector2(182, 188)
+		stage_box.add_child(_partner_preview)
+		var p_cos_2v2: Dictionary = stats.get("partner_cosmetics", GameState.get_default_outfit_for_char(partner_cid))
+		_partner_preview.set_preview_character(partner_cid, CustomizationCatalog.normalize_loadout(p_cos_2v2), false, true)
+		_partner_preview.set_victory_celebrating(true)
 
 	# Right: Golden Rewards + Level-Up Unlocks + Player Ranking & Titles
 	var rewards_outer := PanelContainer.new()
@@ -225,12 +252,16 @@ func _build_ui() -> void:
 
 	var tr_title := "Trophée Spécial"
 	var tr_sub := "Victoire de l'Arène !" if human_won else "Revanche prête !"
+	var m_res: Dictionary = stats.get("mastery_result", {}) if stats.get("mastery_result") is Dictionary else {}
 	if is_ranked:
 		var delta: int = int(ranked_res.get("delta", 0))
 		var new_t: int = int(ranked_res.get("new_trophies", 120))
 		var new_lg: Dictionary = ranked_res.get("new_league", GameState.get_league_info())
 		tr_title = ("+%d Trophées" % delta) if delta >= 0 else ("%d Trophées" % delta)
 		tr_sub = "Ligue %s • %d" % [str(new_lg.get("name", "Bronze")), new_t]
+	elif not m_res.is_empty():
+		tr_title = "+%d Maîtrise" % int(m_res.get("gained", 60))
+		tr_sub = "%s • %s" % [str(m_res.get("tier_name", "Recrue")), str(m_res.get("title", ""))]
 	cards_row.add_child(_make_reward_card("res://assets/ui/icon_trophy.png", tr_title, tr_sub))
 
 	# Compact Active Missions Progress Strip (retention loop!)
@@ -364,13 +395,20 @@ func _build_ui() -> void:
 
 	_kc_open_btn = Button.new()
 	_kc_open_btn.text = "▶  REPLAY VIDÉO"
-	_kc_open_btn.custom_minimum_size = Vector2(250, 58)
-	UITheme.style_cyan_button(_kc_open_btn, 20, 28)
+	_kc_open_btn.custom_minimum_size = Vector2(215, 58)
+	UITheme.style_cyan_button(_kc_open_btn, 18, 26)
 	_kc_open_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		_open_killcam()
 	)
 	btn_row.add_child(_kc_open_btn)
+
+	var share_btn := Button.new()
+	share_btn.text = "📸  PARTAGER"
+	share_btn.custom_minimum_size = Vector2(185, 58)
+	UITheme.style_green_button(share_btn, 18, 26)
+	share_btn.pressed.connect(_on_export_highlight_card)
+	btn_row.add_child(share_btn)
 
 	var menu_btn := Button.new()
 	menu_btn.text = "MENU"
@@ -405,6 +443,20 @@ func _build_ui() -> void:
 
 	_settings_modal = SettingsModal.new()
 	add_child(_settings_modal)
+
+func _on_export_highlight_card() -> void:
+	AudioManager.play_sfx("gift")
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("user://highlights"))
+	var stamp := Time.get_datetime_string_from_system(false, true).replace(":", "-").replace("T", "_")
+	var rel_path := "user://highlights/mawa_highlight_%s.png" % stamp
+	var abs_path := ProjectSettings.globalize_path(rel_path)
+	var img := get_viewport().get_texture().get_image()
+	if img != null and img.save_png(abs_path) == OK:
+		_show_toast("📸 Carte Highlight sauvegardée : %s" % abs_path.get_file())
+		if DisplayServer.get_name() != "headless" and not OS.has_feature("web"):
+			OS.shell_open(ProjectSettings.globalize_path("user://highlights"))
+	else:
+		_show_toast("Impossible de sauvegarder l'image Highlight.")
 
 func _make_reward_card(icon_path: String, title_txt: String, sub_txt: String) -> PanelContainer:
 	var c := PanelContainer.new()

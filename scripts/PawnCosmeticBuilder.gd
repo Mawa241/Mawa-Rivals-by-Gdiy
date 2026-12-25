@@ -408,6 +408,25 @@ static func build_extended_hair(pawn: Pawn3D, item: Dictionary, c1: Color, c2: C
 	var mkey: String = str(item.get("mesh_key", ""))
 	var top_y: float = Pawn3D.BODY_CENTER_Y + pawn._orb_ry()
 	match mkey:
+		"cornes_ninja":
+			# Signature twin sculpted organic ninja ears/horns matching Planches 1-8 (uses body velvet shader!)
+			var tr := Node3D.new()
+			tr.position = Vector3(0, top_y - 0.055, -0.01)
+			if has_full_hat:
+				tr.scale = Vector3(0.70, 0.55, 0.70)
+			pawn._cosmetic_root.add_child(tr)
+			pawn._tuft_root = tr
+			for side in [-1.0, 1.0]:
+				var sf: float = float(side)
+				var pts := PackedVector3Array([
+					Vector3(sf * 0.145, -0.020, 0.015),
+					Vector3(sf * 0.215, 0.068, 0.005),
+					Vector3(sf * 0.275, 0.155, -0.012),
+				])
+				var rads := PackedFloat32Array([0.058, 0.044, 0.022])
+				pawn._add_mesh(tr, pawn._build_tube_mesh(pts, rads, 14, true), pawn._body_mat, Vector3.ZERO)
+			return true
+
 		"dreadlocks":
 			var tr := Node3D.new()
 			tr.position = Vector3(0, top_y - 0.05, 0.0)

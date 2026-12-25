@@ -604,6 +604,40 @@ const CONTEXTUAL_LINES: Dictionary = {
 			"diva":      ["Étourdie ? Horreur !", "Ma pauvre tête !", "Scandale !"],
 		},
 	},
+	"match_point": {
+		"observer": {
+			"cool":      ["BALLE DE MATCH ! Bloquez {actor} !", "{actor} à {dist} case(s) ! Tous dessus !", "Alerte rouge : {actor} va gagner !", "Stoppez {actor} tout de suite !", "C'est maintenant ou jamais contre {actor} !"],
+			"fiery":     ["TOUT SUR {actor} ! IL VA GAGNER !", "BLOQUEZ {actor} À {dist} CASE(S) !", "PAS QUESTION QUE {actor} PASSE !", "MUR D'URGENCE DEVANT {actor} !", "ARRÊTEZ {actor} TOUT DE SUITE !"],
+			"sneaky":    ["{actor} à {dist} case(s)… tous les murs sur lui !", "Alerte critique : stoppez {actor} !", "On s'unit pour freiner {actor}…", "Trop proche, {actor}… bloquez-le !", "Dernière chance de piéger {actor} !"],
+			"clown":     ["OUH LÀ ! {actor} est presque arrivé !", "AU SECOURS ! {actor} à {dist} case(s) !", "Jetez tout sur {actor} ! Vite !", "Balle de match pour {actor} ! Panique !", "Mais arrêtez-le, {actor} fonce !"],
+			"grumpy":    ["{actor} à {dist} case(s)… bloquez-le.", "Ne laissez pas {actor} finir.", "Faites quelque chose contre {actor}.", "Trop près de la ligne, {actor}.", "Mettez un mur à {actor}."],
+			"bubbly":    ["Oh non ! {actor} est à {dist} case(s) !", "Vite vite, bloquez {actor} !", "Alerte ! {actor} touche au but !", "On ne laisse pas {actor} gagner !", "Stop {actor} ! Pas si vite !"],
+			"gentleman": ["Balle de match : freinons {actor} !", "{actor} n'est plus qu'à {dist} case(s) !", "Union tactique contre {actor} !", "Intervention urgente face à {actor} !", "Empêchons {actor} de conclure !"],
+			"diva":      ["Hors de question que {actor} gagne !", "Bloquez {actor} sur-le-champ !", "{actor} à {dist} case(s) ? Intolérable !", "La vedette c'est moi, stoppez {actor} !", "Un mur devant {actor}, vite !"],
+		},
+		"actor": {
+			"cool":      ["Balle de match… je vois déjà la coupe.", "Plus que {dist} case(s), tentez votre chance.", "Essayez toujours de m'arrêter.", "La ligne d'arrivée m'appelle !", "Dernière ligne droite, zéro stress."],
+			"fiery":     ["PLUS QUE {dist} CASE(S) ! PERSONNE M'ARRÊTE !", "LA VICTOIRE EST À MOI !", "BALLE DE MATCH ! TREMBLER !", "RIEN NE PEUT STOPPER LE ROI !", "JE FONCE VERS LA COUPE !"],
+			"sneaky":    ["À {dist} case(s)… échec et mat imminent.", "Votre panique est délicieuse…", "Trop tard pour me bloquer…", "Un pas de plus et c'est plié…", "Tout était prévu depuis le début."],
+			"clown":     ["Youhou ! Plus que {dist} case(s) !", "Coucou la ligne d'arrivée !", "Tapez pas trop fort, j'arrive !", "Balle de match ! Trop drôle !", "Je vois déjà les confettis !"],
+			"grumpy":    ["Plus que {dist} case(s). Laissez passer.", "J'en finis maintenant.", "Poussez-vous, j'arrive.", "Bientôt terminé.", "Encore un effort."],
+			"bubbly":    ["Youpi ! Plus que {dist} case(s) !", "J'y suis presque ! Trop excitant !", "La ligne brille juste devant moi !", "Balle de match ! Allez !", "Encore un tout petit pas !"],
+			"gentleman": ["Balle de match, chers rivaux.", "Plus que {dist} case(s) vers le triomphe.", "L'élégance s'apprête à vaincre.", "Permettez que je conclue.", "Un final digne d'un grand maître."],
+			"diva":      ["Préparez le tapis rouge, {dist} case(s) !", "Balle de match pour la star !", "Admirez cette fin magistrale !", "Bientôt sur le podium !", "Personne ne peut gâcher mon final !"],
+		},
+	},
+	"ally_assist": {
+		"actor": {
+			"cool":      ["Voie libre {target}, fonce !", "Je couvre tes arrières, {target} !", "Duo imbattable avec {target} !", "Bien joué partenaire, à toi de conclure !", "L'équipe gère ce plateau !"],
+			"fiery":     ["FONCE {target} ! JE BLOQUE TOUT !", "EN AVANT PARTENAIRE ! ON ÉCRASE TOUT !", "BIEN JOUÉ {target} ! FINIS-LES !", "PERSONNE TOUCHE À MON ALLIÉ !", "TRAVAIL D'ÉQUIPE ROYAL !"],
+			"sneaky":    ["Passage sécurisé pour {target}…", "Combo d'équipe parfait, {target}.", "Je piège pendant que tu files, {target}.", "Duo chirurgical… héhé.", "Fonce, je m'occupe des rivaux."],
+			"clown":     ["Allez {target}, t'es le meilleur !", "Super équipe ! Vas-y fonce !", "High five {target} ! On gère !", "Je les ralentis, toi tu gagnes !", "Meilleur duo de l'arène !"],
+			"grumpy":    ["Fonce {target}, je bloque.", "Bonne action, partenaire.", "Ne gâche pas mon mur, {target}.", "On finit vite cette partie.", "Duo efficace."],
+			"bubbly":    ["Allez {target} ! On va gagner !", "Trop fort notre duo !", "Je te couvre, fonce vers la ligne !", "Super équipe {target} !", "Ensemble on est invincibles !"],
+			"gentleman": ["La voie est vôtre, cher {target}.", "Quelle synergie remarquable !", "Je contiens l'adversaire pour vous.", "Un jeu d'équipe exemplaire !", "À vous l'honneur de conclure !"],
+			"diva":      ["Fonce {target}, on brille ensemble !", "Quel duo de stars !", "Je m'occupe des jaloux, file !", "Le meilleur duo du stade !", "Victoire en équipe garantie !"],
+		},
+	},
 	"alliance_betrayal": {
 		"victim": {
 			"cool":      ["TRAÎTRE !", "Bloque le premier !", "Sérieux ? Moi ?!"],
@@ -1006,17 +1040,23 @@ func build_event_scene(
 				if not e.is_empty():
 					scene.append(e)
 
-		"near_victory":
+		"near_victory", "match_point":
 			var rivals: Array[int] = []
 			if has_actor:
 				rivals = _get_other_ids(players, [actor_id])
 			if not rivals.is_empty():
 				var w_id := pick_balanced_speaker(rivals, players, ["fiery", "cool", "clown"])
-				var e := _make_contextual_entry(norm_key, "observer", w_id, _char_of(players, w_id), CAT_WARNING, "surprised", "panic")
+				var e := _make_contextual_entry(norm_key, "observer", w_id, _char_of(players, w_id), CAT_WARNING, "surprised", "panic", vars)
 				if not e.is_empty():
 					scene.append(e)
 			if has_actor:
-				var e := _make_contextual_entry(norm_key, "actor", actor_id, _char_of(players, actor_id), CAT_CELEBRATION, "smug", "taunt")
+				var e := _make_contextual_entry(norm_key, "actor", actor_id, _char_of(players, actor_id), CAT_CELEBRATION, "smug", "taunt", vars)
+				if not e.is_empty():
+					scene.append(e)
+
+		"ally_assist":
+			if has_actor:
+				var e := _make_contextual_entry(norm_key, "actor", actor_id, _char_of(players, actor_id), CAT_CELEBRATION, "happy", "taunt", vars)
 				if not e.is_empty():
 					scene.append(e)
 

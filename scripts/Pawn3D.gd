@@ -138,6 +138,14 @@ func setup(p_id: int, p_char_id: String, p_color: Color, p_accent: Color, p_anim
 	_build_character()
 	set_expression("idle", 0.0)
 
+func _exit_tree() -> void:
+	if _active_tween != null and _active_tween.is_valid():
+		_active_tween.kill()
+	_active_tween = null
+	if _turn_tween != null and _turn_tween.is_valid():
+		_turn_tween.kill()
+	_turn_tween = null
+
 func set_ring_visible(vis: bool) -> void:
 	_ring_allowed = vis
 	if _ring_mesh != null:
@@ -2332,9 +2340,8 @@ func _build_bandana_slot(
 		return
 	if bandana_id == "bandeau_ninja" or bandana_id == "bandeau_tete_orange":
 		var is_ninja := (bandana_id == "bandeau_ninja")
-		# Profile 01 (Bleu): black ninja headband; Profile 03 (Vert): vivid red ninja headband with white rounded plate & black symbol!
-		var band_col := (Color(0.10, 0.11, 0.15) if char_id in ["bleu", "rouge"] else Color(0.92, 0.10, 0.14)) if is_ninja else Color(1.0, 0.48, 0.06)
-		var cloth_mat := _make_accessory_mat(band_col, 0, 135.0, 0.095, 0.86, 0.0)
+		# Respect selected color variant (orange_mat carries the variant cloth material!)
+		var cloth_mat: Material = orange_mat
 		var band_root := Node3D.new()
 		band_root.position = Vector3(0, BODY_CENTER_Y + 0.185, 0)
 		band_root.rotation_degrees = Vector3(-12, 0, 0)
@@ -3168,6 +3175,27 @@ func _process(delta: float) -> void:
 			_right_arm.rotation_degrees = _right_arm.rotation_degrees.lerp(Vector3(-64, -24, 26 - sob * 10.0), blend)
 			_left_foot.rotation_degrees = _left_foot.rotation_degrees.lerp(Vector3.ZERO, blend)
 			_right_foot.rotation_degrees = _right_foot.rotation_degrees.lerp(Vector3.ZERO, blend)
+		elif _is_victory_dancing:
+			# Continuous energetic podium victory dance tailored to each mascot's personality!
+			var groove := _bob_time * 1.45
+			var bounce := absf(sin(groove))
+			_visual_root.position = _visual_root.position.lerp(Vector3(0.0, bounce * 0.14, 0.0), blend)
+			_body_pivot.position.y = lerpf(_body_pivot.position.y, 0.0, blend)
+			_body_pivot.scale = _body_pivot.scale.lerp(Vector3(1.0 + (1.0 - bounce) * 0.07, 0.94 + bounce * 0.10, 1.0 + (1.0 - bounce) * 0.07), blend)
+			if char_id in ["vert", "noir"]:
+				_body_pivot.rotation_degrees = _body_pivot.rotation_degrees.lerp(Vector3(sin(groove * 0.5) * 6.0, sin(groove) * 18.0, cos(groove) * 8.0), blend)
+				_left_arm.rotation_degrees = _left_arm.rotation_degrees.lerp(Vector3(-34, 18, -112 + sin(groove * 2.0) * 18.0), blend)
+				_right_arm.rotation_degrees = _right_arm.rotation_degrees.lerp(Vector3(-34, -18, 112 - sin(groove * 2.0) * 18.0), blend)
+			elif char_id in ["rouge", "orange", "vert_lime"]:
+				_body_pivot.rotation_degrees = _body_pivot.rotation_degrees.lerp(Vector3(-6.0 + bounce * 8.0, 0.0, sin(groove * 0.7) * 7.0), blend)
+				_left_arm.rotation_degrees = _left_arm.rotation_degrees.lerp(Vector3(-42, 0, -124 + bounce * 18.0), blend)
+				_right_arm.rotation_degrees = _right_arm.rotation_degrees.lerp(Vector3(-42, 0, 124 - bounce * 18.0), blend)
+			else:
+				_body_pivot.rotation_degrees = _body_pivot.rotation_degrees.lerp(Vector3(0.0, sin(groove * 0.6) * 14.0, sin(groove) * 11.0), blend)
+				_left_arm.rotation_degrees = _left_arm.rotation_degrees.lerp(Vector3(-24, 0, -116 + sin(groove * 2.0) * 22.0), blend)
+				_right_arm.rotation_degrees = _right_arm.rotation_degrees.lerp(Vector3(-24, 0, 116 + sin(groove * 2.0) * 22.0), blend)
+			_left_foot.rotation_degrees = _left_foot.rotation_degrees.lerp(Vector3(sin(groove) * 14.0, 0.0, 0.0), blend)
+			_right_foot.rotation_degrees = _right_foot.rotation_degrees.lerp(Vector3(-sin(groove) * 14.0, 0.0, 0.0), blend)
 		else:
 			# Feet remain 100% anchored on the floor (y = 0.0); weight shifts organically through _body_pivot!
 			_visual_root.position = _visual_root.position.lerp(Vector3.ZERO, blend)
@@ -3657,4 +3685,69 @@ func animate_victory_dance() -> void:
 	_is_victory_dancing = true
 	is_panicking = false
 	set_expression("happy", 99.0)
-	animate_celebrate()
+	_play_signature_victory_dance()
+
+func _play_signature_victory_dance() -> void:
+	_is_animating = true
+	var start_yaw := _visual_root.rotation.y
+	var tw := _start_anim_tween()
+	if char_id in ["vert", "noir", "cyan"]:
+		# SIGNATURE NINJA FRONT-FLIP + SHADOW LANDING POSE!
+		tw.tween_property(_body_pivot, "scale", Vector3(1.18, 0.80, 1.18), 0.06)
+		tw.tween_method(func(u: float) -> void:
+			_visual_root.position.y = 0.74 * (4.0 * u * (1.0 - u))
+			_body_pivot.rotation_degrees.x = u * 360.0
+			_left_arm.rotation_degrees = Vector3(-40, 0, -130)
+			_right_arm.rotation_degrees = Vector3(-40, 0, 130)
+			_update_ground_shadow()
+		, 0.0, 1.0, 0.44)
+		tw.tween_property(_body_pivot, "scale", Vector3(1.22, 0.78, 1.22), 0.06)
+		tw.tween_property(_body_pivot, "scale", Vector3.ONE, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	elif char_id in ["rouge", "orange", "vert_lime"]:
+		# SIGNATURE ROYAL IMPERIAL LEAP + FIST PUMP + REGAL BOW!
+		tw.tween_property(_body_pivot, "scale", Vector3(1.16, 0.84, 1.16), 0.06)
+		tw.tween_method(func(u: float) -> void:
+			_visual_root.position.y = 0.62 * (4.0 * u * (1.0 - u))
+			_left_arm.rotation_degrees = Vector3(-28, 0, -135)
+			_right_arm.rotation_degrees = Vector3(-28, 0, 135)
+			_update_ground_shadow()
+		, 0.0, 1.0, 0.36)
+		tw.tween_property(_body_pivot, "scale", Vector3(1.18, 0.82, 1.18), 0.06)
+		tw.tween_property(_body_pivot, "rotation_degrees:x", 18.0, 0.14).set_trans(Tween.TRANS_SINE)
+		tw.parallel().tween_property(_body_pivot, "scale", Vector3.ONE, 0.14)
+		tw.tween_property(_body_pivot, "rotation_degrees:x", 0.0, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	elif char_id in ["jaune", "magenta", "turquoise", "rose_saumon"]:
+		# SIGNATURE ELECTRO DOUBLE-BOUNCE + 720 DISCO SPIN!
+		tw.tween_method(func(u: float) -> void:
+			_visual_root.position.y = 0.50 * absf(sin(u * PI * 2.0))
+			_visual_root.rotation.y = start_yaw + u * TAU * 2.0
+			_body_pivot.rotation_degrees.z = sin(u * PI * 4.0) * 14.0
+			_left_arm.rotation_degrees = Vector3(-20, 0, -125 + sin(u * PI * 4.0) * 24.0)
+			_right_arm.rotation_degrees = Vector3(-20, 0, 125 + sin(u * PI * 4.0) * 24.0)
+			_update_ground_shadow()
+		, 0.0, 1.0, 0.56)
+		tw.tween_property(_body_pivot, "rotation_degrees:z", 0.0, 0.10)
+	else:
+		# SIGNATURE BLUEMASTER STREETWEAR 360 BREAKDANCE SPIN + COOL FLEX!
+		tw.tween_property(_body_pivot, "scale", Vector3(1.16, 0.83, 1.16), 0.05)
+		tw.tween_method(func(u: float) -> void:
+			_visual_root.position.y = 0.54 * (4.0 * u * (1.0 - u))
+			_visual_root.rotation.y = start_yaw + smoothstep(0.0, 1.0, u) * TAU
+			_body_pivot.rotation_degrees.z = sin(u * PI) * -14.0
+			_left_arm.rotation_degrees = Vector3(-24, 0, -120)
+			_right_arm.rotation_degrees = Vector3(-70, 0, 95)
+			_update_ground_shadow()
+		, 0.0, 1.0, 0.42)
+		tw.tween_property(_body_pivot, "scale", Vector3(1.16, 0.84, 1.16), 0.05)
+		tw.tween_property(_body_pivot, "scale", Vector3.ONE, 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.parallel().tween_property(_body_pivot, "rotation_degrees:z", 0.0, 0.12)
+	tw.finished.connect(func() -> void:
+		if not is_instance_valid(self) or _visual_root == null or _body_pivot == null:
+			return
+		_visual_root.position = Vector3.ZERO
+		_visual_root.rotation.y = start_yaw
+		_body_pivot.scale = Vector3.ONE
+		_body_pivot.rotation_degrees = Vector3.ZERO
+		_update_ground_shadow()
+		_is_animating = false
+	)

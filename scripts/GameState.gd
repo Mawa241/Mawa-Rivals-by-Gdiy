@@ -1815,10 +1815,10 @@ const DEFAULT_EQUIPPED_COSMETICS: Dictionary = {
 }
 
 const DEFAULT_CHAR_OUTFITS: Dictionary = {
-	"bleu": {"hair": "pics_classique", "eyes": "lunettes_pixel", "neck": "chaine_or", "wrists": "bracelets_or"},
-	"rouge": {"head": "couronne_royale", "back": "cape_royale"},
-	"vert": {"hair": "ressort_malice", "neck": "collier_etoile", "wrists": "bracelets_or"},
-	"jaune": {"hair": "boucle_rigolo", "audio": "casque_dj_neon", "eyes": "lunettes_noires", "wrists": "bracelets_led"},
+	"bleu": {"hair": "HAIR_TUFTS_001", "eyes": "EYE_PIXEL_001", "neck": "NECK_CHAIN_CROWN_001", "left_wrist": "WRIST_GOLD_CHAIN_G_001", "right_wrist": "WRIST_GOLD_CHAIN_D_001"},
+	"rouge": {"head": "HEAD_CROWN_ROYAL_001", "cape": "CAPE_ROYAL_001", "neck": "NECK_ROYAL_SET_001"},
+	"vert": {"hair": "HAIR_NINJA_EARS_001", "face": "FACE_NINJA_HEADBAND_001", "neck": "NECK_CHAIN_STAR_001"},
+	"jaune": {"hair": "HAIR_FLAME_001", "audio": "AUDIO_DJ_NEON_001", "eyes": "EYE_SHADES_001", "neck": "NECK_CHAIN_DOLLAR_001", "left_wrist": "WRIST_LED_CYBER_G_001", "right_wrist": "WRIST_LED_CYBER_D_001"},
 	"noir": {"head": "casquette_couronne_noire", "neck": "chaine_or", "wrists": "bracelets_perles_orange"},
 	"blanc": {"head": "casquette_envers_blanche", "neck": "chaine_or", "wrists": "bracelets_perles_blanc"},
 	"orange": {"hair": "pics_flamme", "eyes": "lunettes_noires", "wrists": "bracelets_perles_orange"},
@@ -1832,6 +1832,11 @@ const DEFAULT_CHAR_OUTFITS: Dictionary = {
 	"indigo": {"hair": "meches_vagues", "neck": "anneaux_or", "eyes": "lunettes_orange"},
 	"turquoise": {"head": "casquette_orange", "eyes": "lunettes_volets"},
 }
+
+const TEAM_META: Array[Dictionary] = [
+	{"id": 0, "name": "Équipe AZUR", "short": "AZUR", "color": Color(0.12, 0.72, 1.0), "bg": Color(0.06, 0.24, 0.48)},
+	{"id": 1, "name": "Équipe FLAMME", "short": "FLAMME", "color": Color(1.0, 0.34, 0.16), "bg": Color(0.46, 0.12, 0.10)},
+]
 
 const DEFAULT_PLAYER_PROFILE: Dictionary = {
 	"schemaVersion": 7,
@@ -1872,6 +1877,8 @@ const DEFAULT_PLAYER_PROFILE: Dictionary = {
 	"char_outfits": {},
 	"saved_looks": [],
 	"missions": [],
+	"hero_mastery": {},
+	"daily_spin_date": "",
 	"tutorial_completed": false,
 	"favorite_emote": 0,
 	"title": "Maître du Labyrinthe",
@@ -1911,6 +1918,7 @@ signal settings_changed
 signal missions_changed
 
 var game_mode: String = "local" # "local", "ranked", or "salon"
+var team_mode_2v2: bool = false
 var bot_difficulty: String = "stratege"
 var arena_modifiers_enabled: bool = true
 var tutorial_match_active: bool = false
@@ -2242,6 +2250,7 @@ func complete_tutorial(award_coins: bool = true) -> bool:
 func prepare_tutorial_match() -> void:
 	tutorial_match_active = true
 	game_mode = "local"
+	team_mode_2v2 = false
 	player_count = 2
 	powers_enabled = true
 	arena_modifiers_enabled = false
@@ -2551,10 +2560,113 @@ func get_default_outfit_for_char(p_char_id: String) -> Dictionary:
 	elif p_char_id == "vert":
 		norm["trail"] = "TRAIL_COMET_001"
 		norm["variants"]["trail"] = "green"
+		norm["variants"]["face"] = "classic"
+		norm["variants"]["neck"] = "emerald"
 	elif p_char_id == "jaune":
 		norm["trail"] = "TRAIL_COMET_001"
 		norm["variants"]["trail"] = "violet"
+		norm["variants"]["hair"] = "gold"
+		norm["variants"]["audio"] = "cyan"
+		norm["variants"]["neck"] = "gold"
 	return norm
+
+func get_slot_team_id(slot_index: int) -> int:
+	if not team_mode_2v2 or player_count < 4:
+		return -1
+	return slot_index % 2
+
+func get_team_info(team_id: int) -> Dictionary:
+	if team_id >= 0 and team_id < TEAM_META.size():
+		return TEAM_META[team_id]
+	return TEAM_META[0]
+
+func get_hero_mastery_xp(char_id: String = "") -> int:
+	var cid := char_id
+	if cid.is_empty():
+		cid = str(get_character(int(player_profile.get("avatar_index", 0)))["char_id"])
+	var hm: Dictionary = player_profile.get("hero_mastery", {}) if player_profile.get("hero_mastery") is Dictionary else {}
+	return int(hm.get(cid, 0))
+
+func get_hero_mastery_info(char_id: String = "") -> Dictionary:
+	var cid := char_id
+	if cid.is_empty():
+		cid = str(get_character(int(player_profile.get("avatar_index", 0)))["char_id"])
+	var xp := get_hero_mastery_xp(cid)
+	var info := MasteryManager.get_tier_info(xp)
+	info["char_id"] = cid
+	info["title"] = MasteryManager.get_prestige_title(cid) if int(info["rank"]) >= 2 else str(get_character_by_id(cid).get("title", "Champion MAWA"))
+	return info
+
+func add_hero_mastery_xp(char_id: String, amount: int) -> Dictionary:
+	if not (player_profile.get("hero_mastery") is Dictionary):
+		player_profile["hero_mastery"] = {}
+	var old_xp: int = int(player_profile["hero_mastery"].get(char_id, 0))
+	var old_info := MasteryManager.get_tier_info(old_xp)
+	var new_xp: int = old_xp + maxi(0, amount)
+	player_profile["hero_mastery"][char_id] = new_xp
+	var new_info := MasteryManager.get_tier_info(new_xp)
+	var ranked_up := int(new_info["rank"]) > int(old_info["rank"])
+	var coin_bonus := 0
+	if ranked_up:
+		for r in range(int(old_info["rank"]) + 1, int(new_info["rank"]) + 1):
+			if r >= 0 and r < MasteryManager.MASTERY_TIERS.size():
+				coin_bonus += int(MasteryManager.MASTERY_TIERS[r].get("coin_reward", 0))
+		if coin_bonus > 0:
+			player_profile["mawa_coins"] = get_mawa_coins() + coin_bonus
+		push_notification(
+			"Maîtrise %s : %s !" % [str(get_character_by_id(char_id).get("name", char_id)), str(new_info["name"])],
+			"+%d Mawa Coins et titre « %s » !" % [coin_bonus, MasteryManager.get_prestige_title(char_id)],
+			"open_profile"
+		)
+	save_player_profile()
+	missions_changed.emit()
+	return {
+		"char_id": char_id,
+		"gained": maxi(0, amount),
+		"old_rank": int(old_info["rank"]),
+		"new_rank": int(new_info["rank"]),
+		"ranked_up": ranked_up,
+		"tier_name": str(new_info["name"]),
+		"tier_color": new_info["color"],
+		"progress": float(new_info["progress"]),
+		"coin_bonus": coin_bonus,
+		"title": MasteryManager.get_prestige_title(char_id),
+	}
+
+func is_daily_spin_available() -> bool:
+	return str(player_profile.get("daily_spin_date", "")) != MasteryManager.get_today_key()
+
+func claim_daily_spin_slice(slice_index: int) -> Dictionary:
+	var idx := posmod(slice_index, MasteryManager.SPIN_SLICES.size())
+	var sl: Dictionary = MasteryManager.SPIN_SLICES[idx]
+	player_profile["daily_spin_date"] = MasteryManager.get_today_key()
+	var stype := str(sl.get("type", "coins"))
+	var amt := int(sl.get("amount", 150))
+	var msg := ""
+	if stype == "coins":
+		player_profile["mawa_coins"] = get_mawa_coins() + amt
+		msg = "+%d Mawa Coins ajoutés à ton coffre !" % amt
+	elif stype == "mastery":
+		var cid := str(get_character(int(player_profile.get("avatar_index", 0)))["char_id"])
+		var mres := add_hero_mastery_xp(cid, amt)
+		msg = "+%d Maîtrise pour %s (%s) !" % [amt, str(get_character_by_id(cid)["name"]), str(mres["tier_name"])]
+	elif stype == "cosmetic":
+		var locked_pool: Array[Dictionary] = []
+		for it in CustomizationCatalog.get_all_items():
+			if not is_cosmetic_unlocked(str(it["id"])):
+				locked_pool.append(it)
+		if not locked_pool.is_empty():
+			var won: Dictionary = locked_pool[randi() % locked_pool.size()]
+			if not (player_profile.get("owned_cosmetics") is Array):
+				player_profile["owned_cosmetics"] = []
+			player_profile["owned_cosmetics"].append(str(won["id"]))
+			msg = "Style 3D débloqué : %s !" % str(won["name"])
+		else:
+			player_profile["mawa_coins"] = get_mawa_coins() + amt
+			msg = "Collection complète ! Bonus +%d Mawa Coins !" % amt
+	save_player_profile()
+	missions_changed.emit()
+	return {"ok": true, "slice": sl, "message": msg}
 
 func get_bot_cosmetics_for_char(p_char_id: String) -> Dictionary:
 	return get_default_outfit_for_char(p_char_id)
@@ -2809,6 +2921,7 @@ func reset_lobby_defaults() -> void:
 
 func prepare_ranked_match(p_count: int = -1) -> Array[Dictionary]:
 	game_mode = "ranked"
+	team_mode_2v2 = false
 	player_count = clampi(p_count if p_count >= 2 else player_count, 2, 4)
 	powers_enabled = true
 	salon_walls_override = 0
