@@ -35,6 +35,10 @@ var arena_modifiers_enabled: bool = false
 var arena_specials: Dictionary = {}
 var modifier_turn_counter: int = 0
 var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+var wall_placed_turn: Dictionary = {} # wall_tag -> turn_counter
+var turn_counter: int = 0
+var _stagnant_turns: int = 0
+var _best_min_dist: int = 99
 
 const DIRS: Array[Vector2i] = [
 	Vector2i(0, -1), # Up / North
@@ -58,6 +62,10 @@ func setup_game(
 	h_walls.clear()
 	v_walls.clear()
 	laser_walls.clear()
+	wall_placed_turn.clear()
+	turn_counter = 0
+	_stagnant_turns = 0
+	_best_min_dist = 99
 	players.clear()
 	finish_order.clear()
 	gifts.clear()
@@ -112,6 +120,7 @@ func setup_game(
 			"powers_used": 0,
 			"finished": false,
 			"finish_rank": 0,
+			"recent_positions": [st["pos"]],
 		})
 
 	if arena_modifiers_enabled:
@@ -125,22 +134,136 @@ func _init_arena_specials() -> void:
 	match arena_id:
 		"ciel_eternel":
 			for p in [Vector2i(2, 4), Vector2i(6, 4)]:
-				arena_specials[p] = {"type": "wind_boost", "pair": Vector2i(-1, -1), "active": true, "used_by": {}}
+				arena_specials[p] = {"type": "wind_boost", "pair": Vector2i(-1, -1), "active": true, "used_by": {}, "max_uses": 3, "uses_left": 3}
 		"mont_volcanique":
-			arena_specials[Vector2i(3, 4)] = {"type": "magma_geyser", "pair": Vector2i(-1, -1), "active": true, "used_by": {}}
-			arena_specials[Vector2i(5, 4)] = {"type": "magma_geyser", "pair": Vector2i(-1, -1), "active": false, "used_by": {}}
+			arena_specials[Vector2i(3, 4)] = {"type": "magma_geyser", "pair": Vector2i(-1, -1), "active": true, "used_by": {}, "max_uses": 3, "uses_left": 3}
+			arena_specials[Vector2i(5, 4)] = {"type": "magma_geyser", "pair": Vector2i(-1, -1), "active": false, "used_by": {}, "max_uses": 3, "uses_left": 3}
 		"neo_metropolis":
 			for p in [Vector2i(2, 2), Vector2i(6, 6)]:
-				arena_specials[p] = {"type": "cyber_charge", "pair": Vector2i(-1, -1), "active": true, "used_by": {}}
+				arena_specials[p] = {"type": "cyber_charge", "pair": Vector2i(-1, -1), "active": true, "used_by": {}, "max_uses": 2, "uses_left": 2}
 		"royaume_glace":
 			for p in [Vector2i(4, 2), Vector2i(4, 6)]:
-				arena_specials[p] = {"type": "mirror_ice", "pair": Vector2i(-1, -1), "active": true, "used_by": {}}
+				arena_specials[p] = {"type": "mirror_ice", "pair": Vector2i(-1, -1), "active": true, "used_by": {}, "max_uses": 3, "uses_left": 3}
 		"jungle_royale":
 			for p in [Vector2i(2, 6), Vector2i(6, 2)]:
-				arena_specials[p] = {"type": "spring_vine", "pair": Vector2i(-1, -1), "active": true, "used_by": {}}
+				arena_specials[p] = {"type": "spring_vine", "pair": Vector2i(-1, -1), "active": true, "used_by": {}, "max_uses": 3, "uses_left": 3}
 		"arene_galactique":
-			arena_specials[Vector2i(1, 4)] = {"type": "star_portal", "pair": Vector2i(7, 4), "active": true, "used_by": {}}
-			arena_specials[Vector2i(7, 4)] = {"type": "star_portal", "pair": Vector2i(1, 4), "active": true, "used_by": {}}
+			arena_specials[Vector2i(1, 4)] = {"type": "star_portal", "pair": Vector2i(7, 4), "active": true, "used_by": {}, "max_uses": 3, "uses_left": 3}
+			arena_specials[Vector2i(7, 4)] = {"type": "star_portal", "pair": Vector2i(1, 4), "active": true, "used_by": {}, "max_uses": 3, "uses_left": 3}
+
+func _consume_arena_special_charge(tile: Vector2i) -> Dictionary:
+	if not arena_specials.has(tile):
+		return {"uses_left": 0, "broken": false, "broken_tiles": []}
+	var sp: Dictionary = arena_specials[tile]
+	var rem: int = maxi(0, int(sp.get("uses_left", 1)) - 1)
+	sp["uses_left"] = rem
+	var pair: Vector2i = sp.get("pair", Vector2i(-1, -1))
+	if pair != Vector2i(-1, -1) and arena_specials.has(pair):
+		arena_specials[pair]["uses_left"] = rem
+	var broken := (rem <= 0)
+	var broken_tiles: Array[Vector2i] = []
+	if broken:
+		arena_specials.erase(tile)
+		broken_tiles.append(tile)
+		if pair != Vector2i(-1, -1) and arena_specials.has(pair):
+			arena_specials.erase(pair)
+			broken_tiles.append(pair)
+	return {"uses_left": rem, "broken": broken, "broken_tiles": broken_tiles}
+
+func record_player_move(player_id: int, pos: Vector2i) -> void:
+	if player_id < 0 or player_id >= players.size():
+		return
+	var hist: Array = players[player_id].get("recent_positions", [])
+	hist.append(pos)
+	while hist.size() > 4:
+		hist.pop_front()
+	players[player_id]["recent_positions"] = hist
+
+func tick_board_lifespans() -> Dictionary:
+	turn_counter += 1
+	var expired_traps: Array[Vector2i] = []
+	var expired_turrets: Array[Vector2i] = []
+	var eroded_walls: Array[Dictionary] = []
+
+	# 1. Tick untriggered Traps lifespan (auto-expire after 10 turns so board never clogs!)
+	for tpos in traps.keys():
+		var tinfo: Dictionary = traps[tpos]
+		var ttl: int = int(tinfo.get("ttl", 10)) - 1
+		tinfo["ttl"] = ttl
+		if ttl <= 0:
+			traps.erase(tpos)
+			expired_traps.append(tpos)
+
+	# 2. Tick idle Turrets lifespan (auto-expire after 8 turns in addition to 3 ammo!)
+	for tpos in turrets.keys():
+		var tur: Dictionary = turrets[tpos]
+		var ttl: int = int(tur.get("ttl", 8)) - 1
+		tur["ttl"] = ttl
+		if ttl <= 0:
+			turrets.erase(tpos)
+			expired_turrets.append(tpos)
+
+	# 3. Anti-Stalemate Classic Wall Erosion:
+	# Track progress; if players stagnate in a dense maze or a classic wall outlives 18 turns with >=10 walls,
+	# the oldest classic wall erodes cleanly so NO match can EVER stall in a stalemate!
+	var cur_min_dist := 99
+	for pl in players:
+		if bool(pl.get("finished", false)):
+			continue
+		var d := shortest_distance_to_goal(int(pl["id"]))
+		if d >= 0 and d < cur_min_dist:
+			cur_min_dist = d
+	if cur_min_dist < _best_min_dist:
+		_best_min_dist = cur_min_dist
+		_stagnant_turns = 0
+	else:
+		_stagnant_turns += 1
+
+	var classic_wall_count := 0
+	var oldest_tag := ""
+	var oldest_turn := 999999
+	var oldest_key := Vector2i(-1, -1)
+	var oldest_horiz := true
+	for k in h_walls:
+		var tag := make_wall_tag(k, true)
+		if laser_walls.has(tag):
+			continue
+		classic_wall_count += 1
+		var pt := int(wall_placed_turn.get(tag, 0))
+		if pt < oldest_turn:
+			oldest_turn = pt
+			oldest_tag = tag
+			oldest_key = k
+			oldest_horiz = true
+	for k in v_walls:
+		var tag := make_wall_tag(k, false)
+		if laser_walls.has(tag):
+			continue
+		classic_wall_count += 1
+		var pt := int(wall_placed_turn.get(tag, 0))
+		if pt < oldest_turn:
+			oldest_turn = pt
+			oldest_tag = tag
+			oldest_key = k
+			oldest_horiz = false
+
+	var should_erode := (
+		not oldest_tag.is_empty()
+		and (
+			(_stagnant_turns >= 6 and classic_wall_count >= 6)
+			or (classic_wall_count >= 10 and (turn_counter - oldest_turn) >= 18)
+		)
+	)
+	if should_erode:
+		remove_wall(oldest_key, oldest_horiz)
+		eroded_walls.append({"key": oldest_key, "horizontal": oldest_horiz, "tag": oldest_tag})
+		_stagnant_turns = 0
+
+	return {
+		"expired_traps": expired_traps,
+		"expired_turrets": expired_turrets,
+		"eroded_walls": eroded_walls,
+	}
 
 func tick_arena_modifiers() -> bool:
 	if not arena_modifiers_enabled or arena_specials.is_empty():
@@ -165,26 +288,23 @@ func resolve_arena_special(player_id: int, tile: Vector2i, move_dir: Vector2i) -
 	else:
 		goal_dir = Vector2i(1, 0) if int(pl["goal_val"]) == 8 else Vector2i(-1, 0)
 
+	var res: Dictionary = {"triggered": false}
 	match stype:
 		"wind_boost":
 			var nxt := tile + goal_dir
 			if is_in_bounds(nxt) and not is_blocked_between(tile, nxt) and not is_tile_occupied(nxt, player_id):
-				return {"triggered": true, "type": stype, "new_pos": nxt, "wall_bonus": 0, "spawn_gift": false, "color": Color(0.28, 0.94, 1.0), "toast": "💨 Vent Ascendant ! %s bondit de +1 case !"}
-			return {"triggered": false}
+				res = {"triggered": true, "type": stype, "new_pos": nxt, "wall_bonus": 0, "spawn_gift": false, "color": Color(0.28, 0.94, 1.0), "toast": "💨 Vent Ascendant ! %s bondit de +1 case !"}
 		"magma_geyser":
-			if not bool(sp.get("active", false)):
-				return {"triggered": false}
-			var back := tile - goal_dir
-			if is_in_bounds(back) and not is_blocked_between(tile, back) and not is_tile_occupied(back, player_id):
-				return {"triggered": true, "type": stype, "new_pos": back, "wall_bonus": 0, "spawn_gift": false, "color": Color(1.0, 0.36, 0.08), "toast": "🌋 Geyser de Magma ! %s est repoussé d'1 case !"}
-			return {"triggered": false}
+			if bool(sp.get("active", false)):
+				var back := tile - goal_dir
+				if is_in_bounds(back) and not is_blocked_between(tile, back) and not is_tile_occupied(back, player_id):
+					res = {"triggered": true, "type": stype, "new_pos": back, "wall_bonus": 0, "spawn_gift": false, "color": Color(1.0, 0.36, 0.08), "toast": "🌋 Geyser de Magma ! %s est repoussé d'1 case !"}
 		"cyber_charge":
 			var used: Dictionary = sp["used_by"]
-			if used.has(player_id):
-				return {"triggered": false}
-			used[player_id] = true
-			pl["walls_left"] = int(pl["walls_left"]) + 1
-			return {"triggered": true, "type": stype, "new_pos": tile, "wall_bonus": 1, "spawn_gift": false, "color": Color(0.14, 0.94, 1.0), "toast": "⚡ Surcharge Cyber ! %s gagne +1 Mur gratuit !"}
+			if not used.has(player_id):
+				used[player_id] = true
+				pl["walls_left"] = int(pl["walls_left"]) + 1
+				res = {"triggered": true, "type": stype, "new_pos": tile, "wall_bonus": 1, "spawn_gift": false, "color": Color(0.14, 0.94, 1.0), "toast": "⚡ Surcharge Cyber ! %s gagne +1 Mur gratuit !"}
 		"mirror_ice":
 			var slide_dir := Vector2i(signi(move_dir.x), signi(move_dir.y))
 			if slide_dir.x != 0 and slide_dir.y != 0:
@@ -193,18 +313,22 @@ func resolve_arena_special(player_id: int, tile: Vector2i, move_dir: Vector2i) -
 				slide_dir = goal_dir
 			var nxt := tile + slide_dir
 			if is_in_bounds(nxt) and not is_blocked_between(tile, nxt) and not is_tile_occupied(nxt, player_id):
-				return {"triggered": true, "type": stype, "new_pos": nxt, "wall_bonus": 0, "spawn_gift": false, "color": Color(0.38, 0.94, 1.0), "toast": "❄ Glace Miroir ! %s glisse d'1 case supplémentaire !"}
-			return {"triggered": false}
+				res = {"triggered": true, "type": stype, "new_pos": nxt, "wall_bonus": 0, "spawn_gift": false, "color": Color(0.38, 0.94, 1.0), "toast": "❄ Glace Miroir ! %s glisse d'1 case supplémentaire !"}
 		"spring_vine":
 			var nxt := tile + goal_dir
 			var dest := nxt if (is_in_bounds(nxt) and not is_blocked_between(tile, nxt) and not is_tile_occupied(nxt, player_id)) else tile
-			return {"triggered": true, "type": stype, "new_pos": dest, "wall_bonus": 0, "spawn_gift": true, "color": Color(0.24, 0.96, 0.38), "toast": "🌿 Liane Ressort ! %s rebondit et fait éclore un cadeau !"}
+			res = {"triggered": true, "type": stype, "new_pos": dest, "wall_bonus": 0, "spawn_gift": true, "color": Color(0.24, 0.96, 0.38), "toast": "🌿 Liane Ressort ! %s rebondit et fait éclore un cadeau !"}
 		"star_portal":
 			var pair: Vector2i = sp.get("pair", Vector2i(-1, -1))
 			if is_in_bounds(pair) and not is_tile_occupied(pair, player_id):
-				return {"triggered": true, "type": stype, "new_pos": pair, "wall_bonus": 0, "spawn_gift": false, "color": Color(0.76, 0.30, 1.0), "toast": "🪐 Portail Stellaire ! %s se téléporte de l'autre côté !"}
-			return {"triggered": false}
-	return {"triggered": false}
+				res = {"triggered": true, "type": stype, "new_pos": pair, "wall_bonus": 0, "spawn_gift": false, "color": Color(0.76, 0.30, 1.0), "toast": "🪐 Portail Stellaire ! %s se téléporte de l'autre côté !"}
+
+	if bool(res.get("triggered", false)):
+		var dur := _consume_arena_special_charge(tile)
+		res["uses_left"] = int(dur["uses_left"])
+		res["broken"] = bool(dur["broken"])
+		res["broken_tiles"] = dur["broken_tiles"]
+	return res
 
 func spawn_initial_gifts(count: int) -> void:
 	var candidates: Array[Vector2i] = []
@@ -362,6 +486,44 @@ func get_valid_moves(player_id: int, hide_stealthed_rivals: bool = false) -> Arr
 					if is_in_bounds(diag) and not is_blocked_between(nxt, diag) and not is_tile_occupied(diag, player_id, stealth_viewer):
 						if not moves.has(diag):
 							moves.append(diag)
+
+	# ZERO-DEADLOCK MATHEMATICAL GUARANTEE:
+	# 1) If boxed in by a rare 3-4 player corner sandwich, allow chain-vaulting through adjacent pawns
+	# along non-wall edges to the closest unoccupied tile(s) so a player NEVER gets stuck with 0 moves!
+	if moves.is_empty():
+		var bfs_q: Array[Vector2i] = [origin]
+		var visited: Dictionary = {origin: true}
+		var q_head := 0
+		while q_head < bfs_q.size() and moves.size() < 4:
+			var cur := bfs_q[q_head]
+			q_head += 1
+			for d in DIRS:
+				var nb := cur + d
+				if not is_in_bounds(nb) or visited.has(nb) or is_blocked_between(cur, nb):
+					continue
+				visited[nb] = true
+				if not is_tile_occupied(nb, player_id, stealth_viewer):
+					moves.append(nb)
+				else:
+					bfs_q.append(nb)
+	# 2) Ultimate emergency wall-hop fallback if every non-wall neighbor in a sealed pocket is occupied:
+	# guarantees get_valid_moves() can NEVER return empty under any board configuration!
+	if moves.is_empty():
+		var hop_q: Array[Vector2i] = [origin]
+		var hop_vis: Dictionary = {origin: true}
+		var h_head := 0
+		while h_head < hop_q.size() and moves.size() < 4:
+			var cur := hop_q[h_head]
+			h_head += 1
+			for d in DIRS:
+				var nb := cur + d
+				if not is_in_bounds(nb) or hop_vis.has(nb):
+					continue
+				hop_vis[nb] = true
+				if not is_tile_occupied(nb, player_id, stealth_viewer):
+					moves.append(nb)
+				else:
+					hop_q.append(nb)
 	return moves
 
 static func make_wall_tag(k: Vector2i, is_horizontal: bool) -> String:
@@ -420,6 +582,7 @@ func place_wall(wx: int, wy: int, is_horizontal: bool, player_id: int) -> bool:
 		h_walls[key] = player_id
 	else:
 		v_walls[key] = player_id
+	wall_placed_turn[make_wall_tag(key, is_horizontal)] = turn_counter
 	players[player_id]["walls_left"] -= 1
 	players[player_id]["walls_placed"] += 1
 	return true
@@ -550,6 +713,7 @@ func get_adjacent_walls(pos: Vector2i, include_laser: bool = true) -> Array[Dict
 func remove_wall(key: Vector2i, is_horizontal: bool) -> bool:
 	var tag := make_wall_tag(key, is_horizontal)
 	laser_walls.erase(tag)
+	wall_placed_turn.erase(tag)
 	if is_horizontal and h_walls.has(key):
 		h_walls.erase(key)
 		return true
@@ -575,10 +739,12 @@ func retrieve_own_wall(key: Vector2i, is_horizontal: bool, player_id: int) -> bo
 		return false
 	if is_horizontal and h_walls.has(key) and int(h_walls[key]) == player_id:
 		h_walls.erase(key)
+		wall_placed_turn.erase(make_wall_tag(key, true))
 		players[player_id]["walls_left"] += 1
 		return true
 	if not is_horizontal and v_walls.has(key) and int(v_walls[key]) == player_id:
 		v_walls.erase(key)
+		wall_placed_turn.erase(make_wall_tag(key, false))
 		players[player_id]["walls_left"] += 1
 		return true
 	return false

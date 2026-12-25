@@ -104,7 +104,7 @@ var pause_layer: CanvasLayer
 var bubble_layer: Control
 
 var player_cards: Array[PanelContainer] = []
-var player_avatars: Array[TextureRect] = []
+var player_avatars: Array[PawnPreview3D] = []
 var player_wall_labels: Array[Label] = []
 var player_status_labels: Array[Label] = []
 var player_dist_bars: Array[ProgressBar] = []
@@ -139,8 +139,10 @@ var speaking_player_id: int = -1
 var _last_observable_suspect_id: int = -1
 var _human_turn_elapsed: float = 0.0
 
-# Snitching, alliance & betrayal drama state
+# Snitching, alliance, revenge & lead-change drama state
 var _active_alliance: Dictionary = {} # {"a": int, "b": int, "target": int, "turns_left": int}
+var _grudge_map: Dictionary = {} # victim_id -> {"attacker": int, "turn": int}
+var _prev_leader_id: int = -1
 var _last_snitch_turn: int = -10
 var _last_alliance_turn: int = -10
 var _snitched_leader_dist: Dictionary = {} # player_id -> lowest dist already snitched
@@ -259,22 +261,23 @@ func _apply_arena_environment() -> void:
 		sky.sky_material = sky_mat
 		env.sky = sky
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-		env.ambient_light_energy = clampf(float(_active_arena["ambient_energy"]) * (0.66 if use_low else 0.56), 0.30, 0.48)
+		# Crisp sculpted contrast: restrained ambient fill so key sunlight & grounded contact shadows pop!
+		env.ambient_light_energy = clampf(float(_active_arena["ambient_energy"]) * (0.42 if use_low else 0.34), 0.20, 0.32)
 		env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
-		# Adaptive Hardware SSAO (Medium + Ultra only -> 60 FPS on Mobile!)
+		# Adaptive Hardware SSAO (deeper grounded contact occlusion under pawns, walls & tile bevels!)
 		env.ssao_enabled = (use_med or use_ultra)
-		env.ssao_radius = 0.68
-		env.ssao_intensity = 1.65 if use_ultra else 1.25
-		env.ssao_power = 1.42
-		env.ssao_detail = 0.68
-		env.ssao_horizon = 0.06
+		env.ssao_radius = 0.72
+		env.ssao_intensity = 2.15 if use_ultra else 1.55
+		env.ssao_power = 1.55
+		env.ssao_detail = 0.75
+		env.ssao_horizon = 0.05
 
-		# Hardware SSIL & SSR (Ultra only -> saves huge GPU budget on Mobile/Medium!)
+		# Hardware SSIL & SSR (Ultra only)
 		env.ssil_enabled = use_ultra
-		env.ssil_radius = 3.2
-		env.ssil_intensity = 0.78
-		env.ssil_sharpness = 0.85
+		env.ssil_radius = 2.8
+		env.ssil_intensity = 0.65
+		env.ssil_sharpness = 0.90
 
 		env.ssr_enabled = use_ultra
 		env.ssr_max_steps = 48
@@ -282,45 +285,30 @@ func _apply_arena_environment() -> void:
 		env.ssr_fade_out = 1.65
 		env.ssr_depth_tolerance = 0.28
 
-		# Godot 4.5 AgX Filmic Color Science + Electric Arcade Color Grading (explosive saturation, zero white clipping!)
+		# Godot 4.5 AgX Filmic Color Science + High-Contrast Razor-Sharp Studio Grade!
 		env.tonemap_mode = Environment.TONE_MAPPER_AGX
-		env.tonemap_exposure = 1.02
+		env.tonemap_exposure = 1.05
 		env.adjustment_enabled = true
 		env.adjustment_brightness = 1.00
-		env.adjustment_contrast = 1.14
-		env.adjustment_saturation = 1.32
+		env.adjustment_contrast = 1.20
+		env.adjustment_saturation = 1.30
 
-		# Punchy Multi-level Cinematic HDR Glow/Bloom (ONLY true emissives & neon VFX bloom — marble stays razor crisp!)
+		# Tight, disciplined HDR Glow (ONLY genuine emissives bloom — board & pawns stay 100% tack-sharp!)
 		env.glow_enabled = true
 		env.glow_normalized = true
-		env.glow_intensity = 0.26 if use_low else 0.34
-		env.glow_bloom = 0.03 if use_low else 0.05
-		env.glow_hdr_threshold = 1.28
+		env.glow_intensity = 0.20 if use_low else 0.26
+		env.glow_bloom = 0.02 if use_low else 0.035
+		env.glow_hdr_threshold = 1.35
 		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
-		env.set_glow_level(0, 0.28)
-		env.set_glow_level(1, 0.78)
-		env.set_glow_level(2, 0.92)
-		env.set_glow_level(3, 0.58 if not use_low else 0.0)
-		env.set_glow_level(4, 0.26 if use_ultra else 0.0)
+		env.set_glow_level(0, 0.22)
+		env.set_glow_level(1, 0.68)
+		env.set_glow_level(2, 0.80)
+		env.set_glow_level(3, 0.40 if not use_low else 0.0)
+		env.set_glow_level(4, 0.14 if use_ultra else 0.0)
 
-		# True Vulkan Forward+ Volumetric Fog (Ultra only!)
-		env.volumetric_fog_enabled = use_ultra
-		env.volumetric_fog_density = 0.011
-		env.volumetric_fog_albedo = amb_col.lerp(Color(0.86, 0.90, 1.0), 0.45)
-		env.volumetric_fog_emission = Color(0.0, 0.0, 0.0)
-		env.volumetric_fog_emission_energy = 0.0
-		env.volumetric_fog_anisotropy = 0.65
-		env.volumetric_fog_length = 46.0
-		env.volumetric_fog_sky_affect = 0.16
-
-		# Atmospheric aerial perspective fog (pushes distant background worlds into dreamy depth without hazing the board!)
-		env.fog_enabled = true
-		env.fog_mode = Environment.FOG_MODE_DEPTH
-		env.fog_light_color = amb_col.lerp(Color(0.76, 0.78, 0.92), 0.45)
-		env.fog_light_energy = 0.62
-		env.fog_depth_begin = 28.0
-		env.fog_depth_end = 74.0
-		env.fog_depth_curve = 1.25
+		# Disable volumetric/depth haze over the board so every tile, wall & backdrop stays 4K razor-sharp!
+		env.volumetric_fog_enabled = false
+		env.fog_enabled = false
 		world_env.environment = env
 
 	if dir_light != null:
@@ -361,48 +349,45 @@ func _apply_arena_environment() -> void:
 			var sp := SpotLight3D.new()
 			sp.name = bspec[0]
 			sp.light_color = bspec[3]
-			sp.light_energy = 1.65
-			sp.light_volumetric_fog_energy = 6.2
-			sp.spot_range = 24.0
-			sp.spot_angle = 26.0
-			sp.spot_attenuation = 1.35
+			# Subtle colored rim accent only — keeps directional sun shadows deep and sculpted!
+			sp.light_energy = 0.24
+			sp.spot_range = 20.0
+			sp.spot_angle = 22.0
+			sp.spot_attenuation = 1.95
 			sp.shadow_enabled = false
 			add_child(sp)
 			sp.look_at_from_position(bspec[1], bspec[2], Vector3.UP)
 
-	# Real Vulkan Forward+ Cinematic Tilt-Shift Depth-of-Field Bokeh (disabled on Mobile low profile for 60 FPS!)
+	# Keep Depth-of-Field OFF so the full board, pawns & arena world backdrop render at razor-sharp native clarity!
 	if camera != null:
 		var cam_attr := CameraAttributesPractical.new()
-		cam_attr.dof_blur_far_enabled = not use_low
-		cam_attr.dof_blur_far_distance = 25.5
-		cam_attr.dof_blur_far_transition = 12.0
+		cam_attr.dof_blur_far_enabled = false
 		cam_attr.dof_blur_near_enabled = false
-		cam_attr.dof_blur_amount = 0.088
 		camera.attributes = cam_attr
 
 	if dir_light != null:
-		# Real 4096x4096 PCSS Soft Sun (shadows off on Mobile low profile for 60 FPS!)
-		dir_light.light_color = (_active_arena["dir_light_color"] as Color).lerp(Color(1.0, 0.985, 0.94), 0.32)
-		dir_light.light_energy = clampf(float(_active_arena["dir_light_energy"]) * 1.24, 1.24, 1.48)
-		dir_light.light_angular_distance = 1.65
-		dir_light.rotation_degrees = Vector3(-46.0, 36.0, 0.0)
+		# Crisp High-Definition 4096x4096 Sun Key Light — pronounced sunlit highlights & sculpted cast shadows!
+		dir_light.light_color = (_active_arena["dir_light_color"] as Color).lerp(Color(1.0, 0.985, 0.92), 0.40)
+		dir_light.light_energy = clampf(float(_active_arena["dir_light_energy"]) * 1.88, 1.85, 2.30)
+		dir_light.light_angular_distance = 0.65
+		dir_light.rotation_degrees = Vector3(-40.0, 38.0, 0.0)
 		dir_light.shadow_enabled = not use_low
-		dir_light.shadow_blur = 1.85
-		dir_light.shadow_opacity = 0.70
-		dir_light.shadow_bias = 0.018
-		dir_light.shadow_normal_bias = 0.72
+		dir_light.shadow_blur = 0.72
+		dir_light.shadow_opacity = 0.96
+		dir_light.shadow_bias = 0.012
+		dir_light.shadow_normal_bias = 0.52
 		dir_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-		dir_light.directional_shadow_max_distance = 32.0
+		dir_light.directional_shadow_max_distance = 22.0
 		dir_light.directional_shadow_blend_splits = true
 
-	# Add crisp studio rim + warm bounce fill light to separate every hero silhouette cleanly from colored camps
+	# Low-angle studio rim light to carve hero silhouettes cleanly without filling cast shadows on the board
 	if get_node_or_null("ArenaRimLight") == null:
 		var rim := DirectionalLight3D.new()
 		rim.name = "ArenaRimLight"
-		rim.light_color = Color(0.84, 0.94, 1.0)
-		rim.light_energy = 0.42
+		rim.light_color = Color(0.84, 0.93, 1.0)
+		rim.light_energy = 0.24
 		rim.shadow_enabled = false
-		rim.rotation_degrees = Vector3(-22, -142, 0)
+		rim.rotation_degrees = Vector3(-14, -142, 0)
 		add_child(rim)
 
 func _get_board_theme_index() -> int:
@@ -737,203 +722,47 @@ func _build_board_3d() -> void:
 	camera.look_at(Vector3(0.0, -0.35, 0.85), Vector3.UP)
 
 func _build_arena_decor_3d(half_span: float, arena: Dictionary) -> void:
+	# Clean, uncluttered board silhouette: NO floating side islands or distracting flank props —
+	# the crisp full-screen arena world backdrop + ArenaWeather3D particles carry the atmosphere!
 	var aid: String = ArenaCatalog.normalize_arena_id(str(arena["id"]))
-	var living_world: Node3D = LIVING_WORLD_SCRIPT.new()
-	living_world.name = "ArenaLivingWorld3D"
-	board_root.add_child(living_world)
-	living_world.call("setup", aid, half_span)
-
 	var decor_root := Node3D.new()
 	decor_root.name = "ArenaDecorRoot"
 	board_root.add_child(decor_root)
 
-	if aid == "ciel_eternel":
-		# Handled cleanly by ArenaLivingWorld3D (4 sculpted floating islands, ancient marble temples, animated waterfalls, swaying trees & shaded cloud decks!)
-		pass
-
-	elif aid == "mont_volcanique":
-		# Jagged obsidian basalt spikes + magma veins flanking the island
-		var rock_mat := StandardMaterial3D.new()
-		rock_mat.albedo_color = Color(0.18, 0.12, 0.14)
-		rock_mat.roughness = 0.75
+	if aid == "mont_volcanique":
+		# Subtle integrated lava glow veins directly under the main board edges
 		var lava_mat := StandardMaterial3D.new()
 		lava_mat.albedo_color = Color(1.0, 0.42, 0.06)
 		lava_mat.emission_enabled = true
 		lava_mat.emission = Color(1.0, 0.34, 0.04)
-		lava_mat.emission_energy_multiplier = 1.8
-		var spikes := [
-			[Vector3(-half_span - 1.3, -0.2, -2.5), Vector3(0.55, 1.5, 0.55), Vector3(8, 15, -14)],
-			[Vector3(half_span + 1.3, -0.2, -2.3), Vector3(0.60, 1.6, 0.60), Vector3(-6, 40, 12)],
-			[Vector3(-half_span - 1.2, -0.4, 2.2), Vector3(0.50, 1.3, 0.50), Vector3(-10, 25, -10)],
-			[Vector3(half_span + 1.2, -0.4, 2.0), Vector3(0.52, 1.35, 0.52), Vector3(10, -20, 14)],
-		]
-		for sp in spikes:
-			var sm := MeshInstance3D.new()
-			var pm := PrismMesh.new()
-			pm.size = sp[1]
-			sm.mesh = pm
-			sm.material_override = rock_mat
-			sm.position = sp[0]
-			sm.rotation_degrees = sp[2]
-			sm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			decor_root.add_child(sm)
-		# Lava glow veins under side edges
+		lava_mat.emission_energy_multiplier = 1.6
 		for sx in [-1.0, 1.0]:
 			var lv := MeshInstance3D.new()
 			var lvm := BoxMesh.new()
-			lvm.size = Vector3(0.14, 0.14, TILE_SPACING * 5.2)
+			lvm.size = Vector3(0.14, 0.14, TILE_SPACING * 5.6)
 			lv.mesh = lvm
 			lv.material_override = lava_mat
-			lv.position = Vector3(sx * (half_span + 0.32), -0.52, 0.0)
+			lv.position = Vector3(sx * (half_span + 0.30), -0.52, 0.0)
 			lv.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			decor_root.add_child(lv)
-
-	elif aid == "neo_metropolis":
-		# Sleek cyberpunk neon holo-pylons flanking left & right
-		var body_mat := StandardMaterial3D.new()
-		body_mat.albedo_color = Color(0.14, 0.08, 0.30)
-		body_mat.roughness = 0.35
-		var cyan_mat := StandardMaterial3D.new()
-		cyan_mat.albedo_color = Color(0.18, 0.92, 1.0)
-		cyan_mat.emission_enabled = true
-		cyan_mat.emission = Color(0.18, 0.92, 1.0)
-		cyan_mat.emission_energy_multiplier = 1.75
-		var mag_mat := StandardMaterial3D.new()
-		mag_mat.albedo_color = Color(1.0, 0.22, 0.88)
-		mag_mat.emission_enabled = true
-		mag_mat.emission = Color(1.0, 0.22, 0.88)
-		mag_mat.emission_energy_multiplier = 1.65
-		for i in range(4):
-			var sx := -1.0 if i < 2 else 1.0
-			var sz := -2.2 if (i % 2 == 0) else 2.2
-			var py := Node3D.new()
-			py.position = Vector3(sx * (half_span + 1.45), -0.3, sz)
-			decor_root.add_child(py)
-			var col := MeshInstance3D.new()
-			var bm := BoxMesh.new()
-			bm.size = Vector3(0.42, 1.65, 0.42)
-			col.mesh = bm
-			col.material_override = body_mat
-			col.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			py.add_child(col)
-			var strip := MeshInstance3D.new()
-			var sm := BoxMesh.new()
-			sm.size = Vector3(0.48, 0.16, 0.48)
-			strip.mesh = sm
-			strip.material_override = cyan_mat if (i % 2 == 0) else mag_mat
-			strip.position = Vector3(0, 0.52, 0)
-			strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			py.add_child(strip)
-			_decor_orbiters.append({"node": py, "mode": "bob", "base_y": -0.3, "phase": float(i) * 1.1, "amp": 0.12})
-
-	elif aid == "royaume_glace":
-		# Faceted glowing cyan glacier crystals around the island flanks
-		var ice_mat := StandardMaterial3D.new()
-		ice_mat.albedo_color = Color(0.46, 0.92, 1.0, 0.88)
-		ice_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		ice_mat.emission_enabled = true
-		ice_mat.emission = Color(0.24, 0.82, 1.0)
-		ice_mat.emission_energy_multiplier = 1.15
-		ice_mat.roughness = 0.15
-		var crystals := [
-			[Vector3(-half_span - 1.2, 0.1, -2.6), Vector3(0.45, 1.35, 0.45), Vector3(6, 20, -16)],
-			[Vector3(-half_span - 1.5, -0.1, -2.0), Vector3(0.32, 0.95, 0.32), Vector3(-8, 45, -24)],
-			[Vector3(half_span + 1.2, 0.1, -2.4), Vector3(0.48, 1.40, 0.48), Vector3(-6, -20, 16)],
-			[Vector3(half_span + 1.5, -0.1, -1.8), Vector3(0.32, 0.90, 0.32), Vector3(8, 35, 22)],
-			[Vector3(-half_span - 1.2, -0.1, 2.4), Vector3(0.42, 1.15, 0.42), Vector3(-10, 15, -14)],
-			[Vector3(half_span + 1.2, -0.1, 2.3), Vector3(0.42, 1.20, 0.42), Vector3(10, -15, 14)],
-		]
-		for cr in crystals:
-			var cm := MeshInstance3D.new()
-			var pm := PrismMesh.new()
-			pm.size = cr[1]
-			cm.mesh = pm
-			cm.material_override = ice_mat
-			cm.position = cr[0]
-			cm.rotation_degrees = cr[2]
-			cm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			decor_root.add_child(cm)
-
-	elif aid == "jungle_royale":
-		# Mossy carved stone ruin plinths with subtle dark-emerald foliage tufts
-		var leaf_mat := StandardMaterial3D.new()
-		leaf_mat.albedo_color = Color(0.12, 0.44, 0.16)
-		leaf_mat.roughness = 0.82
-		var stone_mat := StandardMaterial3D.new()
-		stone_mat.albedo_color = Color(0.38, 0.40, 0.30)
-		stone_mat.roughness = 0.78
-		var spots := [
-			Vector3(-half_span - 1.35, -0.35, -2.5),
-			Vector3(half_span + 1.35, -0.35, -2.5),
-			Vector3(-half_span - 1.35, -0.35, 2.5),
-			Vector3(half_span + 1.35, -0.35, 2.5),
-		]
-		for sp in spots:
-			var plinth := MeshInstance3D.new()
-			var bm := BoxMesh.new()
-			bm.size = Vector3(0.68, 0.82, 0.68)
-			plinth.mesh = bm
-			plinth.material_override = stone_mat
-			plinth.position = sp
-			plinth.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			decor_root.add_child(plinth)
-			for off in [Vector3(-0.18, 0.44, -0.10), Vector3(0.18, 0.42, 0.12), Vector3(0.0, 0.54, 0.0)]:
-				var tuft := MeshInstance3D.new()
-				var sm := SphereMesh.new()
-				sm.radius = 0.24
-				sm.height = 0.36
-				sm.radial_segments = 7
-				sm.rings = 4
-				tuft.mesh = sm
-				tuft.material_override = leaf_mat
-				tuft.position = sp + off
-				tuft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				decor_root.add_child(tuft)
-
 	elif aid == "arene_galactique":
-		# Glowing orbital energy ring around the island underside + orbiting purple asteroids
+		# Sleek orbital energy halo hugging the main board underside (zero floating rocks)
 		var ring_mat := StandardMaterial3D.new()
 		ring_mat.albedo_color = Color(0.24, 0.78, 1.0)
 		ring_mat.emission_enabled = true
 		ring_mat.emission = Color(0.22, 0.72, 1.0)
-		ring_mat.emission_energy_multiplier = 1.5
+		ring_mat.emission_energy_multiplier = 1.45
 		var ring := MeshInstance3D.new()
 		var tm := TorusMesh.new()
-		tm.inner_radius = half_span + 1.15
-		tm.outer_radius = half_span + 1.32
-		tm.rings = 32
+		tm.inner_radius = half_span + 0.95
+		tm.outer_radius = half_span + 1.10
+		tm.rings = 40
 		tm.ring_segments = 12
 		ring.mesh = tm
 		ring.material_override = ring_mat
 		ring.position = Vector3(0, -0.72, 0)
 		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		decor_root.add_child(ring)
-
-		var ast_mat := StandardMaterial3D.new()
-		ast_mat.albedo_color = Color(0.36, 0.24, 0.56)
-		ast_mat.roughness = 0.78
-		for i in range(6):
-			var ang := float(i) * TAU / 6.0
-			var rad := half_span + 2.15 + (0.4 if i % 2 == 0 else -0.15)
-			var ast := MeshInstance3D.new()
-			var sm := SphereMesh.new()
-			sm.radius = 0.30 + 0.08 * float(i % 3)
-			sm.height = sm.radius * 1.65
-			sm.radial_segments = 6
-			sm.rings = 4
-			ast.mesh = sm
-			ast.material_override = ast_mat
-			ast.position = Vector3(cos(ang) * rad, -0.35 + float(i % 2) * 0.55, sin(ang) * rad)
-			ast.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			decor_root.add_child(ast)
-			_decor_orbiters.append({
-				"node": ast,
-				"mode": "orbit",
-				"radius": rad,
-				"angle": ang,
-				"speed": 0.18 + 0.03 * float(i % 3),
-				"base_y": ast.position.y,
-			})
 
 func _build_sky_backdrop_3d() -> void:
 	var bp: String = str(_active_arena.get("backdrop_path", "res://assets/ui/bg_arena_sky.jpg"))
@@ -950,7 +779,7 @@ func _build_sky_backdrop_3d() -> void:
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.albedo_texture = tex
 	mat.albedo_color = _active_arena.get("backdrop_tint", Color(0.95, 0.93, 1.0, 1.0))
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	mat.disable_fog = true
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
@@ -1091,41 +920,22 @@ func _add_goal_edge_strips() -> void:
 		crossbar.position = Vector3(0, 0.56, 0)
 		gate_root.add_child(crossbar)
 
-		var av_tex := GameState.get_cached_texture(str(pl.get("avatar", "")))
-		if av_tex != null:
-			var crest_spr := Sprite3D.new()
-			crest_spr.texture = av_tex
-			crest_spr.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-			crest_spr.shaded = false
-			var tex_h := maxf(64.0, float(av_tex.get_height()))
-			crest_spr.pixel_size = 0.58 / tex_h
-			crest_spr.position = Vector3(0, 0.82, dir_sign * 0.14 if is_y_goal else 0.0)
-			gate_root.add_child(crest_spr)
-
-		# Planche 07 Visual Signature Emblem glowing above this player's Victory Archway!
-		var pl_cos: Dictionary = CustomizationCatalog.normalize_loadout(pl.get("cosmetics", {}))
-		var sig_id: String = str(pl_cos.get("signature", "none"))
-		if sig_id != "none" and not sig_id.is_empty():
-			var sig_item := CustomizationCatalog.get_item(sig_id)
-			if not sig_item.is_empty():
-				var svars: Dictionary = pl_cos.get("variants", {}) if pl_cos.get("variants") is Dictionary else {}
-				var sv := CustomizationCatalog.get_variant(sig_item, str(svars.get("signature", "")))
-				var scol: Color = sv.get("color", col)
-				var sig_ring := MeshInstance3D.new()
-				var stm := TorusMesh.new()
-				stm.inner_radius = 0.30
-				stm.outer_radius = 0.36
-				sig_ring.mesh = stm
-				var smat := StandardMaterial3D.new()
-				smat.albedo_color = scol
-				smat.emission_enabled = true
-				smat.emission = scol
-				smat.emission_energy_multiplier = 2.2
-				sig_ring.material_override = smat
-				sig_ring.position = Vector3(0, 0.84, dir_sign * 0.14 if is_y_goal else 0.0)
-				sig_ring.rotation_degrees = Vector3(90, 0, 0)
-				sig_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				gate_root.add_child(sig_ring)
+		# Architectural Team Crystal Crest on the Victory Crossbar (ZERO character image before real arrival!)
+		var gem_mat := StandardMaterial3D.new()
+		gem_mat.albedo_color = col.lightened(0.18)
+		gem_mat.roughness = 0.16
+		gem_mat.metallic = 0.35
+		gem_mat.emission_enabled = true
+		gem_mat.emission = col
+		gem_mat.emission_energy_multiplier = 1.25
+		var gem := MeshInstance3D.new()
+		var gm_box := _build_beveled_box_mesh(Vector3(0.24, 0.24, 0.12), 0.04)
+		gem.mesh = gm_box
+		gem.material_override = gem_mat
+		gem.position = Vector3(0, 0.72, 0.0)
+		gem.rotation_degrees = Vector3(0, 0, 45.0)
+		gem.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		gate_root.add_child(gem)
 
 		# 4. Directly color the ACTUAL 3D Beveled Stone Goal-Row Tiles (preserves carved stone grooves, veining & shadows!)
 		var start_idx := 1 if has_four_sides else 0
@@ -1230,6 +1040,8 @@ func _start_match() -> void:
 	total_powers_used = 0
 	_panic_announced.clear()
 	_active_alliance.clear()
+	_grudge_map.clear()
+	_prev_leader_id = -1
 	_last_snitch_turn = -10
 	_last_alliance_turn = -10
 	_snitched_leader_dist.clear()
@@ -1362,18 +1174,19 @@ func _spawn_arena_special_visuals() -> void:
 				col = Color(0.76, 0.26, 1.0)
 
 		var ring_m := TorusMesh.new()
-		ring_m.inner_radius = 0.28
-		ring_m.outer_radius = 0.42
+		ring_m.inner_radius = 0.29
+		ring_m.outer_radius = 0.41
 		var rmat := StandardMaterial3D.new()
-		rmat.albedo_color = col
+		rmat.albedo_color = col.darkened(0.08)
 		rmat.emission_enabled = true
 		rmat.emission = col
-		rmat.emission_energy_multiplier = 1.65
+		rmat.emission_energy_multiplier = 0.98
 		rmat.roughness = 0.24
+		rmat.metallic = 0.28
 		var rmi := MeshInstance3D.new()
 		rmi.mesh = ring_m
 		rmi.material_override = rmat
-		rmi.scale = Vector3(1.0, 0.28, 1.0)
+		rmi.scale = Vector3(1.0, 0.30, 1.0)
 		rmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(rmi)
 		root.set_meta("ring_mat", rmat)
@@ -1388,44 +1201,115 @@ func _spawn_arena_special_visuals() -> void:
 			core.scale = Vector3(1.0, 0.35, 1.0)
 		elif stype == "magma_geyser":
 			var sm := SphereMesh.new()
-			sm.radius = 0.26
-			sm.height = 0.30
+			sm.radius = 0.24
+			sm.height = 0.28
 			core.mesh = sm
 			core.position = Vector3(0, 0.08, 0)
 		else:
 			var bm := CylinderMesh.new()
-			bm.top_radius = 0.26
-			bm.bottom_radius = 0.28
-			bm.height = 0.05
+			bm.top_radius = 0.24
+			bm.bottom_radius = 0.26
+			bm.height = 0.045
 			core.mesh = bm
 			core.position = Vector3(0, 0.03, 0)
 		var cmat := StandardMaterial3D.new()
-		cmat.albedo_color = Color(col.r, col.g, col.b, 0.62)
+		cmat.albedo_color = Color(col.r * 0.85, col.g * 0.85, col.b * 0.85, 0.72)
 		cmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		cmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 		cmat.emission_enabled = true
-		cmat.emission = col.lightened(0.25)
-		cmat.emission_energy_multiplier = 1.9
+		cmat.emission = col
+		cmat.emission_energy_multiplier = 0.82
 		core.material_override = cmat
 		core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(core)
 		root.set_meta("core_node", core)
 		root.set_meta("core_mat", cmat)
+
+		# 3D Durability Charge Pips orbiting the tile ring (crisp countable gold gems shifting to crimson-orange on last charge!)
+		var max_u: int = int(sp.get("max_uses", 3))
+		var pip_nodes: Array[MeshInstance3D] = []
+		var pip_mats: Array[StandardMaterial3D] = []
+		var pip_m := SphereMesh.new()
+		pip_m.radius = 0.072
+		pip_m.height = 0.144
+		var collar_m := CylinderMesh.new()
+		collar_m.top_radius = 0.088
+		collar_m.bottom_radius = 0.095
+		collar_m.height = 0.045
+		var collar_mat := StandardMaterial3D.new()
+		collar_mat.albedo_color = Color(0.06, 0.05, 0.12)
+		collar_mat.roughness = 0.35
+		collar_mat.metallic = 0.65
+		for pi in range(max_u):
+			var ang := float(pi) * TAU / float(maxi(1, max_u)) - PI * 0.5
+			var pmat := StandardMaterial3D.new()
+			pmat.albedo_color = Color(1.0, 0.90, 0.26)
+			pmat.emission_enabled = true
+			pmat.emission = Color(1.0, 0.84, 0.16)
+			pmat.emission_energy_multiplier = 1.45
+			var pip_holder := Node3D.new()
+			pip_holder.position = Vector3(cos(ang) * 0.43, 0.14, sin(ang) * 0.43)
+			var cmi := MeshInstance3D.new()
+			cmi.mesh = collar_m
+			cmi.material_override = collar_mat
+			cmi.position = Vector3(0.0, -0.045, 0.0)
+			cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			pip_holder.add_child(cmi)
+			var pmi := MeshInstance3D.new()
+			pmi.mesh = pip_m
+			pmi.material_override = pmat
+			pmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			pip_holder.add_child(pmi)
+			root.add_child(pip_holder)
+			pip_nodes.append(pmi)
+			pip_mats.append(pmat)
+		root.set_meta("pip_nodes", pip_nodes)
+		root.set_meta("pip_mats", pip_mats)
 	_sync_arena_special_visuals()
 
+func _shatter_arena_special_visual(tile: Vector2i, col: Color) -> void:
+	if not _special_nodes.has(tile):
+		return
+	var node: Node3D = _special_nodes[tile]
+	_special_nodes.erase(tile)
+	var wp := grid_to_world(tile)
+	_spawn_wall_shatter_vfx(wp + Vector3(0, 0.14, 0), col)
+	VFX_LAB.call("spawn_shockwave", vfx_root, wp + Vector3(0, 0.08, 0), col, 1.25, 0.28)
+	if is_instance_valid(node):
+		node.queue_free()
+
 func _sync_arena_special_visuals() -> void:
-	for tile in _special_nodes:
+	for tile in _special_nodes.keys():
+		if not logic.arena_specials.has(tile):
+			_shatter_arena_special_visual(tile, Color(1.0, 0.72, 0.22))
+			continue
 		var node: Node3D = _special_nodes[tile]
-		if not is_instance_valid(node) or not logic.arena_specials.has(tile):
+		if not is_instance_valid(node):
 			continue
 		var sp: Dictionary = logic.arena_specials[tile]
 		var is_act := bool(sp.get("active", true))
+		var uses_left: int = int(sp.get("uses_left", 3))
 		if node.has_meta("core_node"):
 			var cn: Node3D = node.get_meta("core_node")
 			cn.visible = is_act
 		if node.has_meta("ring_mat"):
 			var rm: StandardMaterial3D = node.get_meta("ring_mat")
-			rm.emission_energy_multiplier = 1.85 if is_act else 0.28
+			rm.emission_energy_multiplier = 1.05 if is_act else 0.22
+		if node.has_meta("pip_nodes") and node.has_meta("pip_mats"):
+			var pnodes: Array = node.get_meta("pip_nodes")
+			var pmats: Array = node.get_meta("pip_mats")
+			for pi in range(pnodes.size()):
+				var pmi: MeshInstance3D = pnodes[pi]
+				if is_instance_valid(pmi):
+					var holder := pmi.get_parent() as Node3D
+					if holder != null:
+						holder.visible = (pi < uses_left)
+					else:
+						pmi.visible = (pi < uses_left)
+				if pi < pmats.size() and uses_left == 1:
+					var pm: StandardMaterial3D = pmats[pi]
+					pm.albedo_color = Color(1.0, 0.34, 0.08)
+					pm.emission = Color(1.0, 0.24, 0.04)
+					pm.emission_energy_multiplier = 2.6
 
 func _sync_colorblind_visuals() -> void:
 	var cb_on := GameState.is_colorblind_enabled()
@@ -1437,11 +1321,9 @@ func _sync_colorblind_visuals() -> void:
 func _on_pawn_expression_changed(player_id: int, expr: String) -> void:
 	if player_id < 0 or player_id >= player_avatars.size() or player_id >= logic.players.size():
 		return
-	var char_id: String = logic.players[player_id]["char_id"]
-	var path := GameState.get_expression_path(char_id, expr)
-	var tex := GameState.get_cached_texture(path)
-	if tex != null:
-		player_avatars[player_id].texture = tex
+	var av: PawnPreview3D = player_avatars[player_id]
+	if is_instance_valid(av):
+		av.set_expression(expr, 2.2)
 
 func _begin_turn(player_id: int) -> void:
 	if match_over:
@@ -1489,6 +1371,27 @@ func _begin_turn(player_id: int) -> void:
 
 	if logic.tick_arena_modifiers():
 		_sync_arena_special_visuals()
+
+	# Tick finite lifespans on traps, turrets & anti-stalemate classic wall erosion (ZERO DEADLOCKS!)
+	var lifespans := logic.tick_board_lifespans()
+	for et in (lifespans["expired_traps"] as Array):
+		_remove_trap_visual(et)
+	for etur in (lifespans["expired_turrets"] as Array):
+		_remove_turret_visual(etur)
+		_spawn_burst_vfx(grid_to_world(etur), Color(0.60, 0.80, 0.96))
+	var eroded: Array = lifespans["eroded_walls"]
+	for ew in eroded:
+		var etag: String = str(ew["tag"])
+		if wall_nodes.has(etag):
+			var wn: Node3D = wall_nodes[etag]
+			wall_nodes.erase(etag)
+			var wpos := wall_to_world(ew["key"].x, ew["key"].y)
+			_spawn_wall_shatter_vfx(wpos, Color(0.28, 0.92, 1.0))
+			if is_instance_valid(wn):
+				wn.queue_free()
+	if not eroded.is_empty():
+		AudioManager.play_sfx("hammer", 0.06, 0.60)
+		dialogue_director.propose_event("wall_eroded", -1, -1, logic.players, _build_banter_context())
 
 	if GameState.tutorial_match_active and current_player_id == 0:
 		turn_timer = 99.0
@@ -2427,7 +2330,8 @@ func _trigger_rivalry_exchange(
 	target_id: int,
 	_actor_expr: String = "smug",
 	_target_expr: String = "angry",
-	_actor_taunt_anim: bool = false
+	_actor_taunt_anim: bool = false,
+	extra_ctx: Dictionary = {}
 ) -> void:
 	if actor_id >= 0 and actor_id < logic.players.size():
 		if event_key in ["wall_block", "laser_wall_block", "trap_placed", "turret_placed", "trap_hit_banana", "trap_hit_blackhole", "turret_hit", "dynamite_hit", "swap_used", "ninja_used"]:
@@ -2436,12 +2340,23 @@ func _trigger_rivalry_exchange(
 	var hostile_event := event_key in ["wall_block", "laser_wall_block", "trap_hit_banana", "trap_hit_blackhole", "turret_hit", "dynamite_hit", "swap_used"]
 	var effective_key := event_key
 	if hostile_event and target_id >= 0 and target_id != actor_id:
-		var bet := _is_alliance_betrayal(actor_id, target_id)
-		if bool(bet["betrayal"]):
-			effective_key = "alliance_betrayal"
+		# Check personal revenge memory first: did target recently block/trap actor within last 7 turns?
+		var my_grudge: Dictionary = _grudge_map.get(actor_id, {})
+		if int(my_grudge.get("attacker", -1)) == target_id and (total_turns - int(my_grudge.get("turn", -99))) <= 7:
+			effective_key = "revenge_hit"
+			_grudge_map.erase(actor_id)
+		else:
+			var bet := _is_alliance_betrayal(actor_id, target_id)
+			if bool(bet["betrayal"]):
+				effective_key = "alliance_betrayal"
+		# Record new grudge so the victim can deliver a genuine revenge line later!
+		_grudge_map[target_id] = {"attacker": actor_id, "turn": total_turns}
 
+	var ctx := _build_banter_context()
+	for k in extra_ctx:
+		ctx[k] = extra_ctx[k]
 	var t_world := grid_to_world(logic.players[target_id]["pos"]) if (target_id >= 0 and target_id < logic.players.size()) else Vector3.ZERO
-	dialogue_director.propose_event(effective_key, actor_id, target_id, logic.players, _build_banter_context(), t_world)
+	dialogue_director.propose_event(effective_key, actor_id, target_id, logic.players, ctx, t_world)
 
 func _trigger_item_snitch(holder_id: int, _power_id: String) -> void:
 	if holder_id < 0 or holder_id >= logic.players.size():
@@ -2615,7 +2530,7 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 			_trigger_rivalry_exchange("gift_opened", player_id, jealous_rival, "happy", "pout", false)
 			await pawn_nodes[player_id].animate_celebrate()
 
-	# 3b. Resolve Living Arena Special Tile Modifier (if enabled!)
+	# 3b. Resolve Living Arena Special Tile Modifier (with finite durability & shattering!)
 	if not logic.is_goal_tile(player_id, pl["pos"]):
 		var move_dir := final_target - old_pos
 		var sp_res := logic.resolve_arena_special(player_id, pl["pos"], move_dir)
@@ -2623,6 +2538,7 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 			var sp_col: Color = sp_res.get("color", Color(0.24, 0.94, 1.0))
 			var sp_dest: Vector2i = sp_res.get("new_pos", pl["pos"])
 			var sp_type: String = str(sp_res.get("type", ""))
+			var sp_broke: bool = bool(sp_res.get("broken", false))
 			if player_id == 0:
 				_track_human_mission("arena_modifier_triggered", 1)
 			if not hidden_from_viewer:
@@ -2647,7 +2563,32 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 				var spawned_g := logic.maybe_respawn_gift()
 				if spawned_g != Vector2i(-1, -1):
 					_sync_gift_visuals()
+			# Update 3D durability pips OR shatter depleted spring/portal!
+			if sp_broke:
+				for bt in (sp_res.get("broken_tiles", []) as Array):
+					_shatter_arena_special_visual(bt, sp_col)
+				if not hidden_from_viewer:
+					AudioManager.play_sfx("hammer", 0.06, 0.65)
+					dialogue_director.propose_event("arena_special_broke", player_id, -1, logic.players, _build_banter_context())
+			else:
+				_sync_arena_special_visuals()
+				if not hidden_from_viewer:
+					var sp_ev := "arena_special_hazard" if sp_type == "magma_geyser" else "arena_special_boost"
+					dialogue_director.propose_event(sp_ev, player_id, -1, logic.players, _build_banter_context())
 			_update_hud()
+
+	# Track recent position for anti-oscillation + detect thrilling lead overtake!
+	logic.record_player_move(player_id, pl["pos"])
+	if not hidden_from_viewer and not logic.is_goal_tile(player_id, pl["pos"]):
+		var lead_now := _find_leader_info()
+		var cur_lead_id: int = int(lead_now["leader_id"])
+		var cur_lead_dist: int = int(lead_now["leader_dist"])
+		if cur_lead_id == player_id and _prev_leader_id >= 0 and _prev_leader_id != player_id and cur_lead_dist <= 4:
+			var overtake_ctx := _build_banter_context()
+			overtake_ctx["dist"] = cur_lead_dist
+			dialogue_director.propose_event("lead_overtake", player_id, _prev_leader_id, logic.players, overtake_ctx)
+		if cur_lead_id >= 0:
+			_prev_leader_id = cur_lead_id
 
 	# 4. Tick down Fumigène Ninja moves AFTER moving -> dramatic smoke reappearance on 0!
 	if is_stealthed_mover and int(pl.get("stealth_turns", 0)) > 0 and not logic.is_goal_tile(player_id, pl["pos"]):
@@ -2703,7 +2644,9 @@ func _execute_wall_placement(player_id: int, wx: int, wy: int, horizontal: bool)
 	if blocked_id >= 0:
 		if player_id == 0 and worst_delta >= 2:
 			_track_human_mission("wall_block_detour", 1)
-		_trigger_rivalry_exchange("wall_block", player_id, blocked_id, "smug", "angry", true)
+		_trigger_rivalry_exchange("wall_block", player_id, blocked_id, "smug", "angry", true, {"detour": worst_delta})
+	elif int(pl.get("walls_left", 0)) == 0:
+		dialogue_director.propose_event("last_wall", player_id, -1, logic.players, _build_banter_context())
 	else:
 		dialogue_director.propose_event("wall_placed", player_id, -1, logic.players, _build_banter_context())
 	if player_id == 0:
@@ -2821,7 +2764,7 @@ func _execute_power_trap(player_id: int, power_index: int, trap_type: String, ti
 		_show_combo_callout("DÉMASQUÉ !", "Piège posé pile sur le ninja !", Color(1.0, 0.42, 0.22))
 		await get_tree().create_timer(0.28).timeout
 		return
-	logic.traps[tile] = {"type": trap_type, "owner": player_id}
+	logic.traps[tile] = {"type": trap_type, "owner": player_id, "ttl": 10}
 	_spawn_trap_visual(tile, trap_type, pl["color"])
 	_sync_trap_visibility()
 	AudioManager.play_sfx("gift" if trap_type == "banana" else "blackhole")
@@ -2849,7 +2792,7 @@ func _execute_power_turret(player_id: int, power_index: int, tile: Vector2i) -> 
 		_show_combo_callout("DÉMASQUÉ !", "Tourelle larguée sur le ninja !", Color(1.0, 0.42, 0.22))
 		await get_tree().create_timer(0.28).timeout
 		return
-	logic.turrets[tile] = {"owner": player_id, "ammo": 3}
+	logic.turrets[tile] = {"owner": player_id, "ammo": 3, "ttl": 8}
 	_spawn_turret_visual(tile, pl["color"], pl["accent"])
 	AudioManager.play_sfx("turret_place")
 	GameState.trigger_haptic(26)
@@ -3288,17 +3231,15 @@ func _generate_tactical_tip(recipient_id: int) -> String:
 	return "Fonce tout droit vers le %s !" % camp_dir
 
 func _assign_bot_finisher_stance(finisher_id: int, unfinished: Array[int]) -> void:
+	# Finished bots stay QUIET after their arrival celebration so they never pollute active match dialogue!
 	var fpl := logic.players[finisher_id]
 	var cid: String = str(fpl.get("char_id", "bleu"))
-	# Jaune & Bleu love laughing/trolling from the finish line; Rouge & Vert frequently coach an underdog!
 	var laugh_chance := 0.65 if cid in ["jaune", "bleu"] else 0.38
 	if randf() < laugh_chance or unfinished.is_empty():
 		_cheer_stances[finisher_id] = {"mode": "laugh", "target_id": -1}
-		_emit_finisher_line(finisher_id, "laugh", -1, false)
 	else:
 		var pick := unfinished[randi() % unfinished.size()]
 		_cheer_stances[finisher_id] = {"mode": "cheer", "target_id": pick}
-		_emit_finisher_line(finisher_id, "cheer", pick, false)
 
 func _emit_finisher_line(finisher_id: int, mode: String, target_id: int, is_tip: bool) -> void:
 	if match_over or finisher_id < 0 or finisher_id >= logic.players.size():
@@ -3344,34 +3285,15 @@ func _emit_finisher_line(finisher_id: int, mode: String, target_id: int, is_tip:
 
 	dialogue_director.propose_direct_line(
 		finisher_id, line, expr, tag, col,
-		DialogueDirector.Priority.P1_CRITICAL, logic.players, false
+		DialogueDirector.Priority.P3_FUN, logic.players, false
 	)
 	# Supported racer reacts happily to encouragement or tactical advice!
 	if mode == "cheer" and target_id >= 0 and not logic.is_player_finished(target_id) and pawn_nodes.has(target_id):
 		pawn_nodes[target_id].set_expression("happy" if not is_tip else "smug", 2.0)
 
 func _maybe_trigger_finished_spectator_banter() -> void:
-	if match_over or _cheer_stances.is_empty():
-		return
-	if total_turns - _last_finish_banter_turn < 2:
-		return
-	if dialogue_director.has_active_bubble():
-		return
-	var unfinished := logic.get_unfinished_player_ids()
-	if unfinished.size() <= 1:
-		return
-	var finishers := _cheer_stances.keys()
-	finishers.shuffle()
-	var fid: int = int(finishers[0])
-	var st: Dictionary = _cheer_stances[fid]
-	var mode: String = str(st.get("mode", "laugh"))
-	var tid: int = int(st.get("target_id", -1))
-	if mode == "cheer" and (tid < 0 or logic.is_player_finished(tid)):
-		tid = unfinished[0]
-		st["target_id"] = tid
-	_last_finish_banter_turn = total_turns
-	var send_tip := (mode == "cheer" and randf() < 0.58)
-	_emit_finisher_line(fid, mode, tid, send_tip)
+	# Intentionally silent: finished players must NEVER spam or interrupt active racers' dialogue!
+	return
 
 func _show_human_cheer_bar() -> void:
 	if _dock_play_row == null or _human_cheer_bar == null:
@@ -4603,16 +4525,13 @@ func _rebuild_emotes_popup() -> void:
 	_last_emotes_char_id = char_id
 	for c in emotes_row.get_children():
 		c.queue_free()
+	var expr_badges := {"happy": "😄", "smug": "😎", "angry": "😡", "surprised": "😮", "dizzy": "😵"}
 	for em in GameState.EMOTES:
 		var eb := Button.new()
-		eb.text = em["text"]
-		eb.custom_minimum_size = Vector2(170, 52)
-		var icon_p := GameState.get_expression_path(char_id, em["expr"])
-		var icon_tex := GameState.get_cached_texture(icon_p)
-		if icon_tex != null:
-			eb.icon = icon_tex
-			eb.expand_icon = true
-		UITheme.style_button(eb, Color(0.32, 0.16, 0.66), Color(0.84, 0.64, 1.0), 14, 16)
+		var badge: String = str(expr_badges.get(str(em["expr"]), "✨"))
+		eb.text = "%s  %s" % [badge, str(em["text"])]
+		eb.custom_minimum_size = Vector2(168, 48)
+		UITheme.style_button(eb, Color(0.32, 0.16, 0.66), Color(0.84, 0.64, 1.0), 14, 15)
 		eb.pressed.connect(_on_emote_chosen.bind(em["text"], em["expr"]))
 		emotes_row.add_child(eb)
 
@@ -4646,15 +4565,15 @@ func _rebuild_player_cards() -> void:
 		hbox.add_theme_constant_override("separation", 6)
 		card.add_child(hbox)
 
-		var av := TextureRect.new()
-		var av_tex := GameState.get_cached_texture(str(pl["avatar"]))
-		if av_tex != null:
-			av.texture = av_tex
-		av.custom_minimum_size = Vector2(44, 44)
-		av.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		av.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		# Unified LIVE 3D MAWA Portrait matching the exact in-game character model + equipped cosmetics + live expressions!
+		var av := PawnPreview3D.new()
+		av.configure_preview(144, false, false)
+		av.custom_minimum_size = Vector2(48, 48)
 		av.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hbox.add_child(av)
+		var pl_cos: Dictionary = pl.get("cosmetics", GameState.get_cosmetics_for_slot_index(int(pl["id"])))
+		av.set_preview_character(str(pl["char_id"]), CustomizationCatalog.normalize_loadout(pl_cos), false, false)
+		av.set_portrait_mode()
 		player_avatars.append(av)
 
 		var info_v := VBoxContainer.new()

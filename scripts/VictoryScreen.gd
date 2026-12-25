@@ -320,16 +320,16 @@ func _build_ui() -> void:
 		UITheme.apply_label_style(rank_hdr, 14, border_c.lightened(0.16), true, 3)
 		pv.add_child(rank_hdr)
 
-		var p_av := TextureRect.new()
-		var pav_path := str(p.get("avatar", "res://assets/ui/avatar_bleu.png"))
-		var pav_tex := GameState.get_cached_texture(pav_path)
-		if pav_tex != null:
-			p_av.texture = pav_tex
-		p_av.custom_minimum_size = Vector2(38, 38)
+		var p_av := PawnPreview3D.new()
+		p_av.configure_preview(128, false, false)
+		p_av.custom_minimum_size = Vector2(46, 46)
 		p_av.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		p_av.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		p_av.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		pv.add_child(p_av)
+		var p_cid := str(p.get("char_id", "bleu"))
+		var p_cos: Dictionary = p.get("cosmetics", GameState.get_cosmetics_for_slot_index(pid))
+		p_av.set_preview_character(p_cid, CustomizationCatalog.normalize_loadout(p_cos), false, false)
+		p_av.set_portrait_mode()
+		p_av.set_expression("happy" if r_num == 1 else "idle", 10.0)
 
 		var pnl := Label.new()
 		pnl.text = str(p.get("name", "Rival"))
@@ -697,14 +697,13 @@ func _build_killcam_modal() -> void:
 	kmv.add_child(km_row)
 
 	var actor_cid := str(stats.get("key_actor_char_id", stats.get("winner_char_id", "bleu")))
-	var km_av := TextureRect.new()
-	var km_ep := GameState.get_expression_path(actor_cid, "smug")
-	if ResourceLoader.exists(km_ep):
-		km_av.texture = load(km_ep)
+	var km_av := PawnPreview3D.new()
+	km_av.configure_preview(128, false, false)
 	km_av.custom_minimum_size = Vector2(68, 68)
-	km_av.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	km_av.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	km_row.add_child(km_av)
+	km_av.set_preview_character(actor_cid, stats.get("winner_cosmetics", GameState.get_default_outfit_for_char(actor_cid)), false, false)
+	km_av.set_portrait_mode()
+	km_av.set_expression("smug", 10.0)
 
 	var km_txt := Label.new()
 	km_txt.text = str(stats.get("key_moment", "%s remporte la victoire au dernier moment !" % str(stats.get("winner_name", "BlueMaster"))))
@@ -748,14 +747,14 @@ func _build_killcam_modal() -> void:
 		var quote: String = "Victoire !" if is_w else lose_quotes[idx % lose_quotes.size()]
 		var ch := GameState.get_character_by_id(cid)
 		var rb := Button.new()
-		rb.text = quote
+		rb.text = "%s : %s" % [str(mp.get("name", ch["name"])), quote]
 		rb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		rb.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		var ep := GameState.get_expression_path(cid, expr)
-		if ResourceLoader.exists(ep):
-			rb.icon = load(ep)
+		var cached_p := PortraitCache3D.get_cached_portrait(cid)
+		if cached_p != null:
+			rb.icon = cached_p
 			rb.expand_icon = true
-		UITheme.style_button(rb, Color(0.18, 0.10, 0.44), ch["color"], 14, 15, true, false)
+		UITheme.style_button(rb, Color(0.18, 0.10, 0.44), ch["color"], 14, 14, true, false)
 		rb.pressed.connect(func():
 			AudioManager.play_gibberish(cid, expr)
 		)

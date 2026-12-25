@@ -7,8 +7,8 @@ render_mode blend_mix, depth_draw_never, cull_back, unshaded;
 // Produces a buttery-smooth radial feathered contact shadow like official Mario renders.
 // ==============================================================================
 
-uniform vec4 shadow_color : source_color = vec4(0.03, 0.02, 0.08, 0.54);
-uniform float softness : hint_range(2.0, 8.0) = 4.6;
+uniform vec4 shadow_color : source_color = vec4(0.02, 0.01, 0.06, 0.68);
+uniform float softness : hint_range(2.0, 8.0) = 4.2;
 
 void fragment() {
 	vec2 d = UV * 2.0 - vec2(1.0);

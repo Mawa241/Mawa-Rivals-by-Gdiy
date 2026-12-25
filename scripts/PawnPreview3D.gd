@@ -72,7 +72,7 @@ func _build_stage() -> void:
 	sky.sky_material = sky_mat
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.32
+	env.ambient_light_energy = 0.26
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.ssao_enabled = false
 	env.ssil_enabled = false
@@ -80,24 +80,24 @@ func _build_stage() -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.tonemap_exposure = 1.12
 	env.adjustment_enabled = true
-	env.adjustment_brightness = 1.03
-	env.adjustment_contrast = 1.09
-	env.adjustment_saturation = 1.26
+	env.adjustment_brightness = 1.02
+	env.adjustment_contrast = 1.14
+	env.adjustment_saturation = 1.28
 	we.environment = env
 	_world_root.add_child(we)
 
-	# Dominant upper-left warm studio key softbox
+	# Dominant upper-left warm studio key softbox (pronounced crisp contrast!)
 	var key_light := DirectionalLight3D.new()
 	key_light.light_color = Color(1.0, 0.985, 0.94)
-	key_light.light_energy = 1.38
-	key_light.light_angular_distance = 1.8
+	key_light.light_energy = 1.62
+	key_light.light_angular_distance = 1.2
 	key_light.shadow_enabled = true
-	key_light.shadow_blur = 2.0
-	key_light.shadow_opacity = 0.68
+	key_light.shadow_blur = 1.1
+	key_light.shadow_opacity = 0.80
 	key_light.shadow_bias = 0.014
-	key_light.shadow_normal_bias = 0.75
+	key_light.shadow_normal_bias = 0.65
 	key_light.directional_shadow_max_distance = 8.0
-	key_light.rotation_degrees = Vector3(-34, 38, 0)
+	key_light.rotation_degrees = Vector3(-36, 38, 0)
 	_world_root.add_child(key_light)
 
 	# Vibrant cool-cyan studio fill light
@@ -221,6 +221,23 @@ func reset_rotation() -> void:
 func play_equip_reaction(expr: String = "happy") -> void:
 	if _pawn != null:
 		_pawn.play_emote_reaction(expr)
+
+func set_portrait_mode() -> void:
+	# Tight crisp bust/head portrait framing for HUD cards, Home badge & Leaderboards!
+	_auto_spin = false
+	_cam_dist = 2.52
+	_cam_target_dist = 2.52
+	_cam_y = 0.68
+	_cam_target_y = 0.68
+	_cam_look_y = 0.60
+	_cam_target_look_y = 0.60
+	_apply_camera_transform()
+	if _pawn != null:
+		_pawn.rotation.y = -0.18
+
+func set_expression(expr: String, duration: float = 2.2) -> void:
+	if _pawn != null:
+		_pawn.set_expression(expr, duration)
 
 func get_pawn() -> Pawn3D:
 	return _pawn

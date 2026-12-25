@@ -120,8 +120,8 @@ void fragment() {
 	float is_bevel = smoothstep(0.18, 0.55, v_obj_norm.y) * (1.0 - is_top);
 	float is_side = 1.0 - smoothstep(0.15, 0.52, v_obj_norm.y);
 
-	col = mix(col, min(col * 1.18 + vec3(0.04), vec3(1.0)), is_bevel * 0.45);
-	col *= 1.0 - is_side * 0.24;
+	col = mix(col, min(col * 1.24 + vec3(0.055), vec3(1.0)), is_bevel * 0.54);
+	col *= 1.0 - is_side * 0.30;
 
 	float edge_ao = 1.0;
 	if (bevel_ao_strength > 0.01 && tile_half_size > 0.05) {
@@ -195,11 +195,11 @@ void fragment() {
 	}
 
 	ALBEDO = clamp(col, vec3(0.0), vec3(1.0));
-	float aa_rough = clamp(fw_w * 0.65, 0.0, 0.16);
-	ROUGHNESS = clamp(rough + aa_rough, 0.14, 0.92);
+	float aa_rough = clamp(fw_w * 0.38, 0.0, 0.08);
+	ROUGHNESS = clamp(rough + aa_rough, 0.14, 0.90);
 	METALLIC = clamp(metal, 0.0, 0.92);
-	SPECULAR = 0.42;
-	AO = clamp(edge_ao * (0.92 + 0.08 * fine_n), 0.36, 1.0);
+	SPECULAR = 0.50;
+	AO = clamp(edge_ao * (0.90 + 0.10 * fine_n), 0.32, 1.0);
 	vec3 total_emit = theme_emit;
 	if (emission_strength > 0.001) {
 		total_emit += albedo_color.rgb * emission_strength;

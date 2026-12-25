@@ -18,7 +18,7 @@ var _is_searching: bool = false
 var _lobby_return_view: ScreenView = ScreenView.CREATE_SALON
 
 # Home dynamic refs
-var _home_avatar_tex: TextureRect
+var _home_avatar_preview: PawnPreview3D
 var _home_level_lbl: Label
 var _home_pseudo_lbl: Label
 var _home_league_lbl: Label
@@ -46,6 +46,7 @@ var _salon_powers_btn: Button
 var _salon_role_btn: Button
 var _salon_pion_cards: Array[Button] = []
 var _salon_pion_checks: Array[Label] = []
+var _salon_pion_texs: Array[TextureRect] = []
 
 # Join Salon refs
 var _join_code_edit: LineEdit
@@ -177,6 +178,7 @@ func _ready() -> void:
 	if is_inside_tree():
 		_refresh_all_views()
 		_check_startup_invite_link()
+		PortraitCache3D.render_all_base_portraits(self, _apply_unified_3d_salon_portraits)
 
 func _exit_tree() -> void:
 	if _toast_tween != null and _toast_tween.is_valid():
@@ -387,12 +389,11 @@ func _build_home_view() -> Control:
 	badge_row.add_theme_constant_override("separation", 10)
 	badge_panel.add_child(badge_row)
 
-	_home_avatar_tex = TextureRect.new()
-	_home_avatar_tex.custom_minimum_size = Vector2(54, 54)
-	_home_avatar_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_home_avatar_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_home_avatar_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge_row.add_child(_home_avatar_tex)
+	_home_avatar_preview = PawnPreview3D.new()
+	_home_avatar_preview.configure_preview(144, false, false)
+	_home_avatar_preview.custom_minimum_size = Vector2(54, 54)
+	_home_avatar_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge_row.add_child(_home_avatar_preview)
 
 	var badge_txt := VBoxContainer.new()
 	badge_txt.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -620,10 +621,12 @@ func _build_home_view() -> Control:
 
 func _refresh_home() -> void:
 	var ch := GameState.get_character(int(GameState.player_profile.get("avatar_index", 0)))
-	if ResourceLoader.exists(ch["avatar"]):
-		_home_avatar_tex.texture = load(ch["avatar"])
+	var eq_cos := GameState.get_equipped_cosmetics()
+	if _home_avatar_preview != null:
+		_home_avatar_preview.set_preview_character(str(ch["char_id"]), eq_cos, false, false)
+		_home_avatar_preview.set_portrait_mode()
 	if _home_hero_preview != null:
-		_home_hero_preview.set_preview_character(str(ch["char_id"]), GameState.get_equipped_cosmetics(), false, true)
+		_home_hero_preview.set_preview_character(str(ch["char_id"]), eq_cos, false, true)
 	_home_pseudo_lbl.text = GameState.get_player_pseudo()
 	_home_level_lbl.text = Localization.tf("lvl_short", [GameState.get_player_level()], "Niv. %d")
 	var lg := GameState.get_league_info()
@@ -783,6 +786,7 @@ func _build_create_salon_view() -> Control:
 
 	_salon_pion_cards.clear()
 	_salon_pion_checks.clear()
+	_salon_pion_texs.clear()
 	for i in range(GameState.CHARACTERS.size()):
 		var ch := GameState.CHARACTERS[i]
 		var pb := Button.new()
@@ -799,7 +803,10 @@ func _build_create_salon_view() -> Control:
 		pb.add_child(iv)
 
 		var av := TextureRect.new()
-		if ResourceLoader.exists(ch["avatar"]):
+		var cached_3d := PortraitCache3D.get_cached_portrait(str(ch["char_id"]))
+		if cached_3d != null:
+			av.texture = cached_3d
+		elif ResourceLoader.exists(ch["avatar"]):
 			av.texture = load(ch["avatar"])
 		av.custom_minimum_size = Vector2(58, 58)
 		av.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -807,6 +814,7 @@ func _build_create_salon_view() -> Control:
 		av.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		av.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		iv.add_child(av)
+		_salon_pion_texs.append(av)
 
 		var nl := Label.new()
 		nl.text = str(ch["name"])
@@ -1108,6 +1116,13 @@ func _compact_btn_padding(btn: Button, pad_h: int = 10, pad_v: int = 4) -> void:
 			flat.content_margin_right = pad_h
 			flat.content_margin_top = pad_v
 			flat.content_margin_bottom = pad_v
+
+func _apply_unified_3d_salon_portraits() -> void:
+	for i in range(mini(_salon_pion_texs.size(), GameState.CHARACTERS.size())):
+		var cid := str(GameState.CHARACTERS[i]["char_id"])
+		var tex := PortraitCache3D.get_cached_portrait(cid)
+		if tex != null and is_instance_valid(_salon_pion_texs[i]):
+			_salon_pion_texs[i].texture = tex
 
 func _refresh_create_salon() -> void:
 	for nk in _salon_net_btns:

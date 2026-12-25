@@ -138,34 +138,128 @@ const CONTEXTUAL_LINES: Dictionary = {
 	},
 	"wall_block": {
 		"actor": {
-			"cool":      ["Route barrée !", "Fais le tour !", "Mur parfait."],
-			"fiery":     ["TU PASSES PAS !", "DEMI-TOUR !", "BLOQUÉ !"],
-			"sneaky":    ["Petit détour…", "Mur calculé !", "Bonne balade…"],
-			"clown":     ["Boum, un mur !", "Prends un GPS !", "Fermé, hihi !"],
-			"grumpy":    ["Dégage ailleurs.", "Bloqué. Next.", "Demi-tour."],
-			"bubbly":    ["Oups, un mur !", "Fais le tour !", "Coucou le mur !"],
-			"gentleman": ["Détour obligé.", "Échec au passage.", "Quel mur !"],
-			"diva":      ["Accès VIP !", "Tu ne passes pas.", "Adieu raccourci !"],
+			"cool":      ["Route barrée, {target} !", "Fais le tour, {target} (+{detour}c) !", "Joli détour de +{detour} cases !", "Désolé {target}, c'est fermé.", "Par là ? Même pas en rêve !", "Bien tenté {target}, mais non."],
+			"fiery":     ["TU PASSES PAS, {target} !", "DEMI-TOUR IMMÉDIAT !", "+{detour} CASES DANS LES DENTS !", "FERMÉ À DOUBLE TOUR !", "PAS CHEZ MOI, {target} !", "BLOQUÉ NET !"],
+			"sneaky":    ["Petit détour de +{detour}c…", "Calculé au millimètre, {target}.", "Bonne balade, {target}…", "Oups, j'ai fermé ton raccourci.", "Tu vas adorer ce labyrinthe.", "Par ici, ça ne passe plus…"],
+			"clown":     ["Boum, un mur pour {target} !", "Prends un GPS, {target} !", "Route en travaux (+{detour}c) !", "Toc toc, c'est fermé !", "Oh le beau mur tout neuf !", "Demi-tour les vacances !"],
+			"grumpy":    ["Dégage ailleurs, {target}.", "+{detour} cases. Bien fait.", "Passage fermé. Point.", "Ne passe pas par ici.", "Fais le tour et tais-toi.", "Bloqué. Suivant."],
+			"bubbly":    ["Oups, un mur devant {target} !", "Fais le grand tour, hihi !", "+{detour} cases, désolée !", "Coucou le barrage !", "Pas par ce chemin-là !", "Joli mur juste pour toi !"],
+			"gentleman": ["Détour de +{detour} cases, {target}.", "Échec au passage, cher ami.", "Permettez que je ferme ici.", "La voie est close, {target}.", "Un barrage des plus soignés.", "Contournement obligatoire."],
+			"diva":      ["Accès VIP refusé, {target} !", "Tu ne passes pas devant moi.", "Adieu ton raccourci (+{detour}c) !", "Route privée, chéri !", "Un mur à ma hauteur !", "Contourne, merci !"],
 		},
 		"victim": {
-			"cool":      ["Ce mur ?!", "Sérieux, ce mur ?", "Je contourne."],
-			"fiery":     ["CE MUR ?! GRRR !", "ENLÈVE CE MUR !", "BLOQUÉ ?! NON !"],
-			"sneaky":    ["Mur gênant…", "Bien bloqué…", "Détour forcé…"],
-			"clown":     ["Aïe, un mur !", "Mon nez !", "Pourquoi un mur ?!"],
-			"grumpy":    ["Pfff… un mur.", "Encore bloqué…", "Grrr, ce mur."],
-			"bubbly":    ["Oh non, bloqué !", "Pas ce mur !", "Méchant mur !"],
-			"gentleman": ["Quel affront !", "Un mur ici ?!", "Détour fâcheux."],
-			"diva":      ["Oser me bloquer ?!", "Ce mur, sérieux ?!", "Scandaleux !"],
+			"cool":      ["Sérieux {actor}, +{detour} cases ?!", "Ok {actor}, je retiens ce mur.", "Tu crois vraiment m'arrêter ?", "Beau mur {actor}, mais je contourne.", "T'as posé ça juste pour moi ?", "Ça ne m'empêchera pas de passer."],
+			"fiery":     ["{actor} !! ENLÈVE CE MUR !", "+{detour} CASES ?! TU VAS PAYER !", "OSE ENCORE ME BLOQUER {actor} !", "UN MUR PILE DEVANT MON NEZ ?!", "JE VAIS TOUT CASSER !", "GRRR ! MAUVAISE IDÉE {actor} !"],
+			"sneaky":    ["Bien joué {actor}… je m'en souviendrai.", "+{detour} cases… tu me le paieras.", "Un mur calculé… intéressant.", "Tu te crois malin, {actor} ?", "J'ai déjà un autre chemin…", "Note mentale : bloquer {actor}."],
+			"clown":     ["Aïe mon nez ! Merci {actor} !", "Hé ! Il était pas là ce mur !", "+{detour} cases à pied ?! Mes jambes !", "Qui a commandé un mur ici ?!", "Pas sympa {actor}, j'avais presque fini !", "Bon ben… tourisme forcé !"],
+			"grumpy":    ["Pfff… merci {actor}.", "+{detour} cases de plus. Super.", "Évidemment, toujours sur moi.", "T'as rien d'autre à faire, {actor} ?", "Encore un mur. Fatigant.", "Grrr… tu me cherches."],
+			"bubbly":    ["Oh non {actor}, pas ce mur !", "Méchant barrage (+{detour}c) !", "Hé, j'étais presque passée !", "Pourquoi toujours moi ?!", "Bon, je vais faire le tour !", "Tu ne perds rien pour attendre !"],
+			"gentleman": ["Quel affront, {actor} !", "+{detour} cases… peu courtois !", "Un barrage fort inopportun.", "Bien joué {actor}, mais je riposterai.", "Un détour fâcheux, en effet.", "Vous jouez serré, {actor}."],
+			"diva":      ["{actor} ose ME bloquer ?!", "Ce mur gâche ma vue !", "+{detour} cases ?! Scandaleux !", "Tu vas le regretter, {actor} !", "Inacceptable ce barrage !", "Personne ne ferme ma route !"],
 		},
 		"observer": {
-			"cool":      ["Bien bloqué !", "Joli mur.", "Quel détour !"],
-			"fiery":     ["BIEN FAIT !", "BLOQUEZ-LE !", "ENFERMÉ !"],
-			"sneaky":    ["Quel mur… héhé.", "Bloqué net…", "Joli barrage."],
-			"clown":     ["HAHA, bloqué !", "Dans le mur !", "Paf le mur !"],
-			"grumpy":    ["Bien bloqué.", "Un mur de plus…", "Pas mon souci."],
-			"bubbly":    ["Oh, bloqué !", "Hihi, le détour !", "Pauvre rival !"],
-			"gentleman": ["Beau barrage.", "Coup de maître.", "Bien muré."],
-			"diva":      ["Quel blocage !", "Adieu son chemin !", "Bien joué !"],
+			"cool":      ["Joli barrage sur {target} !", "+{detour} cases, bien vu {actor}.", "Aïe, {target} est coincé.", "C'est propre ce mur.", "Bien bloqué !", "Ça ralentit bien {target}."],
+			"fiery":     ["BIEN FAIT POUR {target} !", "ENFERMEZ-LE !", "OUI {actor}, BLOQUE-LE !", "MAGNIFIQUE BARRAGE !", "BIEN JOUÉ, +{detour} CASES !", "NE LE LAISSEZ PAS PASSER !"],
+			"sneaky":    ["Joli coup {actor}… ça m'arrange.", "Pendant que {target} tourne, j'avance…", "+{detour} cases… délicieux.", "Continuez à vous bloquer, héhé.", "Parfait pour moi…", "Quel beau détour."],
+			"clown":     ["HAHA ! {target} dans le mur !", "Paf le mur ! +{detour} cases !", "Ouh, ça fait mal au GPS !", "Bon voyage autour du plateau !", "Bim ! Route barrée !", "10/10 le barrage !"],
+			"grumpy":    ["Bien bloqué. Tant mieux.", "Au moins c'est pas sur moi.", "Un mur bien placé.", "+{detour} cases… dur.", "Chacun son tour.", "Ça me laisse du temps."],
+			"bubbly":    ["Ouh là, pauvre {target} !", "Bien bloqué {actor} !", "Hihi, quel détour !", "Ça chauffe entre vous deux !", "Oh le joli mur !", "Bonne balade {target} !"],
+			"gentleman": ["Superbe barrage, {actor}.", "Un coup tactique de maître.", "+{detour} cases, fort habile.", "Voilà {target} bien ralenti.", "Magnifique défense.", "Bien muré !"],
+			"diva":      ["Quel drama entre vous deux !", "Adieu le raccourci de {target} !", "Bien joué {actor}, très chic.", "Pendant ce temps, j'avance !", "Quel blocage magistral !", "Fascinant duel."],
+		},
+	},
+	"revenge_hit": {
+		"actor": {
+			"cool":      ["Ça, c'est pour tout à l'heure, {target} !", "On est quittes maintenant, {target}.", "Tu croyais que j'avais oublié ?", "Retour à l'envoyeur, {target} !", "La facture est réglée."],
+			"fiery":     ["VENGEANCE, {target} !!", "POUR TON COUP BAS DE TOUT À L'HEURE !", "À MON TOUR DE RIRE !", "ON NE ME BLOQUE PAS IMPUNÉMENT !", "TIENS, RETOUR À L'ENVOYEUR !"],
+			"sneaky":    ["Je n'oublie jamais, {target}…", "La vengeance se savoure…", "Juste retour des choses, héhé.", "Tu m'avais bloqué ? Voilà ma réponse.", "Compte réglé…"],
+			"clown":     ["Haha ! Vengeance surprise, {target} !", "Bim ! Rendu avec les intérêts !", "T'avais oublié ton coup bas ?", "Chacun son tour, hihi !", "Et paf, retour de bâton !"],
+			"grumpy":    ["On est quittes, {target}.", "Tu l'as bien cherché.", "C'est rendu. Point.", "Fallait pas commencer.", "Justice est faite."],
+			"bubbly":    ["Tiens {target}, ça c'est pour avant !", "Vengeance toute douce, hihi !", "À moi de jouer maintenant !", "Rendu avec le sourire !", "Oups, retour à l'envoyeur !"],
+			"gentleman": ["Dette honorée, cher {target}.", "La politesse exigeait une riposte.", "Juste réciprocité, {target}.", "Vous m'aviez gêné, je réplique.", "Un partout, balle au centre."],
+			"diva":      ["On ne me bloque pas sans suite, {target} !", "Vengeance royale !", "Voilà le prix de ton audace !", "Toujours le dernier mot !", "Rendu au centuple !"],
+		},
+		"victim": {
+			"cool":      ["Ok, j'avoue, je l'ai cherché.", "Rancunier, {actor} !", "Bien rendu, {actor}.", "Tu lâches rien toi !"],
+			"fiery":     ["RANCUNIER !! {actor} !", "C'EST LA GUERRE TOTALE !", "OK, TU L'AURAS VOULU !", "ON RÈGLE ÇA SUR LE PLATEAU !"],
+			"sneaky":    ["Touché… bien rendu {actor}.", "Tu as bonne mémoire…", "La partie devient intéressante."],
+			"clown":     ["Oups ! Il est rancunier {actor} !", "Aïe ! On peut faire la paix ?", "Bon d'accord, bien joué !"],
+			"grumpy":    ["Rancunier… pfff.", "C'est bon, on est quittes.", "Grrr…"],
+			"bubbly":    ["Oh là là, quelle rancune !", "Aïe, j'aurais dû me méfier !", "Bien joué {actor} !"],
+			"gentleman": ["Rancune tenace, {actor} !", "Riposte élégante, je l'admets.", "Bien rendu, cher rival."],
+			"diva":      ["Oser se venger sur MOI ?!", "Très bien {actor}, la guerre est déclarée !", "Quelle audace !"],
+		},
+	},
+	"last_wall": {
+		"actor": {
+			"cool":      ["Mon dernier mur ! À fond maintenant.", "0 mur en réserve, tout à la course !", "Le dernier mur est posé, place au sprint."],
+			"fiery":     ["DERNIER MUR POSÉ ! MAINTENANT JE FONCE !", "PLUS DE MURS, QUE DE LA VITESSE !", "ALL-IN SUR LA LIGNE D'ARRIVÉE !"],
+			"sneaky":    ["Dernier mur placé… il me reste le recyclage.", "Stock vide, mais bien investi.", "Mon ultime barrage…"],
+			"clown":     ["Et voilà mon tout dernier mur !", "Poches vides, jambes chaudes !", "Plus de briques, on court !"],
+			"grumpy":    ["Dernier mur. Enfin.", "Plus de murs, tant pis.", "Place à la course."],
+			"bubbly":    ["Mon tout dernier mur !", "C'est parti pour le sprint !", "Plus de murs, on fonce !"],
+			"gentleman": ["Mon ultime muraille est dressée.", "Réserve épuisée, cap sur l'arrivée.", "Dernier coup défensif."],
+			"diva":      ["Mon ultime chef-d'œuvre !", "Plus de murs, place au spectacle !", "Maintenant, regardez-moi gagner !"],
+		},
+	},
+	"arena_special_boost": {
+		"actor": {
+			"cool":      ["Merci le boost d'arène !", "Propulsion parfaite !", "Ça accélère sec ici !", "Quel raccourci génial !", "Vitesse éclair !"],
+			"fiery":     ["TURBO ACTIVÉ !", "REGARDEZ-MOI FILER !", "PROPULSION MAXIMALE !", "PERSONNE NE ME RATTRAPE !", "BOUM, COUP D'ACCÉLÉRATEUR !"],
+			"sneaky":    ["Bonus de terrain bien exploité…", "Téléportation calculée…", "Merci l'arène, héhé.", "Petit saut gratuit…"],
+			"clown":     ["WOUHOU ! Ça rebondit !", "Youpi, le trampoline !", "ZOOOM ! Trop rapide !", "Encore un tour de manège !"],
+			"grumpy":    ["Pratique ce truc.", "Ça fait gagner du temps.", "Pas mal, l'arène."],
+			"bubbly":    ["Wouah, quel bond !", "J'adore cette case !", "Trop vite, hihi !", "Propulsée vers la victoire !"],
+			"gentleman": ["Fort utile, ce mécanisme.", "Déplacement des plus rapides.", "L'arène me sourit."],
+			"diva":      ["Entrée spectaculaire !", "Même l'arène m'aide !", "Quelle classe ce boost !"],
+		},
+	},
+	"arena_special_broke": {
+		"actor": {
+			"cool":      ["Le mécanisme vient de lâcher !", "Dernière charge utilisée, pile à temps !", "Cassé après mon passage, parfait !", "Plus personne ne l'aura !"],
+			"fiery":     ["J'AI CASSÉ LE RESSORT ! HAHA !", "DERNIÈRE CHARGE POUR MOI !", "EXPLOSÉ ! RIEN POUR VOUS !"],
+			"sneaky":    ["Dernière charge siphonnée… cassé.", "Brisé juste après moi… parfait.", "Personne d'autre n'en profitera."],
+			"clown":     ["Oups ! Je l'ai cassé !", "CRAC ! Plus de ressort !", "C'est pas moi, il était déjà usé !"],
+			"grumpy":    ["Il a fini par casser.", "Une chose de moins.", "Usé jusqu'à la corde."],
+			"bubbly":    ["Oh ! Il s'est brisé !", "Juste à temps avant qu'il casse !", "Oups, tout cassé !"],
+			"gentleman": ["Épuisé après mon passage, idéal.", "La dernière charge était pour moi.", "Mécanisme hors service."],
+			"diva":      ["La dernière charge m'était réservée !", "Cassé ! Personne après moi !", "Timing parfait !"],
+		},
+	},
+	"arena_special_hazard": {
+		"actor": {
+			"cool":      ["Aïe ! Mauvais timing sur le geyser !", "Ça brûle ici !", "Repoussé par l'arène…"],
+			"fiery":     ["MAUDIT GEYSER !!", "ÇA CHAUFFE TROP ICI !", "QUI A ALLUMÉ LA LAVE ?!"],
+			"sneaky":    ["J'ai mal calculé le cycle…", "Repoussé… quel gâchis.", "Geyser pénible…"],
+			"clown":     ["OUILLE ! Ça pique les pieds !", "Chaud devant, chaud derrière !", "J'ai sauté trop haut !"],
+			"grumpy":    ["Geyser stupide.", "Évidemment il explose sur moi.", "Pfff…"],
+			"bubbly":    ["Wouah, c'est chaud !", "Aïe, repoussée !", "Méchant volcan !"],
+			"gentleman": ["Éruption fort malvenue !", "Quelle chaleur soudaine !", "L'arène est capricieuse."],
+			"diva":      ["Mes chaussures ! Ce geyser !", "Inacceptable cette lave !", "L'arène m'en veut !"],
+		},
+	},
+	"wall_eroded": {
+		"observer": {
+			"cool":      ["Un vieux mur vient de céder !", "La voie se rouvre !", "L'arène libère le passage !"],
+			"fiery":     ["LE MUR S'EFFONDRE ! EN AVANT !", "VOIE LIBRE ! FONCEZ !", "ENFIN UNE BRÈCHE !"],
+			"sneaky":    ["Un passage s'ouvre… intéressant.", "L'érosion fait mon affaire.", "Nouvelle route disponible…"],
+			"clown":     ["Oh ! Le vieux mur a fondu !", "Passage secret ouvert !", "C'est reparti !"],
+			"grumpy":    ["Enfin un mur qui dégage.", "Pas trop tôt.", "Le chemin s'ouvre."],
+			"bubbly":    ["Chouette, le mur s'est cassé !", "Nouveau passage !", "Youpi, on avance !"],
+			"gentleman": ["Le temps a raison des murailles.", "Une brèche salvatrice.", "La route se dégage."],
+			"diva":      ["Même les murs s'écartent devant moi !", "Voie libre !", "Place au spectacle !"],
+		},
+	},
+	"lead_overtake": {
+		"actor": {
+			"cool":      ["Pardon {target}, je prends la tête !", "Direction la 1re place ({dist}c) !", "Je passe devant, {target} !", "Devant tout le monde maintenant."],
+			"fiery":     ["JE PASSE PREMIER ! REGARDE {target} !", "PLUS QUE {dist} CASES ! À MOI LA VICTOIRE !", "POUSSE-TOI {target}, JE PRENDS LA TÊTE !"],
+			"sneaky":    ["Et doucement… je passe devant {target}.", "En tête sans faire de bruit ({dist}c)…", "Tu ne m'as pas vu doubler, {target} ?"],
+			"clown":     ["Coucou {target}, je te double !", "Bip bip ! Premier de la course !", "Plus que {dist} cases, youhou !"],
+			"grumpy":    ["Je passe devant. Enfin.", "En tête ({dist}c). Laissez-moi.", "Doublé, {target}."],
+			"bubbly":    ["Youpi, je passe première !", "Coucou {target}, je te dépasse !", "Plus que {dist} cases !"],
+			"gentleman": ["Permettez que je prenne la tête, {target}.", "En première position ({dist}c).", "Je prends l'avantage."],
+			"diva":      ["À ma place légitime : 1re !", "Regarde mon dos, {target} !", "Plus que {dist} cases vers la gloire !"],
 		},
 	},
 	"wall_broken": {
@@ -535,12 +629,14 @@ const CONTEXTUAL_LINES: Dictionary = {
 }
 
 var _recent_lines_by_char: Dictionary = {}
+var _used_templates_by_pool: Dictionary = {}
 var _last_pool_idx: Dictionary = {}
 var _recent_speakers: Array[int] = []
 var _speak_counts: Dictionary = {}
 
 func reset_match_memory() -> void:
 	_recent_lines_by_char.clear()
+	_used_templates_by_pool.clear()
 	_last_pool_idx.clear()
 	_recent_speakers.clear()
 	_speak_counts.clear()
@@ -574,7 +670,18 @@ func normalize_event_key(event_key: String) -> String:
 		_:
 			return event_key
 
-func pick_contextual_line(event_key: String, role: String, char_id: String) -> String:
+func _interpolate_context(raw: String, vars: Dictionary) -> String:
+	var out := raw
+	for k in vars:
+		out = out.replace("{%s}" % str(k), str(vars[k]))
+	out = out.replace("{target}", "rival")
+	out = out.replace("{actor}", "toi")
+	out = out.replace("{detour}", "2")
+	out = out.replace("{dist}", "2")
+	out = out.replace("{power}", "un bonus")
+	return out
+
+func pick_contextual_line(event_key: String, role: String, char_id: String, vars: Dictionary = {}) -> String:
 	var norm_key := normalize_event_key(event_key)
 	if not CONTEXTUAL_LINES.has(norm_key):
 		return ""
@@ -589,13 +696,22 @@ func pick_contextual_line(event_key: String, role: String, char_id: String) -> S
 
 	var recent: Array = _recent_lines_by_char.get(char_id, [])
 	var pool_key := "%s_%s_%s" % [char_id, norm_key, role]
+	var used_in_pool: Array = _used_templates_by_pool.get(pool_key, [])
 	var last_idx: int = int(_last_pool_idx.get(pool_key, -1))
 
+	# Priority 1: Unused in this pool AND not in recent character memory AND != last_idx
 	var valid_indices: Array[int] = []
 	for i in range(pool.size()):
-		var candidate := str(pool[i])
-		if i != last_idx and not (candidate in recent):
+		var raw_cand := str(pool[i])
+		if i != last_idx and not (i in used_in_pool) and not (raw_cand in recent):
 			valid_indices.append(i)
+	# Priority 2: If all templates in this pool have been used once, reset pool history while still forbidding immediate repeat!
+	if valid_indices.is_empty():
+		used_in_pool.clear()
+		for i in range(pool.size()):
+			var raw_cand := str(pool[i])
+			if i != last_idx and not (raw_cand in recent):
+				valid_indices.append(i)
 	if valid_indices.is_empty():
 		for i in range(pool.size()):
 			if i != last_idx:
@@ -605,13 +721,15 @@ func pick_contextual_line(event_key: String, role: String, char_id: String) -> S
 
 	var chosen_idx: int = valid_indices[randi() % valid_indices.size()]
 	_last_pool_idx[pool_key] = chosen_idx
-	var chosen := str(pool[chosen_idx])
+	used_in_pool.append(chosen_idx)
+	_used_templates_by_pool[pool_key] = used_in_pool
+	var raw_chosen := str(pool[chosen_idx])
 
-	recent.append(chosen)
-	if recent.size() > 8:
+	recent.append(raw_chosen)
+	if recent.size() > 14:
 		recent.pop_front()
 	_recent_lines_by_char[char_id] = recent
-	return chosen
+	return _interpolate_context(raw_chosen, vars)
 
 func get_silent_reaction_for_event(event_key: String, role: String, char_id: String) -> Dictionary:
 	var norm_key := normalize_event_key(event_key)
@@ -701,6 +819,8 @@ func pick_balanced_speaker(candidates: Array, players: Array, preferred_archetyp
 func _get_other_ids(players: Array, exclude_ids: Array) -> Array[int]:
 	var res: Array[int] = []
 	for pl in players:
+		if bool(pl.get("finished", false)):
+			continue # Finished players stay QUIET so they never pollute active match dialogue!
 		var pid: int = int(pl["id"])
 		if not (pid in exclude_ids):
 			res.append(pid)
@@ -718,9 +838,10 @@ func _make_contextual_entry(
 	char_id: String,
 	category: String,
 	override_expr: String = "",
-	override_anim: String = ""
+	override_anim: String = "",
+	vars: Dictionary = {}
 ) -> Dictionary:
-	var text := pick_contextual_line(event_key, role, char_id)
+	var text := pick_contextual_line(event_key, role, char_id, vars)
 	if text.is_empty():
 		return {}
 	var meta: Dictionary = CATEGORY_META.get(category, CATEGORY_META[CAT_REACTION])
@@ -746,15 +867,22 @@ func build_event_scene(
 	actor_id: int,
 	target_id: int,
 	players: Array,
-	_context: Dictionary = {}
+	context: Dictionary = {}
 ) -> Array[Dictionary]:
 	var norm_key := normalize_event_key(event_key)
 	if not CONTEXTUAL_LINES.has(norm_key):
 		return []
 
 	var scene: Array[Dictionary] = []
-	var has_actor := actor_id >= 0 and actor_id < players.size()
-	var has_target := target_id >= 0 and target_id < players.size() and target_id != actor_id
+	var has_actor := actor_id >= 0 and actor_id < players.size() and (norm_key == "victory" or not bool(players[actor_id].get("finished", false)))
+	var has_target := target_id >= 0 and target_id < players.size() and target_id != actor_id and not bool(players[target_id].get("finished", false))
+	var vars := {
+		"actor": str(players[actor_id].get("name", "Rival")) if (actor_id >= 0 and actor_id < players.size()) else "Rival",
+		"target": str(players[target_id].get("name", "Rival")) if (target_id >= 0 and target_id < players.size()) else "ce rival",
+		"detour": str(maxi(1, int(context.get("detour", 2)))),
+		"dist": str(maxi(1, int(context.get("dist", context.get("leader_dist", 2))))),
+		"power": str(context.get("power_name", "un bonus")),
+	}
 	var exclude: Array[int] = []
 	if has_actor:
 		exclude.append(actor_id)
@@ -766,40 +894,61 @@ func build_event_scene(
 		"banana_slip", "black_hole", "turret_hit", "dynamite":
 			if has_target:
 				var v_expr := "dizzy" if norm_key != "black_hole" else "surprised"
-				var e := _make_contextual_entry(norm_key, "victim", target_id, _char_of(players, target_id), CAT_PANIC, v_expr, "")
+				var e := _make_contextual_entry(norm_key, "victim", target_id, _char_of(players, target_id), CAT_PANIC, v_expr, "", vars)
 				if not e.is_empty():
 					scene.append(e)
 			if has_actor:
-				var e := _make_contextual_entry(norm_key, "actor", actor_id, _char_of(players, actor_id), CAT_MOCKERY, "smug", "taunt")
+				var e := _make_contextual_entry(norm_key, "actor", actor_id, _char_of(players, actor_id), CAT_MOCKERY, "smug", "taunt", vars)
 				if not e.is_empty():
 					scene.append(e)
 			if not bystanders.is_empty() and norm_key in ["banana_slip", "black_hole"]:
 				var obs_id := pick_balanced_speaker(bystanders, players, ["clown", "bubbly", "sneaky"])
-				var e := _make_contextual_entry(norm_key, "observer", obs_id, _char_of(players, obs_id), CAT_LAUGHTER, "happy", "laugh")
+				var e := _make_contextual_entry(norm_key, "observer", obs_id, _char_of(players, obs_id), CAT_LAUGHTER, "happy", "laugh", vars)
 				if not e.is_empty():
 					scene.append(e)
 
-		"wall_block", "laser_wall_block":
+		"wall_block", "laser_wall_block", "revenge_hit":
+			if has_actor and norm_key == "revenge_hit":
+				var e_rev := _make_contextual_entry(norm_key, "actor", actor_id, _char_of(players, actor_id), CAT_MOCKERY, "smug", "taunt", vars)
+				if not e_rev.is_empty():
+					scene.append(e_rev)
 			if has_target:
 				var t_cid := _char_of(players, target_id)
 				var t_sad := get_sad_style(t_cid)
 				var t_expr := "pout" if t_sad == "pout" else "angry"
-				var e := _make_contextual_entry(norm_key, "victim", target_id, t_cid, CAT_PROTEST, t_expr, t_sad)
+				var e := _make_contextual_entry(norm_key, "victim", target_id, t_cid, CAT_PROTEST, t_expr, t_sad, vars)
 				if not e.is_empty():
 					scene.append(e)
-			if has_actor:
-				var e := _make_contextual_entry(norm_key, "actor", actor_id, _char_of(players, actor_id), CAT_BRAGGING, "smug", "taunt")
+			if has_actor and norm_key != "revenge_hit":
+				var e := _make_contextual_entry(norm_key, "actor", actor_id, _char_of(players, actor_id), CAT_BRAGGING, "smug", "taunt", vars)
 				if not e.is_empty():
 					scene.append(e)
-			if not bystanders.is_empty():
+			if not bystanders.is_empty() and norm_key != "revenge_hit":
 				var obs_id := pick_balanced_speaker(bystanders, players, ["clown", "sneaky", "diva"])
-				var e := _make_contextual_entry(norm_key, "observer", obs_id, _char_of(players, obs_id), CAT_MOCKERY, "happy", "laugh")
+				var e := _make_contextual_entry(norm_key, "observer", obs_id, _char_of(players, obs_id), CAT_MOCKERY, "happy", "laugh", vars)
+				if not e.is_empty():
+					scene.append(e)
+
+		"last_wall", "arena_special_boost", "arena_special_broke", "arena_special_hazard", "lead_overtake":
+			if has_actor:
+				var cat_sp := CAT_FRUSTRATION if norm_key == "arena_special_hazard" else CAT_BRAGGING
+				var expr_sp := "surprised" if norm_key == "arena_special_hazard" else "happy"
+				var anim_sp := "panic" if norm_key == "arena_special_hazard" else "taunt"
+				var e := _make_contextual_entry(norm_key, "actor", actor_id, _char_of(players, actor_id), cat_sp, expr_sp, anim_sp, vars)
+				if not e.is_empty():
+					scene.append(e)
+
+		"wall_eroded":
+			var pool_e := _get_other_ids(players, [])
+			if not pool_e.is_empty():
+				var obs_id := pick_balanced_speaker(pool_e, players, ["cool", "fiery", "clown"])
+				var e := _make_contextual_entry(norm_key, "observer", obs_id, _char_of(players, obs_id), CAT_SURPRISE, "happy", "", vars)
 				if not e.is_empty():
 					scene.append(e)
 
 		"wall_placed", "wall_recycle":
 			if has_actor:
-				var e := _make_contextual_entry(norm_key, "actor", actor_id, _char_of(players, actor_id), CAT_BRAGGING, "smug", "")
+				var e := _make_contextual_entry(norm_key, "actor", actor_id, _char_of(players, actor_id), CAT_BRAGGING, "smug", "", vars)
 				if not e.is_empty():
 					scene.append(e)
 

@@ -222,11 +222,18 @@ static func choose_action(logic: BoardLogic, bot_id: int) -> Dictionary:
 	var best_move := valid_moves[0]
 	var best_move_score := -9999.0
 	var old_pos: Vector2i = bot["pos"]
+	var recent_hist: Array = bot.get("recent_positions", [])
+	var prev_tile: Vector2i = recent_hist[recent_hist.size() - 2] if recent_hist.size() >= 2 else Vector2i(-99, -99)
 	var noise := lerpf(5.8, 0.12, skill)
 	for m in valid_moves:
 		bot["pos"] = m
 		var d := logic.shortest_distance_to_goal(bot_id)
 		var score := -float(d) * 10.0
+		# Anti-oscillation guard: avoid ping-ponging A -> B -> A unless it strictly advances toward goal!
+		if m == prev_tile and d >= my_dist:
+			score -= 16.0
+		elif m in recent_hist and d >= my_dist:
+			score -= 7.5
 		if logic.gifts.has(m) and bot["powers"].size() < GameState.MAX_POWERS_HELD:
 			score += 15.0 if use_depth2 else 11.0
 		# Smart bots avoid stepping into visible enemy auto-turret fire radius (unless stealthed!)

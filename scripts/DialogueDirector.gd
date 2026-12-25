@@ -204,9 +204,9 @@ func classify_event_priority(event_key: String) -> int:
 	match nk:
 		"victory", "banana_slip", "black_hole", "turret_hit", "dynamite", "near_victory":
 			return Priority.P1_CRITICAL
-		"alliance_betrayal", "wall_block", "laser_wall_block", "wall_broken", "swap_used", "gift_opened", "turn_timeout", "player_emote":
+		"alliance_betrayal", "revenge_hit", "wall_block", "laser_wall_block", "wall_broken", "swap_used", "gift_opened", "turn_timeout", "player_emote", "arena_special_broke", "wall_eroded", "lead_overtake":
 			return Priority.P2_IMPORTANT
-		"wall_placed", "trap_placed", "turret_placed", "ninja_used", "jump_over", "wall_recycle", "stunned":
+		"wall_placed", "last_wall", "trap_placed", "turret_placed", "ninja_used", "jump_over", "wall_recycle", "stunned", "arena_special_boost", "arena_special_hazard":
 			return Priority.P3_FUN
 		_:
 			return Priority.P4_MINOR
@@ -502,7 +502,7 @@ func _pick_best_candidate(
 			score += t * 0.8
 
 		if text in _recent_global_lines:
-			score -= 6.0
+			score -= 18.0 # Strict global anti-repeat penalty so consecutive bubbles never echo!
 
 		if score > best_score:
 			best_score = score
@@ -741,5 +741,5 @@ func _record_line_history(text: String) -> void:
 	if text.is_empty():
 		return
 	_recent_global_lines.append(text)
-	if _recent_global_lines.size() > 12:
+	if _recent_global_lines.size() > 18:
 		_recent_global_lines.pop_front()
