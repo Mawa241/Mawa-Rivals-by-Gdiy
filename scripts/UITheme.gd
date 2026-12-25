@@ -37,6 +37,96 @@ const COL_PINK_BOT := Color(0.62, 0.06, 0.38, 1.0)
 static var _display_font: FontVariation = null
 static var _body_font: FontVariation = null
 static var _cached_theme: Theme = null
+static var _aaa_tex_cache: Dictionary = {}
+static var _aaa_box_cache: Dictionary = {}
+
+static func load_aaa_icon(filename: String) -> Texture2D:
+	var full := "res://assets/ui/aaa/" + filename
+	if _aaa_tex_cache.has(full):
+		return _aaa_tex_cache[full]
+	if ResourceLoader.exists(full):
+		var tex: Texture2D = load(full)
+		_aaa_tex_cache[full] = tex
+		return tex
+	return null
+
+static func format_number_spaced(val: int) -> String:
+	var neg := val < 0
+	var s := str(absi(val))
+	var out := ""
+	var n := s.length()
+	for i in range(n):
+		if i > 0 and ((n - i) % 3) == 0:
+			out += " "
+		out += s[i]
+	return ("-" + out) if neg else out
+
+static func make_aaa_9slice(
+	filename: String,
+	margin_h: float = 38.0,
+	margin_v: float = 34.0,
+	pad_l: float = 16.0,
+	pad_t: float = 10.0,
+	pad_r: float = 16.0,
+	pad_b: float = 12.0
+) -> StyleBox:
+	var cache_key := "%s_%d_%d_%d_%d_%d_%d" % [filename, int(margin_h), int(margin_v), int(pad_l), int(pad_t), int(pad_r), int(pad_b)]
+	if _aaa_box_cache.has(cache_key):
+		return _aaa_box_cache[cache_key]
+	var tex := load_aaa_icon(filename)
+	if tex == null:
+		return make_panel_style(COL_PANEL_BG, COL_BORDER_PURPLE, 18, 2, int(pad_l), int(pad_t), 6)
+	var sb := StyleBoxTexture.new()
+	sb.texture = tex
+	sb.texture_margin_left = margin_h
+	sb.texture_margin_right = margin_h
+	sb.texture_margin_top = margin_v
+	sb.texture_margin_bottom = margin_v
+	sb.content_margin_left = pad_l
+	sb.content_margin_right = pad_r
+	sb.content_margin_top = pad_t
+	sb.content_margin_bottom = pad_b
+	sb.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
+	sb.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
+	_aaa_box_cache[cache_key] = sb
+	return sb
+
+static func style_aaa_gold_cta(btn: Button, pad_l: float = 20.0, pad_t: float = 10.0, pad_r: float = 20.0, pad_b: float = 16.0) -> void:
+	btn.add_theme_stylebox_override("normal", make_aaa_9slice("btn_gold_norm.png", 40.0, 38.0, pad_l, pad_t, pad_r, pad_b))
+	btn.add_theme_stylebox_override("hover", make_aaa_9slice("btn_gold_hover.png", 40.0, 38.0, pad_l, pad_t, pad_r, pad_b))
+	btn.add_theme_stylebox_override("pressed", make_aaa_9slice("btn_gold_press.png", 40.0, 38.0, pad_l, pad_t + 2.0, pad_r, maxf(8.0, pad_b - 2.0)))
+	btn.add_theme_stylebox_override("disabled", make_aaa_9slice("btn_gold_press.png", 40.0, 38.0, pad_l, pad_t, pad_r, pad_b))
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	btn.focus_mode = Control.FOCUS_NONE
+
+static func style_aaa_purple_cta(btn: Button, pad_l: float = 18.0, pad_t: float = 10.0, pad_r: float = 18.0, pad_b: float = 14.0) -> void:
+	btn.add_theme_stylebox_override("normal", make_aaa_9slice("btn_purple_norm.png", 38.0, 36.0, pad_l, pad_t, pad_r, pad_b))
+	btn.add_theme_stylebox_override("hover", make_aaa_9slice("btn_purple_hover.png", 38.0, 36.0, pad_l, pad_t, pad_r, pad_b))
+	btn.add_theme_stylebox_override("pressed", make_aaa_9slice("btn_purple_press.png", 38.0, 36.0, pad_l, pad_t + 2.0, pad_r, maxf(6.0, pad_b - 2.0)))
+	btn.add_theme_stylebox_override("disabled", make_aaa_9slice("btn_purple_press.png", 38.0, 36.0, pad_l, pad_t, pad_r, pad_b))
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	btn.focus_mode = Control.FOCUS_NONE
+
+static func style_aaa_side_card(btn: Button, gold_accent: bool = false) -> void:
+	var norm_tex := "card_side_gold.png" if gold_accent else "card_side_norm.png"
+	btn.add_theme_stylebox_override("normal", make_aaa_9slice(norm_tex, 30.0, 26.0, 12.0, 8.0, 14.0, 10.0))
+	btn.add_theme_stylebox_override("hover", make_aaa_9slice("card_side_hover.png", 30.0, 26.0, 12.0, 8.0, 14.0, 10.0))
+	btn.add_theme_stylebox_override("pressed", make_aaa_9slice("card_side_norm.png", 30.0, 26.0, 12.0, 10.0, 14.0, 8.0))
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	btn.focus_mode = Control.FOCUS_NONE
+
+static func style_aaa_dock_tab(btn: Button, is_active: bool) -> void:
+	if is_active:
+		var act := make_aaa_9slice("tab_active_gold.png", 26.0, 22.0, 8.0, 6.0, 8.0, 6.0)
+		btn.add_theme_stylebox_override("normal", act)
+		btn.add_theme_stylebox_override("hover", act)
+		btn.add_theme_stylebox_override("pressed", act)
+	else:
+		btn.add_theme_stylebox_override("normal", make_aaa_9slice("tab_inactive.png", 26.0, 22.0, 8.0, 6.0, 8.0, 6.0))
+		btn.add_theme_stylebox_override("hover", make_aaa_9slice("tab_hover.png", 26.0, 22.0, 8.0, 6.0, 8.0, 6.0))
+		btn.add_theme_stylebox_override("pressed", make_aaa_9slice("tab_inactive.png", 26.0, 22.0, 8.0, 8.0, 8.0, 4.0))
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	btn.focus_mode = Control.FOCUS_NONE
 
 static func get_display_font() -> FontVariation:
 	if _display_font == null:
@@ -241,23 +331,25 @@ static func make_banner_header(white_part: String, gold_part: String = "", font_
 		row.add_child(l2)
 	return panel
 
-static func build_stadium_backdrop(parent: Control) -> TextureRect:
+static func build_stadium_backdrop(parent: Control, dim_alpha: float = 0.0) -> Dictionary:
 	var bg_tex := TextureRect.new()
 	bg_tex.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	bg_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	bg_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if ResourceLoader.exists("res://assets/ui/bg_stadium.png"):
+	if ResourceLoader.exists("res://assets/ui/aaa/bg_stadium_aaa.png"):
+		bg_tex.texture = load("res://assets/ui/aaa/bg_stadium_aaa.png")
+	elif ResourceLoader.exists("res://assets/ui/bg_stadium.png"):
 		bg_tex.texture = load("res://assets/ui/bg_stadium.png")
 	parent.add_child(bg_tex)
 
-	# Subtle dark vignette tint so crisp neon panels pop cleanly
+	# Controllable tint overlay: 0.0 on AAA Home screen (100% electric vivid stadium!), ~0.34 on sub-views
 	var tint := ColorRect.new()
 	tint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	tint.color = Color(0.08, 0.03, 0.20, 0.26)
+	tint.color = Color(0.06, 0.03, 0.18, clampf(dim_alpha, 0.0, 0.85))
 	tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(tint)
-	return bg_tex
+	return {"bg": bg_tex, "tint": tint}
 
 static func build_theme() -> Theme:
 	if _cached_theme != null:

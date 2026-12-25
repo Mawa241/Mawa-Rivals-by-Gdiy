@@ -1,17 +1,22 @@
 extends SubViewportContainer
 class_name PawnPreview3D
 
+signal hero_clicked
+
 const PAWN_SCENE: PackedScene = preload("res://scenes/Pawn3D.tscn")
 
 var _viewport: SubViewport
 var _world_root: Node3D
 var _camera: Camera3D
 var _pawn: Pawn3D
+var _shadow_disc: MeshInstance3D
 var _rot_angle: float = 0.25
 var _auto_spin: bool = true
+var _home_hero_mode: bool = false
 var _allow_drag: bool = true
 var _allow_zoom: bool = false
 var _is_dragging: bool = false
+var _drag_moved_px: float = 0.0
 var _last_drag_x: float = 0.0
 var _user_yaw: float = 0.0
 var _has_user_rotated: bool = false
@@ -126,6 +131,24 @@ func _build_stage() -> void:
 	_pawn = PAWN_SCENE.instantiate()
 	_world_root.add_child(_pawn)
 
+	# Subtle grounded contact-shadow disc for the AAA Home podium hero (disabled by default)
+	_shadow_disc = MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.50
+	cm.bottom_radius = 0.50
+	cm.height = 0.01
+	cm.radial_segments = 32
+	_shadow_disc.mesh = cm
+	var sm := StandardMaterial3D.new()
+	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm.albedo_color = Color(0.06, 0.02, 0.16, 0.42)
+	sm.no_depth_test = false
+	_shadow_disc.material_override = sm
+	_shadow_disc.position = Vector3(0.0, 0.01, 0.0)
+	_shadow_disc.visible = false
+	_world_root.add_child(_shadow_disc)
+
 func _apply_camera_transform() -> void:
 	if _camera == null:
 		return
@@ -224,16 +247,36 @@ func play_equip_reaction(expr: String = "happy") -> void:
 
 func set_portrait_mode() -> void:
 	# Tight crisp bust/head portrait framing for HUD cards, Home badge & Leaderboards!
+	_home_hero_mode = false
 	_auto_spin = false
-	_cam_dist = 2.52
-	_cam_target_dist = 2.52
-	_cam_y = 0.68
-	_cam_target_y = 0.68
-	_cam_look_y = 0.60
-	_cam_target_look_y = 0.60
+	if _shadow_disc != null:
+		_shadow_disc.visible = false
+	_cam_dist = 2.18
+	_cam_target_dist = 2.18
+	_cam_y = 0.72
+	_cam_target_y = 0.72
+	_cam_look_y = 0.64
+	_cam_target_look_y = 0.64
 	_apply_camera_transform()
 	if _pawn != null:
-		_pawn.rotation.y = -0.18
+		_pawn.rotation.y = -0.16
+
+func set_home_hero_mode() -> void:
+	# Heroic AAA Brawl-Stars center podium framing with grounded contact shadow & confident sway!
+	_home_hero_mode = true
+	_auto_spin = true
+	_has_user_rotated = false
+	if _shadow_disc != null:
+		_shadow_disc.visible = true
+	_cam_dist = 3.08
+	_cam_target_dist = 3.08
+	_cam_y = 0.64
+	_cam_target_y = 0.64
+	_cam_look_y = 0.56
+	_cam_target_look_y = 0.56
+	_apply_camera_transform()
+	if _pawn != null:
+		_pawn.rotation.y = -0.16
 
 func set_expression(expr: String, duration: float = 2.2) -> void:
 	if _pawn != null:
@@ -252,8 +295,12 @@ func _process(delta: float) -> void:
 		_cam_look_y = lerpf(_cam_look_y, _cam_target_look_y, k)
 		_apply_camera_transform()
 	if _auto_spin and not _is_dragging and not _has_user_rotated:
-		_rot_angle += delta * 0.52
-		_pawn.rotation.y = -0.26 + sin(_rot_angle) * 0.34
+		if _home_hero_mode:
+			_rot_angle += delta * 0.75
+			_pawn.rotation.y = -0.16 + sin(_rot_angle) * 0.16
+		else:
+			_rot_angle += delta * 0.52
+			_pawn.rotation.y = -0.26 + sin(_rot_angle) * 0.34
 
 func _gui_input(event: InputEvent) -> void:
 	if (not _allow_drag and not _allow_zoom) or _pawn == null:
@@ -273,13 +320,19 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
 			_is_dragging = true
-			_has_user_rotated = true
+			_drag_moved_px = 0.0
 			_last_drag_x = event.position.x
 			_user_yaw = _pawn.rotation.y
 		else:
+			if _is_dragging and _drag_moved_px < 8.0:
+				play_equip_reaction("happy")
+				hero_clicked.emit()
 			_is_dragging = false
 	elif event is InputEventMouseMotion and _is_dragging:
 		var dx: float = event.position.x - _last_drag_x
+		_drag_moved_px += absf(dx)
+		if _drag_moved_px >= 6.0:
+			_has_user_rotated = true
 		_last_drag_x = event.position.x
 		_user_yaw += dx * 0.015
 		_pawn.rotation.y = _user_yaw

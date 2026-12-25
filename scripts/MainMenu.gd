@@ -17,20 +17,27 @@ var _anim_time: float = 0.0
 var _is_searching: bool = false
 var _lobby_return_view: ScreenView = ScreenView.CREATE_SALON
 
-# Home dynamic refs
+# Home dynamic refs (AAA Stadium Home Redesign)
+var _bg_tint: ColorRect
 var _home_avatar_preview: PawnPreview3D
+var _home_account_dot: PanelContainer
 var _home_level_lbl: Label
 var _home_pseudo_lbl: Label
-var _home_account_btn: Button
+var _home_xp_bar: ProgressBar
+var _home_xp_lbl: Label
 var _home_league_lbl: Label
+var _home_coins_lbl: Label
+var _home_notif_pill: PanelContainer
 var _home_notif_badge: Label
-var _home_missions_btn: Button
+var _home_missions_badge_pill: PanelContainer
 var _home_missions_badge: Label
-var _home_spin_btn: Button
-var _home_spin_badge: Label
+var _home_reward_dot: PanelContainer
+var _home_tournoi_timer_lbl: Label
 var _daily_spin_modal: DailySpinModal
+var _leaderboard_modal: LeaderboardModal
+var _events_modal: EventsModal
+var _shop_modal: ShopModal
 var _home_hero_preview: PawnPreview3D
-var _home_style_btn: Button
 var _home_play_btn: Button
 var _home_join_btn: Button
 var _home_tab_btns: Dictionary = {}
@@ -223,9 +230,13 @@ func _exit_tree() -> void:
 
 func _process(delta: float) -> void:
 	_anim_time += delta
+	if _current_view == ScreenView.HOME and _home_tournoi_timer_lbl != null:
+		if int(_anim_time) != int(_anim_time - delta):
+			_home_tournoi_timer_lbl.text = EventsModal.format_weekly_tournament_countdown()
 
 func _build_ui() -> void:
-	UITheme.build_stadium_backdrop(self)
+	var bg_refs := UITheme.build_stadium_backdrop(self, 0.0)
+	_bg_tint = bg_refs.get("tint", null)
 
 	_views[ScreenView.HOME] = _build_home_view()
 	_views[ScreenView.CREATE_SALON] = _build_create_salon_view()
@@ -243,18 +254,51 @@ func _build_ui() -> void:
 	_build_notifications_modal()
 	_build_missions_modal()
 	_build_history_modal()
+
 	_daily_spin_modal = DailySpinModal.new()
 	_daily_spin_modal.spin_completed.connect(func(reward: Dictionary):
 		_refresh_all_views()
-		_show_toast("🎡 " + str(reward.get("message", "Récompense gagnée !")))
+		_show_toast("🎁 " + str(reward.get("message", "Récompense gagnée !")))
 	)
 	add_child(_daily_spin_modal)
+
+	_leaderboard_modal = LeaderboardModal.new()
+	_leaderboard_modal.ranked_play_requested.connect(func():
+		_launch_ranked_mode_direct()
+	)
+	add_child(_leaderboard_modal)
+
+	_events_modal = EventsModal.new()
+	_events_modal.tournament_online_requested.connect(func():
+		_launch_ranked_mode_direct()
+	)
+	_events_modal.special_event_launch_requested.connect(func(ev_cfg: Dictionary):
+		_launch_special_event_match(ev_cfg)
+	)
+	add_child(_events_modal)
+
+	_shop_modal = ShopModal.new()
+	_shop_modal.shop_updated.connect(func():
+		_refresh_all_views()
+	)
+	_shop_modal.spin_requested.connect(func():
+		if _daily_spin_modal != null:
+			_daily_spin_modal.open_modal()
+	)
+	_shop_modal.studio_requested.connect(func():
+		_switch_view(ScreenView.PROFIL)
+	)
+	add_child(_shop_modal)
+
 	_settings_modal = SettingsModal.new()
 	_settings_modal.settings_saved.connect(func():
 		_show_toast("Paramètres sauvegardés !")
 	)
 	_settings_modal.account_requested.connect(func():
 		_account_modal.open_modal("signup")
+	)
+	_settings_modal.rules_requested.connect(func():
+		_switch_view(ScreenView.RULES)
 	)
 	add_child(_settings_modal)
 
@@ -268,10 +312,42 @@ func _build_ui() -> void:
 	_build_qr_file_dialog()
 	_build_toast()
 
+func _launch_ranked_mode_direct() -> void:
+	if SupabaseClient != null and SupabaseClient.is_configured():
+		var mm_res := await OnlineMultiplayer.start_ranked_matchmaking(4)
+		if not bool(mm_res.get("ok", false)):
+			_show_toast("⚠ " + str(mm_res.get("error", "Erreur matchmaking.")))
+	else:
+		GameState.prepare_ranked_match(4)
+		_start_loading_to_arena("TOURNOI CLASSÉ • 4 JOUEURS")
+
+func _launch_special_event_match(ev_cfg: Dictionary) -> void:
+	if OnlineMultiplayer != null and OnlineMultiplayer.is_in_room:
+		OnlineMultiplayer.leave_room("", false)
+	GameState.is_online_match = false
+	GameState.is_ranked_match = false
+	GameState.is_bot_spectator = false
+	GameState.player_count = int(ev_cfg.get("player_count", 4))
+	GameState.team_mode = str(ev_cfg.get("team_mode", "ffa"))
+	GameState.selected_arena_id = str(ev_cfg.get("arena_id", "random"))
+	GameState.turn_time_limit = float(ev_cfg.get("turn_time", 12))
+	GameState.walls_per_player = int(ev_cfg.get("walls", 5))
+	GameState.bot_difficulty = str(ev_cfg.get("difficulty", "normal"))
+	GameState.powers_enabled = true
+	GameState.arena_modifiers_enabled = true
+	GameState.sync_profile_to_slot0()
+	for i in range(1, 4):
+		GameState.player_slots[i]["is_bot"] = true
+	GameState.player_slots[0]["is_bot"] = false
+	GameState.ensure_unique_slot_characters()
+	_start_loading_to_arena(str(ev_cfg.get("title", "DÉFI SPÉCIAL")).to_upper())
+
 func _switch_view(view: ScreenView) -> void:
 	_current_view = view
 	for k in _views:
 		_views[k].visible = (k == view)
+	if _bg_tint != null:
+		_bg_tint.color.a = 0.0 if view == ScreenView.HOME else 0.42
 	_refresh_active_view()
 
 func _refresh_active_view() -> void:
@@ -348,291 +424,545 @@ func _make_gear_button() -> Button:
 	return btn
 
 # ==============================================================================
-# 1. HOME SCREEN (ACCUEIL)
+# 1. HOME SCREEN (AAA STADIUM REDESIGN — BRAWL STARS / MAWA RIVALS LEVEL)
 # ==============================================================================
 
 func _build_home_view() -> Control:
 	var root := Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-	var vbox := VBoxContainer.new()
-	vbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	vbox.add_theme_constant_override("separation", 0)
-	root.add_child(vbox)
+	# --------------------------------------------------------------------------
+	# LAYER 0: CENTRAL LIVE 3D HERO STANDING ON THE GLOWING STADIUM PODIUM
+	# --------------------------------------------------------------------------
+	_home_hero_preview = PawnPreview3D.new()
+	_home_hero_preview.configure_preview(512, true, false)
+	_home_hero_preview.anchor_left = 0.5
+	_home_hero_preview.anchor_right = 0.5
+	_home_hero_preview.anchor_top = 0.145
+	_home_hero_preview.anchor_bottom = 0.675
+	_home_hero_preview.offset_left = -205.0
+	_home_hero_preview.offset_right = 205.0
+	_home_hero_preview.offset_top = 0.0
+	_home_hero_preview.offset_bottom = 0.0
+	_home_hero_preview.hero_clicked.connect(func():
+		AudioManager.play_sfx("click")
+	)
+	root.add_child(_home_hero_preview)
 
-	var margin := MarginContainer.new()
-	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	margin.add_theme_constant_override("margin_left", 24)
-	margin.add_theme_constant_override("margin_right", 24)
-	margin.add_theme_constant_override("margin_top", 14)
-	margin.add_theme_constant_override("margin_bottom", 14)
-	vbox.add_child(margin)
+	# --------------------------------------------------------------------------
+	# LAYER 1: TOP-CENTER HEROIC MAWA RIVALS LOGO
+	# --------------------------------------------------------------------------
+	var logo := TextureRect.new()
+	if ResourceLoader.exists("res://assets/ui/logo_mawa_rivals.png"):
+		logo.texture = load("res://assets/ui/logo_mawa_rivals.png")
+	logo.anchor_left = 0.5
+	logo.anchor_right = 0.5
+	logo.anchor_top = 0.0
+	logo.anchor_bottom = 0.0
+	logo.offset_left = -132.0
+	logo.offset_right = 132.0
+	logo.offset_top = 4.0
+	logo.offset_bottom = 120.0
+	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(logo)
 
-	var inner := VBoxContainer.new()
-	inner.add_theme_constant_override("separation", 8)
-	margin.add_child(inner)
-
-	# --- TOP BAR: PLAYER BADGE | MAWA RIVALS LOGO | LEAGUE + NOTIFICATIONS + GEAR ---
-	var top_bar := HBoxContainer.new()
-	top_bar.add_theme_constant_override("separation", 12)
-	inner.add_child(top_bar)
-
-	# Left: Clickable Player Profile Badge
-	var left_wrap := HBoxContainer.new()
-	left_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left_wrap.alignment = BoxContainer.ALIGNMENT_BEGIN
-	top_bar.add_child(left_wrap)
+	# --------------------------------------------------------------------------
+	# LAYER 2: TOP-LEFT PLAYER PROFILE CARD (CIRCULAR 3D AVATAR + CROWN + XP BAR)
+	# --------------------------------------------------------------------------
+	var prof_wrap := Control.new()
+	prof_wrap.anchor_left = 0.0
+	prof_wrap.anchor_top = 0.0
+	prof_wrap.offset_left = 18.0
+	prof_wrap.offset_top = 12.0
+	prof_wrap.offset_right = 352.0
+	prof_wrap.offset_bottom = 104.0
+	root.add_child(prof_wrap)
 
 	var prof_btn := Button.new()
-	prof_btn.flat = true
+	prof_btn.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	prof_btn.add_theme_stylebox_override("normal", UITheme.make_aaa_9slice("card_profile.png", 32.0, 26.0, 10.0, 8.0, 12.0, 10.0))
+	prof_btn.add_theme_stylebox_override("hover", UITheme.make_aaa_9slice("card_side_hover.png", 32.0, 26.0, 10.0, 8.0, 12.0, 10.0))
+	prof_btn.add_theme_stylebox_override("pressed", UITheme.make_aaa_9slice("card_profile.png", 32.0, 26.0, 10.0, 9.0, 12.0, 9.0))
+	prof_btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	prof_btn.focus_mode = Control.FOCUS_NONE
-	prof_btn.custom_minimum_size = Vector2(215, 72)
 	prof_btn.pressed.connect(func():
-		AudioManager.play_sfx("click")
-		_switch_view(ScreenView.PROFIL)
-	)
-	left_wrap.add_child(prof_btn)
-
-	var badge_panel := PanelContainer.new()
-	badge_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	badge_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(
-		Color(0.14, 0.08, 0.38, 0.90), UITheme.COL_BORDER_GOLD, 34, 3, 10, 6, 8
-	))
-	prof_btn.add_child(badge_panel)
-
-	var badge_row := HBoxContainer.new()
-	badge_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge_row.add_theme_constant_override("separation", 10)
-	badge_panel.add_child(badge_row)
-
-	_home_avatar_preview = PawnPreview3D.new()
-	_home_avatar_preview.configure_preview(144, false, false)
-	_home_avatar_preview.custom_minimum_size = Vector2(54, 54)
-	_home_avatar_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge_row.add_child(_home_avatar_preview)
-
-	var badge_txt := VBoxContainer.new()
-	badge_txt.alignment = BoxContainer.ALIGNMENT_CENTER
-	badge_txt.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge_txt.add_theme_constant_override("separation", 1)
-	badge_row.add_child(badge_txt)
-
-	_home_pseudo_lbl = Label.new()
-	_home_pseudo_lbl.text = "BlueMaster"
-	UITheme.apply_label_style(_home_pseudo_lbl, 19, Color.WHITE, true, 3)
-	badge_txt.add_child(_home_pseudo_lbl)
-
-	_home_level_lbl = Label.new()
-	_home_level_lbl.text = "Niv. 2"
-	UITheme.apply_label_style(_home_level_lbl, 14, Color(1.0, 0.88, 0.34), true, 2)
-	badge_txt.add_child(_home_level_lbl)
-
-	_home_account_btn = Button.new()
-	_home_account_btn.text = "👤 Compte"
-	_home_account_btn.custom_minimum_size = Vector2(118, 46)
-	_home_account_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	UITheme.style_cyan_button(_home_account_btn, 14, 18)
-	_home_account_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		if _account_modal != null:
 			_account_modal.open_modal("signup")
 	)
-	left_wrap.add_child(_home_account_btn)
+	prof_wrap.add_child(prof_btn)
 
-	# Center: MAWA RIVALS Logo
-	var logo := TextureRect.new()
-	if ResourceLoader.exists("res://assets/ui/logo_mawa_rivals.png"):
-		logo.texture = load("res://assets/ui/logo_mawa_rivals.png")
-	logo.custom_minimum_size = Vector2(280, 104)
-	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top_bar.add_child(logo)
+	# Circular 3D Avatar Medallion with thick metallic gold ring
+	var av_holder := Control.new()
+	av_holder.position = Vector2(10, 6)
+	av_holder.size = Vector2(72, 72)
+	av_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	prof_wrap.add_child(av_holder)
 
-	# Right: League Badge + Notifications Bell + Settings Gear
-	var right_wrap := HBoxContainer.new()
-	right_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_wrap.alignment = BoxContainer.ALIGNMENT_END
-	right_wrap.add_theme_constant_override("separation", 10)
-	top_bar.add_child(right_wrap)
+	var av_ring := PanelContainer.new()
+	av_ring.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	av_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ring_sb := StyleBoxFlat.new()
+	ring_sb.bg_color = Color(0.08, 0.52, 0.98, 1.0)
+	ring_sb.border_color = Color(1.0, 0.84, 0.16, 1.0)
+	ring_sb.set_border_width_all(4)
+	ring_sb.set_corner_radius_all(36)
+	ring_sb.shadow_color = Color(0.04, 0.01, 0.16, 0.65)
+	ring_sb.shadow_size = 5
+	ring_sb.shadow_offset = Vector2(0, 2)
+	av_ring.add_theme_stylebox_override("panel", ring_sb)
+	av_holder.add_child(av_ring)
 
-	var lg_btn := Button.new()
-	lg_btn.flat = true
-	lg_btn.focus_mode = Control.FOCUS_NONE
-	lg_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	lg_btn.custom_minimum_size = Vector2(168, 48)
-	lg_btn.pressed.connect(func():
-		AudioManager.play_sfx("click")
-		_switch_view(ScreenView.COLLECTION)
+	_home_avatar_preview = PawnPreview3D.new()
+	_home_avatar_preview.configure_preview(192, false, false)
+	_home_avatar_preview.position = Vector2(4, 4)
+	_home_avatar_preview.size = Vector2(64, 64)
+	_home_avatar_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if ResourceLoader.exists("res://shaders/circle_avatar.gdshader"):
+		var sh_mat := ShaderMaterial.new()
+		sh_mat.shader = load("res://shaders/circle_avatar.gdshader")
+		_home_avatar_preview.material = sh_mat
+	av_holder.add_child(_home_avatar_preview)
+
+	# Gleaming golden crown perched on upper-right edge of circular avatar
+	var av_crown := _make_sized_tex(UITheme.load_aaa_icon("ico_crown_gold.png"), Vector2(26, 26))
+	av_crown.position = Vector2(49, -6)
+	av_crown.rotation_degrees = 18.0
+	av_holder.add_child(av_crown)
+
+	# Subtle emerald cloud-connected dot (visible only when signed into a registered account)
+	_home_account_dot = PanelContainer.new()
+	_home_account_dot.position = Vector2(54, 54)
+	_home_account_dot.size = Vector2(16, 16)
+	_home_account_dot.visible = false
+	_home_account_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var dot_sb := StyleBoxFlat.new()
+	dot_sb.bg_color = Color(0.18, 0.94, 0.46)
+	dot_sb.border_color = Color(0.10, 0.05, 0.30)
+	dot_sb.set_border_width_all(2)
+	dot_sb.set_corner_radius_all(8)
+	_home_account_dot.add_theme_stylebox_override("panel", dot_sb)
+	av_holder.add_child(_home_account_dot)
+
+	# Profile text stack (Pseudo + Level/Rank + Gold XP Bar + XP text)
+	var prof_txt := VBoxContainer.new()
+	prof_txt.position = Vector2(90, 8)
+	prof_txt.size = Vector2(194, 68)
+	prof_txt.alignment = BoxContainer.ALIGNMENT_CENTER
+	prof_txt.add_theme_constant_override("separation", -1)
+	prof_txt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	prof_wrap.add_child(prof_txt)
+
+	_home_pseudo_lbl = Label.new()
+	_home_pseudo_lbl.text = "BlueMaster"
+	_home_pseudo_lbl.clip_text = true
+	_home_pseudo_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	UITheme.apply_label_style(_home_pseudo_lbl, 18, Color.WHITE, true, 3)
+	prof_txt.add_child(_home_pseudo_lbl)
+
+	_home_level_lbl = Label.new()
+	_home_level_lbl.text = "Niv. 2 • Recrue"
+	UITheme.apply_label_style(_home_level_lbl, 12, Color(0.92, 0.90, 1.0), false, 2)
+	prof_txt.add_child(_home_level_lbl)
+
+	var xp_row := HBoxContainer.new()
+	xp_row.add_theme_constant_override("separation", 6)
+	xp_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	prof_txt.add_child(xp_row)
+
+	_home_xp_bar = ProgressBar.new()
+	_home_xp_bar.custom_minimum_size = Vector2(88, 12)
+	_home_xp_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_home_xp_bar.show_percentage = false
+	_home_xp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var xp_bg := StyleBoxFlat.new()
+	xp_bg.bg_color = Color(0.08, 0.04, 0.24, 0.95)
+	xp_bg.border_color = Color(0.42, 0.30, 0.78, 0.80)
+	xp_bg.set_border_width_all(1)
+	xp_bg.set_corner_radius_all(6)
+	var xp_fill := StyleBoxFlat.new()
+	xp_fill.bg_color = Color(1.0, 0.78, 0.08, 1.0)
+	xp_fill.set_corner_radius_all(5)
+	_home_xp_bar.add_theme_stylebox_override("background", xp_bg)
+	_home_xp_bar.add_theme_stylebox_override("fill", xp_fill)
+	xp_row.add_child(_home_xp_bar)
+
+	_home_xp_lbl = Label.new()
+	_home_xp_lbl.text = "120 / 250 XP"
+	UITheme.apply_label_style(_home_xp_lbl, 11, Color(0.95, 0.96, 1.0), true, 2)
+	xp_row.add_child(_home_xp_lbl)
+
+	# Small circular Edit/Account Pencil icon on right of Profile Card
+	var edit_circle := PanelContainer.new()
+	edit_circle.position = Vector2(288, 25)
+	edit_circle.size = Vector2(30, 30)
+	edit_circle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ec_sb := StyleBoxFlat.new()
+	ec_sb.bg_color = Color(0.38, 0.26, 0.76, 0.85)
+	ec_sb.border_color = Color(0.72, 0.62, 1.0, 0.75)
+	ec_sb.set_border_width_all(1)
+	ec_sb.set_corner_radius_all(15)
+	edit_circle.add_theme_stylebox_override("panel", ec_sb)
+	prof_wrap.add_child(edit_circle)
+
+	var edit_ico := TextureRect.new()
+	edit_ico.texture = UITheme.load_aaa_icon("ico_pencil.png")
+	edit_ico.custom_minimum_size = Vector2(14, 14)
+	edit_ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	edit_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	edit_ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ec_c := CenterContainer.new()
+	ec_c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ec_c.add_child(edit_ico)
+	edit_circle.add_child(ec_c)
+
+	# --------------------------------------------------------------------------
+	# LAYER 3: TOP-RIGHT HUD (TROPHIES PILL | COINS PILL | MISSIONS | BELL | GEAR)
+	# --------------------------------------------------------------------------
+	var top_right := HBoxContainer.new()
+	top_right.anchor_left = 1.0
+	top_right.anchor_right = 1.0
+	top_right.anchor_top = 0.0
+	top_right.anchor_bottom = 0.0
+	top_right.offset_left = -568.0
+	top_right.offset_right = -18.0
+	top_right.offset_top = 12.0
+	top_right.offset_bottom = 80.0
+	top_right.alignment = BoxContainer.ALIGNMENT_END
+	top_right.add_theme_constant_override("separation", 8)
+	root.add_child(top_right)
+
+	# 3A. Trophies / League Currency Pill
+	var tr_pill := _make_home_currency_pill(
+		load("res://assets/ui/icon_trophy.png") if ResourceLoader.exists("res://assets/ui/icon_trophy.png") else UITheme.load_aaa_icon("ico_aaa_laurel_trophy.png"),
+		"Bronze • 120",
+		168,
+		func():
+			AudioManager.play_sfx("click")
+			if _leaderboard_modal != null:
+				_leaderboard_modal.open_modal()
 	)
-	right_wrap.add_child(lg_btn)
+	_home_league_lbl = tr_pill["label"]
+	top_right.add_child(tr_pill["root"])
 
-	var lg_panel := PanelContainer.new()
-	lg_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	lg_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lg_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(
-		Color(0.14, 0.08, 0.38, 0.92), UITheme.COL_BORDER_GOLD, 18, 2, 12, 6, 6
-	))
-	lg_btn.add_child(lg_panel)
-
-	var lg_row := HBoxContainer.new()
-	lg_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	lg_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lg_row.add_theme_constant_override("separation", 6)
-	lg_panel.add_child(lg_row)
-
-	var lg_ico := TextureRect.new()
-	if ResourceLoader.exists("res://assets/ui/icon_trophy.png"):
-		lg_ico.texture = load("res://assets/ui/icon_trophy.png")
-	lg_ico.custom_minimum_size = Vector2(24, 24)
-	lg_ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	lg_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	lg_ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lg_row.add_child(lg_ico)
-
-	_home_league_lbl = Label.new()
-	_home_league_lbl.text = "Bronze • 120"
-	UITheme.apply_label_style(_home_league_lbl, 16, Color(1.0, 0.90, 0.45), true, 3)
-	lg_row.add_child(_home_league_lbl)
-
-	# Daily MAWA SPIN Wheel Button with live FREE badge!
-	var spin_holder := Control.new()
-	spin_holder.custom_minimum_size = Vector2(102, 52)
-	spin_holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	right_wrap.add_child(spin_holder)
-
-	_home_spin_btn = Button.new()
-	_home_spin_btn.text = "🎡 Roue"
-	_home_spin_btn.position = Vector2(0, 3)
-	_home_spin_btn.size = Vector2(98, 46)
-	UITheme.style_gold_button(_home_spin_btn, 14, 18)
-	_home_spin_btn.pressed.connect(func():
-		AudioManager.play_sfx("click")
-		if _daily_spin_modal != null:
-			_daily_spin_modal.open_modal()
+	# 3B. Mawa Coins Currency Pill
+	var coins_pill := _make_home_currency_pill(
+		UITheme.load_aaa_icon("ico_aaa_gold_coin.png"),
+		"1 200",
+		150,
+		func():
+			AudioManager.play_sfx("click")
+			if _shop_modal != null:
+				_shop_modal.open_modal()
 	)
-	spin_holder.add_child(_home_spin_btn)
+	_home_coins_lbl = coins_pill["label"]
+	top_right.add_child(coins_pill["root"])
 
-	_home_spin_badge = Label.new()
-	_home_spin_badge.text = "★"
-	_home_spin_badge.position = Vector2(82, -2)
-	_home_spin_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UITheme.apply_label_style(_home_spin_badge, 16, Color(1.0, 0.26, 0.34), true, 3)
-	spin_holder.add_child(_home_spin_badge)
+	# 3C. Circular Missions Medallion (Gold Medal + "Missions" curved bottom pill)
+	var miss_wrap := Control.new()
+	miss_wrap.custom_minimum_size = Vector2(68, 66)
+	miss_wrap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top_right.add_child(miss_wrap)
 
-	# Daily Missions & Challenges Button with live Claimable badge!
-	var miss_holder := Control.new()
-	miss_holder.custom_minimum_size = Vector2(124, 52)
-	miss_holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	right_wrap.add_child(miss_holder)
-
-	_home_missions_btn = Button.new()
-	_home_missions_btn.text = Localization.t("missions_btn", "🎯 Missions")
-	_home_missions_btn.position = Vector2(0, 3)
-	_home_missions_btn.size = Vector2(120, 46)
-	UITheme.style_purple_button(_home_missions_btn, 14, 18)
-	_home_missions_btn.pressed.connect(func():
+	var miss_btn := Button.new()
+	miss_btn.position = Vector2(7, 0)
+	miss_btn.size = Vector2(54, 54)
+	var mb_norm := StyleBoxFlat.new()
+	mb_norm.bg_color = Color(0.28, 0.14, 0.72, 0.96)
+	mb_norm.border_color = Color(0.68, 0.56, 1.0, 0.96)
+	mb_norm.set_border_width_all(3)
+	mb_norm.set_corner_radius_all(27)
+	mb_norm.shadow_color = Color(0.04, 0.01, 0.16, 0.65)
+	mb_norm.shadow_size = 5
+	mb_norm.shadow_offset = Vector2(0, 3)
+	var mb_hov := mb_norm.duplicate()
+	mb_hov.bg_color = Color(0.38, 0.20, 0.86, 1.0)
+	mb_hov.border_color = UITheme.COL_BORDER_GOLD
+	miss_btn.add_theme_stylebox_override("normal", mb_norm)
+	miss_btn.add_theme_stylebox_override("hover", mb_hov)
+	miss_btn.add_theme_stylebox_override("pressed", mb_norm)
+	miss_btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	miss_btn.focus_mode = Control.FOCUS_NONE
+	miss_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		_open_missions_modal()
 	)
-	miss_holder.add_child(_home_missions_btn)
+	miss_wrap.add_child(miss_btn)
 
-	_home_missions_badge = Label.new()
-	_home_missions_badge.text = ""
-	_home_missions_badge.position = Vector2(104, -2)
-	_home_missions_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UITheme.apply_label_style(_home_missions_badge, 14, Color(1.0, 0.88, 0.16), true, 3)
-	miss_holder.add_child(_home_missions_badge)
+	var medal_ico := _make_sized_tex(UITheme.load_aaa_icon("ico_medal.png"), Vector2(32, 32))
+	medal_ico.position = Vector2(11, 7)
+	miss_btn.add_child(medal_ico)
 
-	# Notifications Bell Button with unread badge
-	var notif_holder := Control.new()
-	notif_holder.custom_minimum_size = Vector2(52, 52)
-	notif_holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	right_wrap.add_child(notif_holder)
+	var miss_pill := PanelContainer.new()
+	miss_pill.position = Vector2(3, 44)
+	miss_pill.size = Vector2(62, 20)
+	miss_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var mp_sb := StyleBoxFlat.new()
+	mp_sb.bg_color = Color(0.14, 0.07, 0.42, 0.96)
+	mp_sb.border_color = Color(0.58, 0.46, 0.96, 0.90)
+	mp_sb.set_border_width_all(1)
+	mp_sb.set_corner_radius_all(10)
+	miss_pill.add_theme_stylebox_override("panel", mp_sb)
+	miss_wrap.add_child(miss_pill)
 
-	var bell_btn := Button.new()
-	bell_btn.text = "🔔"
-	UITheme.style_circle_button(bell_btn, 50)
-	bell_btn.pressed.connect(func():
+	var miss_lbl := Label.new()
+	miss_lbl.text = "Missions"
+	miss_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	miss_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	UITheme.apply_label_style(miss_lbl, 11, Color.WHITE, true, 2)
+	miss_pill.add_child(miss_lbl)
+
+	_home_missions_badge_pill = _make_red_count_badge()
+	_home_missions_badge_pill.position = Vector2(46, -2)
+	_home_missions_badge_pill.visible = false
+	_home_missions_badge = _home_missions_badge_pill.get_child(0) as Label
+	miss_wrap.add_child(_home_missions_badge_pill)
+
+	# 3D. Circular Notifications Bell with crisp red badge
+	var notif_wrap := Control.new()
+	notif_wrap.custom_minimum_size = Vector2(52, 54)
+	notif_wrap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top_right.add_child(notif_wrap)
+
+	var bell_btn := _make_aaa_circle_icon_btn("ico_bell.png", 48, func():
 		AudioManager.play_sfx("click")
 		_open_notifications_modal()
 	)
-	notif_holder.add_child(bell_btn)
+	bell_btn.position = Vector2(0, 3)
+	notif_wrap.add_child(bell_btn)
 
-	_home_notif_badge = Label.new()
-	_home_notif_badge.text = "3"
-	_home_notif_badge.position = Vector2(32, -2)
-	_home_notif_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UITheme.apply_label_style(_home_notif_badge, 14, Color(1.0, 0.28, 0.34), true, 3)
-	notif_holder.add_child(_home_notif_badge)
+	_home_notif_pill = _make_red_count_badge()
+	_home_notif_pill.position = Vector2(32, -1)
+	_home_notif_badge = _home_notif_pill.get_child(0) as Label
+	notif_wrap.add_child(_home_notif_pill)
 
-	var gear_btn := _make_gear_button()
-	gear_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	right_wrap.add_child(gear_btn)
+	# 3E. Circular Settings Gear
+	var gear_wrap := Control.new()
+	gear_wrap.custom_minimum_size = Vector2(48, 54)
+	gear_wrap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top_right.add_child(gear_wrap)
 
-	# --- CENTER HERO SHOWCASE: GOLDEN PODIUM + LIVE 3D CUSTOMIZED MASCOT ---
-	var stage_center := CenterContainer.new()
-	stage_center.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	inner.add_child(stage_center)
-
-	var stage_box := Control.new()
-	stage_box.custom_minimum_size = Vector2(460, 290)
-	stage_center.add_child(stage_box)
-
-	var podium_rect := TextureRect.new()
-	if ResourceLoader.exists("res://assets/ui/podium_stage.png"):
-		podium_rect.texture = load("res://assets/ui/podium_stage.png")
-	podium_rect.position = Vector2(10, 152)
-	podium_rect.size = Vector2(440, 138)
-	podium_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	podium_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	podium_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	stage_box.add_child(podium_rect)
-
-	_home_hero_preview = PawnPreview3D.new()
-	_home_hero_preview.configure_preview(340, true)
-	_home_hero_preview.position = Vector2(106, 12)
-	_home_hero_preview.size = Vector2(248, 232)
-	stage_box.add_child(_home_hero_preview)
-
-	_home_style_btn = Button.new()
-	_home_style_btn.text = Localization.t("home_style_cta", "✨ COMPOSE TON STYLE")
-	_home_style_btn.position = Vector2(126, 240)
-	_home_style_btn.size = Vector2(208, 38)
-	UITheme.style_cyan_button(_home_style_btn, 15, 19)
-	_home_style_btn.pressed.connect(func():
+	var gear_btn := _make_aaa_circle_icon_btn("ico_gear.png", 48, func():
 		AudioManager.play_sfx("click")
-		_switch_view(ScreenView.PROFIL)
+		_settings_modal.open_modal()
 	)
-	stage_box.add_child(_home_style_btn)
+	gear_btn.position = Vector2(0, 3)
+	gear_wrap.add_child(gear_btn)
 
-	# --- MAIN CTA BUTTONS: JOUER (GOLD) + REJOINDRE SALON (PURPLE) ---
+	# --------------------------------------------------------------------------
+	# LAYER 4: LEFT SIDEBAR — 3 STACKED AAA POP-OUT QUICK CARDS
+	# --------------------------------------------------------------------------
+	var left_rail := VBoxContainer.new()
+	left_rail.anchor_left = 0.0
+	left_rail.anchor_top = 0.24
+	left_rail.anchor_bottom = 0.24
+	left_rail.offset_left = 18.0
+	left_rail.offset_right = 304.0
+	left_rail.offset_top = 0.0
+	left_rail.offset_bottom = 290.0
+	left_rail.add_theme_constant_override("separation", 12)
+	root.add_child(left_rail)
+
+	var card_rank := _make_home_side_card(
+		"Classement", "Deviens le meilleur !", "ico_aaa_laurel_trophy.png", true,
+		func():
+			AudioManager.play_sfx("click")
+			if _leaderboard_modal != null:
+				_leaderboard_modal.open_modal()
+	)
+	left_rail.add_child(card_rank)
+
+	var card_rew := _make_home_side_card(
+		"Récompenses", "Connecte-toi et gagne !", "ico_aaa_gift_box.png", false,
+		func():
+			AudioManager.play_sfx("click")
+			if _daily_spin_modal != null:
+				_daily_spin_modal.open_modal()
+	)
+	_home_reward_dot = _make_red_count_badge()
+	_home_reward_dot.position = Vector2(262, 2)
+	(_home_reward_dot.get_child(0) as Label).text = "!"
+	card_rew.add_child(_home_reward_dot)
+	left_rail.add_child(card_rew)
+
+	var card_evt := _make_home_side_card(
+		"Événements", "Défis spéciaux", "ico_aaa_calendar.png", false,
+		func():
+			AudioManager.play_sfx("click")
+			if _events_modal != null:
+				_events_modal.open_modal("events")
+	)
+	left_rail.add_child(card_evt)
+
+	# --------------------------------------------------------------------------
+	# LAYER 5: RIGHT SIDEBAR — FEATURED "TOURNOI RIVALS" PROMO CARD
+	# --------------------------------------------------------------------------
+	var tournoi_wrap := Control.new()
+	tournoi_wrap.anchor_left = 1.0
+	tournoi_wrap.anchor_right = 1.0
+	tournoi_wrap.anchor_top = 0.255
+	tournoi_wrap.anchor_bottom = 0.255
+	tournoi_wrap.offset_left = -290.0
+	tournoi_wrap.offset_right = -16.0
+	tournoi_wrap.offset_top = 0.0
+	tournoi_wrap.offset_bottom = 250.0
+	root.add_child(tournoi_wrap)
+
+	var t_panel := PanelContainer.new()
+	t_panel.position = Vector2(20, 22)
+	t_panel.size = Vector2(252, 214)
+	t_panel.add_theme_stylebox_override("panel", UITheme.make_aaa_9slice("card_tournoi.png", 34.0, 34.0, 12.0, 12.0, 12.0, 12.0))
+	tournoi_wrap.add_child(t_panel)
+
+	# Floating golden crown perched right onto the top rim of the Tournament card
+	var t_crown := _make_sized_tex(UITheme.load_aaa_icon("ico_crown_gold.png"), Vector2(52, 42))
+	t_crown.position = Vector2(154, 1)
+	tournoi_wrap.add_child(t_crown)
+
+	# Dramatic tilted Golden Championship Cup popping out the left edge
+	var t_cup := _make_sized_tex(UITheme.load_aaa_icon("ico_aaa_tournoi_cup.png"), Vector2(126, 126))
+	t_cup.position = Vector2(-10, 42)
+	tournoi_wrap.add_child(t_cup)
+
+	# Stacked title TOURNOI / RIVALS + live countdown
+	var t_txt := VBoxContainer.new()
+	t_txt.position = Vector2(104, 34)
+	t_txt.size = Vector2(156, 122)
+	t_txt.alignment = BoxContainer.ALIGNMENT_CENTER
+	t_txt.add_theme_constant_override("separation", -6)
+	t_txt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tournoi_wrap.add_child(t_txt)
+
+	var t_l1 := Label.new()
+	t_l1.text = "TOURNOI"
+	t_l1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITheme.apply_label_style(t_l1, 24, Color.WHITE, true, 4)
+	t_txt.add_child(t_l1)
+
+	var t_l2 := Label.new()
+	t_l2.text = "RIVALS"
+	t_l2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITheme.apply_label_style(t_l2, 30, Color(1.0, 0.85, 0.14), true, 4)
+	t_txt.add_child(t_l2)
+
+	var t_spacer := Control.new()
+	t_spacer.custom_minimum_size = Vector2(0, 8)
+	t_txt.add_child(t_spacer)
+
+	var t_timer_row := HBoxContainer.new()
+	t_timer_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	t_timer_row.add_theme_constant_override("separation", 5)
+	t_timer_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	t_txt.add_child(t_timer_row)
+
+	var clk_ico := _make_sized_tex(UITheme.load_aaa_icon("ico_clock.png"), Vector2(17, 17))
+	t_timer_row.add_child(clk_ico)
+
+	_home_tournoi_timer_lbl = Label.new()
+	_home_tournoi_timer_lbl.text = EventsModal.format_weekly_tournament_countdown()
+	UITheme.apply_label_style(_home_tournoi_timer_lbl, 13, Color(0.96, 0.96, 1.0), true, 2)
+	t_timer_row.add_child(_home_tournoi_timer_lbl)
+
+	# Bottom spanning golden PARTICIPER > button (using clean 22px vertical margin for full rounded pill silhouette!)
+	var part_btn := Button.new()
+	part_btn.position = Vector2(82, 168)
+	part_btn.size = Vector2(178, 52)
+	part_btn.add_theme_stylebox_override("normal", UITheme.make_aaa_9slice("btn_gold_norm.png", 32.0, 22.0, 10.0, 4.0, 10.0, 8.0))
+	part_btn.add_theme_stylebox_override("hover", UITheme.make_aaa_9slice("btn_gold_hover.png", 32.0, 22.0, 10.0, 4.0, 10.0, 8.0))
+	part_btn.add_theme_stylebox_override("pressed", UITheme.make_aaa_9slice("btn_gold_press.png", 32.0, 22.0, 10.0, 6.0, 10.0, 6.0))
+	part_btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	part_btn.focus_mode = Control.FOCUS_NONE
+	part_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		if _events_modal != null:
+			_events_modal.open_modal("tournoi")
+	)
+	tournoi_wrap.add_child(part_btn)
+
+	var part_row := HBoxContainer.new()
+	part_row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	part_row.offset_top = 0.0
+	part_row.offset_bottom = -8.0
+	part_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	part_row.add_theme_constant_override("separation", 6)
+	part_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	part_btn.add_child(part_row)
+
+	var part_lbl := Label.new()
+	part_lbl.text = "PARTICIPER"
+	UITheme.apply_label_style(part_lbl, 17, UITheme.COL_NAVY_TEXT, true, 0)
+	part_row.add_child(part_lbl)
+
+	var part_chev := _make_sized_tex(UITheme.load_aaa_icon("ico_chevron_right.png"), Vector2(14, 14))
+	part_chev.modulate = UITheme.COL_NAVY_TEXT
+	part_row.add_child(part_chev)
+
+	# --------------------------------------------------------------------------
+	# LAYER 6: BOTTOM-CENTER PRIMARY DUAL CTAs (JOUER + REJOINDRE SALON)
+	# --------------------------------------------------------------------------
 	var cta_row := HBoxContainer.new()
+	cta_row.anchor_left = 0.5
+	cta_row.anchor_right = 0.5
+	cta_row.anchor_top = 1.0
+	cta_row.anchor_bottom = 1.0
+	cta_row.offset_left = -345.0
+	cta_row.offset_right = 345.0
+	cta_row.offset_top = -178.0
+	cta_row.offset_bottom = -82.0
 	cta_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	cta_row.add_theme_constant_override("separation", 22)
-	inner.add_child(cta_row)
+	cta_row.add_theme_constant_override("separation", 18)
+	root.add_child(cta_row)
 
+	# Primary Gold CTA: JOUER ("Lance une partie épique !")
 	_home_play_btn = Button.new()
-	_home_play_btn.text = Localization.t("home_play", "  JOUER")
-	_home_play_btn.custom_minimum_size = Vector2(310, 88)
-	if ResourceLoader.exists("res://assets/ui/icon_play_sword.png"):
-		_home_play_btn.icon = load("res://assets/ui/icon_play_sword.png")
-		_home_play_btn.expand_icon = true
-	UITheme.style_gold_button(_home_play_btn, 36, 26)
+	_home_play_btn.custom_minimum_size = Vector2(368, 94)
+	UITheme.style_aaa_gold_cta(_home_play_btn, 18.0, 6.0, 18.0, 14.0)
 	_home_play_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		_open_play_mode_modal()
 	)
 	cta_row.add_child(_home_play_btn)
 
+	var play_h := HBoxContainer.new()
+	play_h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	play_h.offset_left = 18.0
+	play_h.offset_right = -18.0
+	play_h.offset_top = 2.0
+	play_h.offset_bottom = -16.0
+	play_h.alignment = BoxContainer.ALIGNMENT_CENTER
+	play_h.add_theme_constant_override("separation", 14)
+	play_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_home_play_btn.add_child(play_h)
+
+	var play_ico := _make_sized_tex(UITheme.load_aaa_icon("ico_aaa_crossed_swords.png"), Vector2(64, 64))
+	play_ico.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	play_h.add_child(play_ico)
+
+	var play_v := VBoxContainer.new()
+	play_v.alignment = BoxContainer.ALIGNMENT_CENTER
+	play_v.add_theme_constant_override("separation", -8)
+	play_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	play_h.add_child(play_v)
+
+	var play_t := Label.new()
+	play_t.text = "JOUER"
+	play_t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITheme.apply_label_style(play_t, 34, Color(0.08, 0.03, 0.18), true, 0)
+	play_v.add_child(play_t)
+
+	var play_s := Label.new()
+	play_s.text = "Lance une partie épique !"
+	play_s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITheme.apply_label_style(play_s, 13, Color(0.18, 0.08, 0.24), false, 0)
+	play_v.add_child(play_s)
+
+	# Secondary Violet CTA: REJOINDRE SALON ("Joue avec tes amis" + chevron)
 	_home_join_btn = Button.new()
-	_home_join_btn.text = Localization.t("home_join", " REJOINDRE\n SALON")
-	_home_join_btn.custom_minimum_size = Vector2(236, 88)
-	if ResourceLoader.exists("res://assets/ui/icon_join_arrows.png"):
-		_home_join_btn.icon = load("res://assets/ui/icon_join_arrows.png")
-		_home_join_btn.expand_icon = true
-	UITheme.style_purple_button(_home_join_btn, 21, 24)
+	_home_join_btn.custom_minimum_size = Vector2(292, 86)
+	_home_join_btn.size_flags_vertical = Control.SIZE_SHRINK_END
+	UITheme.style_aaa_purple_cta(_home_join_btn, 16.0, 6.0, 14.0, 12.0)
 	_home_join_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		_join_code_edit.text = ""
@@ -641,37 +971,338 @@ func _build_home_view() -> Control:
 	)
 	cta_row.add_child(_home_join_btn)
 
-	# --- BOTTOM 3-TAB BAR (STYLE 3D BLUE | COLLECTION GREEN | RÈGLES PINK) ---
-	var tab_bar := HBoxContainer.new()
-	tab_bar.custom_minimum_size = Vector2(0, 80)
-	tab_bar.add_theme_constant_override("separation", 0)
-	vbox.add_child(tab_bar)
+	var join_h := HBoxContainer.new()
+	join_h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	join_h.offset_left = 18.0
+	join_h.offset_right = -16.0
+	join_h.offset_top = 2.0
+	join_h.offset_bottom = -16.0
+	join_h.alignment = BoxContainer.ALIGNMENT_CENTER
+	join_h.add_theme_constant_override("separation", 10)
+	join_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_home_join_btn.add_child(join_h)
 
-	var tab_specs := [
-		["tab_style", "res://assets/ui/icon_profile.png", UITheme.COL_CYAN_BTN, UITheme.COL_CYAN_TOP, ScreenView.PROFIL],
-		["tab_collection", "res://assets/ui/icon_trophy.png", UITheme.COL_GREEN_BTN, UITheme.COL_GREEN_TOP, ScreenView.COLLECTION],
-		["tab_rules", "res://assets/ui/icon_rules_book.png", UITheme.COL_PINK_BTN, UITheme.COL_PINK_TOP, ScreenView.RULES],
+	var join_ico := _make_sized_tex(UITheme.load_aaa_icon("ico_group_players.png"), Vector2(46, 46))
+	join_ico.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	join_h.add_child(join_ico)
+
+	var join_v := VBoxContainer.new()
+	join_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	join_v.alignment = BoxContainer.ALIGNMENT_CENTER
+	join_v.add_theme_constant_override("separation", -4)
+	join_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	join_h.add_child(join_v)
+
+	var join_t := Label.new()
+	join_t.text = "REJOINDRE\nSALON"
+	join_t.add_theme_constant_override("line_spacing", -6)
+	UITheme.apply_label_style(join_t, 17, Color.WHITE, true, 3)
+	join_v.add_child(join_t)
+
+	var join_s := Label.new()
+	join_s.text = "Joue avec tes amis"
+	UITheme.apply_label_style(join_s, 11, Color(0.88, 0.82, 1.0), false, 1)
+	join_v.add_child(join_s)
+
+	var join_chev := _make_sized_tex(UITheme.load_aaa_icon("ico_chevron_right.png"), Vector2(18, 18))
+	join_chev.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	join_h.add_child(join_chev)
+
+	# --------------------------------------------------------------------------
+	# LAYER 7: BOTTOM 5-TAB AAA NAVIGATION DOCK
+	# --------------------------------------------------------------------------
+	var dock_bg := ColorRect.new()
+	dock_bg.anchor_left = 0.0
+	dock_bg.anchor_right = 1.0
+	dock_bg.anchor_top = 1.0
+	dock_bg.anchor_bottom = 1.0
+	dock_bg.offset_top = -72.0
+	dock_bg.offset_bottom = 0.0
+	dock_bg.color = Color(0.05, 0.02, 0.16, 0.86)
+	dock_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(dock_bg)
+
+	var tab_bar := HBoxContainer.new()
+	tab_bar.anchor_left = 0.0
+	tab_bar.anchor_right = 1.0
+	tab_bar.anchor_top = 1.0
+	tab_bar.anchor_bottom = 1.0
+	tab_bar.offset_left = 8.0
+	tab_bar.offset_right = -8.0
+	tab_bar.offset_top = -70.0
+	tab_bar.offset_bottom = -2.0
+	tab_bar.add_theme_constant_override("separation", 5)
+	root.add_child(tab_bar)
+
+	var dock_specs := [
+		["accueil", "ACCUEIL", "nav_home.png", true, false],
+		["solo", "JEU SOLO", "nav_solo.png", false, false],
+		["collection", "COLLECTION", "nav_collection.png", false, false],
+		["custom", "PERSONNALISATION", "nav_custom.png", false, false],
+		["shop", "BOUTIQUE", "nav_shop.png", false, true],
 	]
 	_home_tab_btns.clear()
-	for spec in tab_specs:
-		var tkey: String = str(spec[0])
+	for spec in dock_specs:
+		var t_id: String = str(spec[0])
+		var t_lbl: String = str(spec[1])
+		var t_ico_name: String = str(spec[2])
+		var is_act: bool = bool(spec[3])
+		var show_new: bool = bool(spec[4])
+
+		var tab_holder := Control.new()
+		tab_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tab_holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		tab_bar.add_child(tab_holder)
+
 		var tb := Button.new()
-		tb.text = "  " + Localization.t(tkey)
-		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tb.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		if ResourceLoader.exists(spec[1]):
-			tb.icon = load(spec[1])
-			tb.expand_icon = true
-		UITheme.style_button(tb, spec[2], spec[3], 6, 24, true, false)
-		var target_v: ScreenView = spec[4]
-		tb.pressed.connect(func():
-			AudioManager.play_sfx("click")
-			_switch_view(target_v)
-		)
-		tab_bar.add_child(tb)
-		_home_tab_btns[tkey] = tb
+		tb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		UITheme.style_aaa_dock_tab(tb, is_act)
+		var captured_id := t_id
+		tb.pressed.connect(func(): _on_home_dock_tab(captured_id))
+		tab_holder.add_child(tb)
+
+		var tv := VBoxContainer.new()
+		tv.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		tv.alignment = BoxContainer.ALIGNMENT_CENTER
+		tv.add_theme_constant_override("separation", 2)
+		tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tb.add_child(tv)
+
+		var ti := TextureRect.new()
+		ti.texture = UITheme.load_aaa_icon(t_ico_name)
+		ti.custom_minimum_size = Vector2(30, 30)
+		ti.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		ti.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ti.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ti.modulate = Color(1.0, 0.85, 0.16) if is_act else Color.WHITE
+		ti.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tv.add_child(ti)
+
+		var tl := Label.new()
+		tl.text = t_lbl
+		tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		UITheme.apply_label_style(tl, 13, Color(1.0, 0.88, 0.22) if is_act else Color(0.95, 0.96, 1.0), true, 2)
+		tv.add_child(tl)
+
+		if show_new:
+			var new_p := PanelContainer.new()
+			new_p.anchor_left = 1.0
+			new_p.anchor_right = 1.0
+			new_p.anchor_top = 0.0
+			new_p.anchor_bottom = 0.0
+			new_p.offset_left = -82.0
+			new_p.offset_right = -10.0
+			new_p.offset_top = -10.0
+			new_p.offset_bottom = 14.0
+			new_p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var np_sb := StyleBoxFlat.new()
+			np_sb.bg_color = Color(0.95, 0.14, 0.24, 1.0)
+			np_sb.border_color = Color(1.0, 0.72, 0.76, 0.90)
+			np_sb.set_border_width_all(1)
+			np_sb.set_corner_radius_all(11)
+			np_sb.shadow_color = Color(0.05, 0.0, 0.10, 0.65)
+			np_sb.shadow_size = 4
+			new_p.add_theme_stylebox_override("panel", np_sb)
+			tab_holder.add_child(new_p)
+
+			var new_l := Label.new()
+			new_l.text = "Nouveau"
+			new_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			new_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			UITheme.apply_label_style(new_l, 11, Color.WHITE, true, 1)
+			new_p.add_child(new_l)
+
+		_home_tab_btns[t_id] = tb
 
 	return root
+
+func _on_home_dock_tab(tab_id: String) -> void:
+	AudioManager.play_sfx("click")
+	match tab_id:
+		"accueil":
+			if _home_hero_preview != null:
+				_home_hero_preview.play_equip_reaction("happy")
+		"solo":
+			_open_play_mode_modal()
+		"collection":
+			_switch_view(ScreenView.COLLECTION)
+		"custom":
+			_switch_view(ScreenView.PROFIL)
+		"shop":
+			if _shop_modal != null:
+				_shop_modal.open_modal()
+
+func _make_home_currency_pill(icon_tex: Texture2D, initial_txt: String, width_px: int, on_press: Callable) -> Dictionary:
+	var holder := Control.new()
+	holder.custom_minimum_size = Vector2(width_px, 46)
+	holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+	var btn := Button.new()
+	btn.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	btn.add_theme_stylebox_override("normal", UITheme.make_aaa_9slice("pill_currency.png", 24.0, 18.0, 10.0, 4.0, 8.0, 4.0))
+	btn.add_theme_stylebox_override("hover", UITheme.make_aaa_9slice("card_side_hover.png", 24.0, 18.0, 10.0, 4.0, 8.0, 4.0))
+	btn.add_theme_stylebox_override("pressed", UITheme.make_aaa_9slice("pill_currency.png", 24.0, 18.0, 10.0, 5.0, 8.0, 3.0))
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.pressed.connect(on_press)
+	holder.add_child(btn)
+
+	var h := HBoxContainer.new()
+	h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	h.offset_left = 10.0
+	h.offset_right = -7.0
+	h.offset_top = 4.0
+	h.offset_bottom = -6.0
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_theme_constant_override("separation", 6)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(h)
+
+	var ic := TextureRect.new()
+	ic.texture = icon_tex
+	ic.custom_minimum_size = Vector2(26, 26)
+	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(ic)
+
+	var lbl := Label.new()
+	lbl.text = initial_txt
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITheme.apply_label_style(lbl, 14, Color.WHITE, true, 2)
+	h.add_child(lbl)
+
+	var plus_p := PanelContainer.new()
+	plus_p.custom_minimum_size = Vector2(26, 26)
+	plus_p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	plus_p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var psb := StyleBoxFlat.new()
+	psb.bg_color = Color(0.56, 0.24, 0.96, 1.0)
+	psb.border_color = Color(0.84, 0.66, 1.0, 0.95)
+	psb.set_border_width_all(2)
+	psb.set_corner_radius_all(13)
+	plus_p.add_theme_stylebox_override("panel", psb)
+	h.add_child(plus_p)
+
+	var plus_l := Label.new()
+	plus_l.text = "+"
+	plus_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	plus_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	UITheme.apply_label_style(plus_l, 16, Color.WHITE, true, 1)
+	plus_p.add_child(plus_l)
+
+	return {"root": holder, "label": lbl}
+
+func _make_aaa_circle_icon_btn(icon_file: String, diameter: int, on_press: Callable) -> Button:
+	var btn := Button.new()
+	btn.custom_minimum_size = Vector2(diameter, diameter)
+	btn.size = Vector2(diameter, diameter)
+	var sb_n := StyleBoxFlat.new()
+	sb_n.bg_color = Color(0.14, 0.08, 0.42, 0.94)
+	sb_n.border_color = Color(0.62, 0.50, 0.96, 0.92)
+	sb_n.set_border_width_all(2)
+	sb_n.set_corner_radius_all(diameter / 2)
+	sb_n.shadow_color = Color(0.03, 0.01, 0.14, 0.65)
+	sb_n.shadow_size = 5
+	sb_n.shadow_offset = Vector2(0, 3)
+	var sb_h := sb_n.duplicate()
+	sb_h.bg_color = Color(0.26, 0.15, 0.64, 0.98)
+	sb_h.border_color = UITheme.COL_BORDER_GOLD
+	btn.add_theme_stylebox_override("normal", sb_n)
+	btn.add_theme_stylebox_override("hover", sb_h)
+	btn.add_theme_stylebox_override("pressed", sb_n)
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.pressed.connect(on_press)
+
+	var c := CenterContainer.new()
+	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(c)
+
+	var ic := TextureRect.new()
+	ic.texture = UITheme.load_aaa_icon(icon_file)
+	var isz := int(roundf(float(diameter) * 0.54))
+	ic.custom_minimum_size = Vector2(isz, isz)
+	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.add_child(ic)
+	return btn
+
+func _make_red_count_badge() -> PanelContainer:
+	var p := PanelContainer.new()
+	p.size = Vector2(22, 22)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.96, 0.14, 0.24, 1.0)
+	sb.border_color = Color(1.0, 0.88, 0.90, 0.95)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(11)
+	sb.shadow_color = Color(0.05, 0.0, 0.10, 0.60)
+	sb.shadow_size = 3
+	p.add_theme_stylebox_override("panel", sb)
+
+	var l := Label.new()
+	l.text = "3"
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	UITheme.apply_label_style(l, 11, Color.WHITE, true, 0)
+	p.add_child(l)
+	return p
+
+func _make_sized_tex(tex: Texture2D, sz: Vector2) -> TextureRect:
+	var tr := TextureRect.new()
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.custom_minimum_size = sz
+	tr.size = sz
+	tr.texture = tex
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return tr
+
+func _make_home_side_card(title: String, subtitle: String, icon_file: String, gold_accent: bool, on_press: Callable) -> Control:
+	var wrap := Control.new()
+	wrap.custom_minimum_size = Vector2(286, 86)
+
+	var btn := Button.new()
+	btn.position = Vector2(16, 5)
+	btn.size = Vector2(268, 76)
+	UITheme.style_aaa_side_card(btn, gold_accent)
+	btn.pressed.connect(on_press)
+	wrap.add_child(btn)
+
+	# Large glossy 3D pop-out icon extending crisply past the left edge of the card!
+	var ico := _make_sized_tex(UITheme.load_aaa_icon(icon_file), Vector2(78, 78))
+	ico.position = Vector2(0, 2)
+	wrap.add_child(ico)
+
+	var txt_v := VBoxContainer.new()
+	txt_v.position = Vector2(86, 8)
+	txt_v.size = Vector2(162, 62)
+	txt_v.alignment = BoxContainer.ALIGNMENT_CENTER
+	txt_v.add_theme_constant_override("separation", -4)
+	txt_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrap.add_child(txt_v)
+
+	var tl := Label.new()
+	tl.text = title
+	UITheme.apply_label_style(tl, 19, Color.WHITE, true, 3)
+	txt_v.add_child(tl)
+
+	var sl := Label.new()
+	sl.text = subtitle
+	UITheme.apply_label_style(sl, 12, Color(0.90, 0.86, 1.0), false, 2)
+	txt_v.add_child(sl)
+
+	var chev := _make_sized_tex(UITheme.load_aaa_icon("ico_chevron_right.png"), Vector2(18, 18))
+	chev.position = Vector2(254, 33)
+	chev.modulate = Color(0.86, 0.80, 1.0, 0.92)
+	wrap.add_child(chev)
+
+	return wrap
 
 func _refresh_home() -> void:
 	var ch := GameState.get_character(int(GameState.player_profile.get("avatar_index", 0)))
@@ -681,45 +1312,46 @@ func _refresh_home() -> void:
 		_home_avatar_preview.set_portrait_mode()
 	if _home_hero_preview != null:
 		_home_hero_preview.set_preview_character(str(ch["char_id"]), eq_cos, false, true)
+		_home_hero_preview.set_home_hero_mode()
+
 	_home_pseudo_lbl.text = GameState.get_player_pseudo()
 	var m_info := GameState.get_hero_mastery_info(str(ch["char_id"]))
-	_home_level_lbl.text = "Niv. %d • %s" % [GameState.get_player_level(), str(m_info["name"])]
-	if _home_account_btn != null:
+	var xp_d := GameState.get_level_xp_progress()
+	_home_level_lbl.text = "Niv. %d • %s" % [int(xp_d["level"]), str(m_info["name"])]
+	if _home_xp_bar != null:
+		_home_xp_bar.max_value = float(maxi(1, int(xp_d["needed"])))
+		_home_xp_bar.value = float(int(xp_d["current"]))
+	if _home_xp_lbl != null:
+		_home_xp_lbl.text = "%d / %d XP" % [int(xp_d["current"]), int(xp_d["needed"])]
+
+	if _home_account_dot != null:
 		var is_reg := (SupabaseClient != null and SupabaseClient.is_registered_account and SupabaseClient.has_valid_session())
-		if is_reg:
-			_home_account_btn.text = "✓ Compte"
-			UITheme.style_green_button(_home_account_btn, 14, 18)
-		else:
-			_home_account_btn.text = "👤 Compte"
-			UITheme.style_cyan_button(_home_account_btn, 14, 18)
-	if _home_spin_badge != null:
-		_home_spin_badge.visible = GameState.is_daily_spin_available()
-	if _home_spin_btn != null:
-		if GameState.is_daily_spin_available():
-			UITheme.style_gold_button(_home_spin_btn, 14, 18)
-		else:
-			UITheme.style_purple_button(_home_spin_btn, 14, 18)
+		_home_account_dot.visible = is_reg
+
 	var lg := GameState.get_league_info()
 	var trophies := int(GameState.ranked_profile.get("trophies", 120))
-	_home_league_lbl.text = "%s • %d" % [str(lg["name"]), trophies]
+	if _home_league_lbl != null:
+		_home_league_lbl.text = "%s • %s" % [str(lg["name"]), UITheme.format_number_spaced(trophies)]
+	if _home_coins_lbl != null:
+		_home_coins_lbl.text = UITheme.format_number_spaced(GameState.get_mawa_coins())
+
 	var unread := GameState.get_unread_notification_count()
-	_home_notif_badge.visible = unread > 0
-	_home_notif_badge.text = str(unread)
-	if _home_missions_btn != null:
-		_home_missions_btn.text = Localization.t("missions_btn", "🎯 Missions")
+	if _home_notif_pill != null:
+		_home_notif_pill.visible = unread > 0
+	if _home_notif_badge != null:
+		_home_notif_badge.text = str(unread)
+
+	var claimable := GameState.get_claimable_missions_count()
+	if _home_missions_badge_pill != null:
+		_home_missions_badge_pill.visible = claimable > 0
 	if _home_missions_badge != null:
-		var claimable := GameState.get_claimable_missions_count()
-		_home_missions_badge.visible = claimable > 0
-		_home_missions_badge.text = "★%d" % claimable
-	if _home_style_btn != null:
-		_home_style_btn.text = Localization.t("home_style_cta", "✨ COMPOSE TON STYLE")
-	if _home_play_btn != null:
-		_home_play_btn.text = Localization.t("home_play", "  JOUER")
-	if _home_join_btn != null:
-		_home_join_btn.text = Localization.t("home_join", " REJOINDRE\n SALON")
-	for tk in _home_tab_btns:
-		var tb: Button = _home_tab_btns[tk]
-		tb.text = "  " + Localization.t(str(tk))
+		_home_missions_badge.text = str(claimable)
+
+	if _home_reward_dot != null:
+		_home_reward_dot.visible = GameState.is_daily_spin_available()
+
+	if _home_tournoi_timer_lbl != null:
+		_home_tournoi_timer_lbl.text = EventsModal.format_weekly_tournament_countdown()
 
 # ==============================================================================
 # 2. CREATE SALON SCREEN (CRÉER UN SALON)

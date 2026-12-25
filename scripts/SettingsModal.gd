@@ -3,6 +3,7 @@ class_name SettingsModal
 
 signal settings_saved
 signal account_requested
+signal rules_requested
 
 var _sound_btn: Button
 var _music_slider: HSlider
@@ -346,14 +347,25 @@ func _build() -> void:
 
 	var acc_btn := Button.new()
 	acc_btn.text = "👤 MON COMPTE"
-	acc_btn.custom_minimum_size = Vector2(188, 40)
-	UITheme.style_cyan_button(acc_btn, 15, 20)
+	acc_btn.custom_minimum_size = Vector2(174, 40)
+	UITheme.style_cyan_button(acc_btn, 14, 20)
 	acc_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		visible = false
 		account_requested.emit()
 	)
 	btn_row.add_child(acc_btn)
+
+	var rules_btn := Button.new()
+	rules_btn.text = "📖 RÈGLES"
+	rules_btn.custom_minimum_size = Vector2(142, 40)
+	UITheme.style_purple_button(rules_btn, 14, 20)
+	rules_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		visible = false
+		rules_requested.emit()
+	)
+	btn_row.add_child(rules_btn)
 
 	_close_btn = Button.new()
 	_close_btn.text = "FERMER"
