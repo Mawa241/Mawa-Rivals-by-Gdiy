@@ -3,4 +3,8 @@
 *.log
 _tmp_qa*
 .import/
+.env
+.env.*
+config/supabase_config.json
+
 

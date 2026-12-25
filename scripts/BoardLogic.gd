@@ -34,6 +34,7 @@ var arena_id: String = "ciel_eternel"
 var arena_modifiers_enabled: bool = false
 var arena_specials: Dictionary = {}
 var modifier_turn_counter: int = 0
+var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 const DIRS: Array[Vector2i] = [
 	Vector2i(0, -1), # Up / North
@@ -47,8 +48,13 @@ func setup_game(
 	walls_per_player: int,
 	powers_enabled: bool = true,
 	p_arena_id: String = "ciel_eternel",
-	p_modifiers_enabled: bool = false
+	p_modifiers_enabled: bool = false,
+	p_rng_seed: int = 0
 ) -> void:
+	if p_rng_seed != 0:
+		rng.seed = p_rng_seed
+	else:
+		rng.randomize()
 	h_walls.clear()
 	v_walls.clear()
 	laser_walls.clear()
@@ -211,7 +217,12 @@ func spawn_initial_gifts(count: int) -> void:
 				candidates.append(p)
 	# Always put one exciting center gift!
 	gifts[Vector2i(4, 4)] = ""
-	candidates.shuffle()
+	# Deterministic Fisher-Yates shuffle using seeded board RNG (100% synced online!)
+	for i in range(candidates.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp := candidates[i]
+		candidates[i] = candidates[j]
+		candidates[j] = tmp
 	var added := 1
 	for c in candidates:
 		if added >= count:
@@ -230,9 +241,14 @@ func maybe_respawn_gift() -> Vector2i:
 				candidates.append(p)
 	if candidates.is_empty():
 		return Vector2i(-1, -1)
-	var chosen := candidates[randi() % candidates.size()]
+	var chosen := candidates[rng.randi_range(0, candidates.size() - 1)]
 	gifts[chosen] = ""
 	return chosen
+
+func pick_random_power_id(power_keys: Array) -> String:
+	if power_keys.is_empty():
+		return "banana"
+	return str(power_keys[rng.randi_range(0, power_keys.size() - 1)])
 
 func is_in_bounds(p: Vector2i) -> bool:
 	return p.x >= 0 and p.x < GRID_SIZE and p.y >= 0 and p.y < GRID_SIZE

@@ -2563,7 +2563,11 @@ func generate_random_bot_cosmetics(p_char_id: String = "") -> Dictionary:
 	return get_default_outfit_for_char(p_char_id)
 
 func get_cosmetics_for_slot_index(slot_index: int) -> Dictionary:
-	if slot_index == 0:
+	var online_node := get_node_or_null("/root/OnlineMultiplayer")
+	var is_online := (online_node != null and bool(online_node.get("is_online_match")))
+	if slot_index == 0 and not is_online:
+		return get_equipped_cosmetics()
+	if is_online and slot_index == int(online_node.get("local_slot_index")):
 		return get_equipped_cosmetics()
 	if slot_index >= 0 and slot_index < slot_configs.size():
 		var cfg: Dictionary = slot_configs[slot_index]
@@ -2950,13 +2954,13 @@ func get_slot_resolved(slot_index: int) -> Dictionary:
 
 	var short_name: String = ch["name"]
 	var display_name: String = ch["title"] if is_bot else ("J%d (%s)" % [slot_index + 1, ch["name"]])
-	if game_mode == "ranked" and custom_name != "":
-		if not is_bot and slot_index == 0:
-			short_name = get_player_pseudo()
-			display_name = short_name
+	if custom_name != "":
+		if game_mode == "ranked" and country != "" and is_bot:
+			short_name = custom_name
+			display_name = "[%s] %s" % [country, custom_name]
 		else:
 			short_name = custom_name
-			display_name = "[%s] %s" % [country, custom_name] if country != "" else custom_name
+			display_name = custom_name
 	elif not is_bot and slot_index == 0:
 		short_name = get_player_pseudo()
 		display_name = short_name

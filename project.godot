@@ -14,6 +14,8 @@ PillowfortStorage="*res://pillowfort/storage.gd"
 GameState="*res://scripts/GameState.gd"
 AudioManager="*res://scripts/AudioManager.gd"
 ReplayRecorder="*res://scripts/ReplayRecorder.gd"
+SupabaseClient="*res://scripts/SupabaseClient.gd"
+OnlineMultiplayer="*res://scripts/OnlineMultiplayer.gd"
 
 [display]
 

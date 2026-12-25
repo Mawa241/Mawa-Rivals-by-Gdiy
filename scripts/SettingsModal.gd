@@ -2,6 +2,7 @@ extends Control
 class_name SettingsModal
 
 signal settings_saved
+signal cloud_config_requested
 
 var _sound_btn: Button
 var _music_slider: HSlider
@@ -340,8 +341,19 @@ func _build() -> void:
 	# --- BOTTOM ACTIONS ---
 	var btn_row := HBoxContainer.new()
 	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	btn_row.add_theme_constant_override("separation", 16)
+	btn_row.add_theme_constant_override("separation", 14)
 	outer.add_child(btn_row)
+
+	var cloud_btn := Button.new()
+	cloud_btn.text = "🌐 SERVEUR CLOUD"
+	cloud_btn.custom_minimum_size = Vector2(198, 40)
+	UITheme.style_cyan_button(cloud_btn, 15, 20)
+	cloud_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		visible = false
+		cloud_config_requested.emit()
+	)
+	btn_row.add_child(cloud_btn)
 
 	_close_btn = Button.new()
 	_close_btn.text = "FERMER"

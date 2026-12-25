@@ -184,42 +184,23 @@ static func style_toggle_button(btn: Button, is_on: bool, on_txt: String = "ACTI
 		btn.text = off_txt
 		style_button(btn, Color(0.22, 0.14, 0.44), Color(0.54, 0.42, 0.84), 20, font_size, true, false)
 
-static func make_qr_code_widget(code: String, px_size: int = 112) -> PanelContainer:
+static func make_qr_code_widget(payload: String, px_size: int = 128) -> PanelContainer:
 	var frame := PanelContainer.new()
-	frame.custom_minimum_size = Vector2(px_size + 16, px_size + 16)
+	frame.custom_minimum_size = Vector2(px_size + 14, px_size + 14)
 	frame.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	frame.add_theme_stylebox_override("panel", make_panel_style(
-		Color(0.98, 0.98, 1.0, 1.0), COL_BORDER_GOLD, 14, 3, 8, 8, 6
+		Color(1.0, 1.0, 1.0, 1.0), COL_BORDER_GOLD, 14, 3, 7, 7, 6
 	))
 
-	var grid := GridContainer.new()
-	grid.columns = 9
-	grid.add_theme_constant_override("h_separation", 1)
-	grid.add_theme_constant_override("v_separation", 1)
-	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	frame.add_child(grid)
-
-	var cell_px := maxi(6, int(px_size / 9))
-	var seed_hash := code.hash()
-	for r in range(9):
-		for c in range(9):
-			var filled := false
-			var in_tl := (r < 3 and c < 3)
-			var in_tr := (r < 3 and c >= 6)
-			var in_bl := (r >= 6 and c < 3)
-			if in_tl or in_tr or in_bl:
-				var lr := r if r < 3 else r - 6
-				var lc := c if c < 3 else c - 6
-				filled = (lr == 0 or lr == 2 or lc == 0 or lc == 2 or (lr == 1 and lc == 1))
-			else:
-				var bit_idx := (r * 9 + c) % 30
-				filled = (((seed_hash >> bit_idx) + r * 3 + c * 5) % 2) == 0
-			var cell := ColorRect.new()
-			cell.custom_minimum_size = Vector2(cell_px, cell_px)
-			cell.color = Color(0.08, 0.04, 0.22, 1.0) if filled else Color(0.98, 0.98, 1.0, 1.0)
-			cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			grid.add_child(cell)
+	var tex_rect := TextureRect.new()
+	tex_rect.texture = QRCodeGenerator.make_qr_texture(payload, maxi(200, px_size * 2), 4)
+	tex_rect.custom_minimum_size = Vector2(px_size, px_size)
+	tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tex_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(tex_rect)
 	return frame
 
 static func apply_label_style(

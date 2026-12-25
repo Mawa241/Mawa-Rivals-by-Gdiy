@@ -161,6 +161,10 @@ var last_key_actor_char_id: String = "bleu"
 var last_key_actor_name: String = ""
 var _sky_backdrop_quad: MeshInstance3D
 var _sky_backdrop_last_vp: Vector2 = Vector2.ZERO
+var _remote_action_queue: Array[Dictionary] = []
+var _executing_remote: bool = false
+var _online_badge_panel: PanelContainer
+var _online_badge_lbl: Label
 
 func _ready() -> void:
 	PillowfortGamepad.clear_controls()
@@ -183,12 +187,34 @@ func _ready() -> void:
 	_build_pause_menu()
 	if not GameState.settings_changed.is_connected(_on_runtime_settings_changed):
 		GameState.settings_changed.connect(_on_runtime_settings_changed)
+	if OnlineMultiplayer != null:
+		if not OnlineMultiplayer.remote_action_received.is_connected(_on_online_remote_action):
+			OnlineMultiplayer.remote_action_received.connect(_on_online_remote_action)
+		if not OnlineMultiplayer.remote_emote_received.is_connected(_on_online_remote_emote):
+			OnlineMultiplayer.remote_emote_received.connect(_on_online_remote_emote)
+		if not OnlineMultiplayer.connection_state_changed.is_connected(_on_online_conn_changed):
+			OnlineMultiplayer.connection_state_changed.connect(_on_online_conn_changed)
+		if not OnlineMultiplayer.slot_bot_takeover.is_connected(_on_online_slot_takeover):
+			OnlineMultiplayer.slot_bot_takeover.connect(_on_online_slot_takeover)
+		if not OnlineMultiplayer.slot_connection_changed.is_connected(_on_online_slot_conn_changed):
+			OnlineMultiplayer.slot_connection_changed.connect(_on_online_slot_conn_changed)
 	_start_match()
 
 func _exit_tree() -> void:
 	Engine.time_scale = 1.0
 	if GameState != null and GameState.settings_changed.is_connected(_on_runtime_settings_changed):
 		GameState.settings_changed.disconnect(_on_runtime_settings_changed)
+	if OnlineMultiplayer != null:
+		if OnlineMultiplayer.remote_action_received.is_connected(_on_online_remote_action):
+			OnlineMultiplayer.remote_action_received.disconnect(_on_online_remote_action)
+		if OnlineMultiplayer.remote_emote_received.is_connected(_on_online_remote_emote):
+			OnlineMultiplayer.remote_emote_received.disconnect(_on_online_remote_emote)
+		if OnlineMultiplayer.connection_state_changed.is_connected(_on_online_conn_changed):
+			OnlineMultiplayer.connection_state_changed.disconnect(_on_online_conn_changed)
+		if OnlineMultiplayer.slot_bot_takeover.is_connected(_on_online_slot_takeover):
+			OnlineMultiplayer.slot_bot_takeover.disconnect(_on_online_slot_takeover)
+		if OnlineMultiplayer.slot_connection_changed.is_connected(_on_online_slot_conn_changed):
+			OnlineMultiplayer.slot_connection_changed.disconnect(_on_online_slot_conn_changed)
 	_colorblind_badges_3d.clear()
 	_special_nodes.clear()
 	_goal_camp_pulse_mats.clear()
@@ -1177,13 +1203,19 @@ func _add_goal_edge_strips() -> void:
 		_goal_camps_root.add_child(sp_ring)
 
 func _start_match() -> void:
-	GameState.sync_profile_to_slot0()
-	GameState.ensure_unique_slot_characters()
+	var is_online := (OnlineMultiplayer != null and OnlineMultiplayer.is_online_match)
+	if not is_online:
+		GameState.sync_profile_to_slot0()
+		GameState.ensure_unique_slot_characters()
 	var slots := GameState.get_active_slots()
 	var walls_per_player := GameState.get_starting_walls_per_player()
 	var aid_active := str(_active_arena.get("id", "ciel_eternel"))
 	var mods_on := GameState.arena_modifiers_enabled and not GameState.tutorial_match_active
-	logic.setup_game(slots, walls_per_player, GameState.powers_enabled, aid_active, mods_on)
+	var match_seed := OnlineMultiplayer.get_match_rng_seed() if is_online else 0
+	logic.setup_game(slots, walls_per_player, GameState.powers_enabled, aid_active, mods_on, match_seed)
+	_remote_action_queue.clear()
+	_executing_remote = false
+	_update_online_badge()
 	_add_goal_edge_strips()
 	_spawn_arena_special_visuals()
 	if GameState.tutorial_match_active:
@@ -1260,6 +1292,11 @@ func _start_match() -> void:
 	ReplayRecorder.start_recording()
 	ReplayRecorder.capture_beat()
 	_begin_turn(0)
+	if is_online and not OnlineMultiplayer.pending_replay_actions.is_empty():
+		for ra in OnlineMultiplayer.pending_replay_actions:
+			_remote_action_queue.append(ra)
+		OnlineMultiplayer.pending_replay_actions.clear()
+		_drain_remote_action_queue()
 
 func _track_human_mission(event_key: String, amount: int = 1) -> void:
 	var completed := GameState.record_mission_event(event_key, amount)
@@ -1487,7 +1524,10 @@ func _begin_turn(player_id: int) -> void:
 		pawn_nodes[current_player_id].animate_turn_ready()
 
 	if pl["is_bot"]:
-		_run_bot_turn()
+		if not (OnlineMultiplayer != null and OnlineMultiplayer.is_online_match) or OnlineMultiplayer.is_host:
+			_run_bot_turn()
+	elif OnlineMultiplayer != null and OnlineMultiplayer.is_online_match and not _remote_action_queue.is_empty():
+		_drain_remote_action_queue()
 
 func _update_dynamic_music_intensity() -> void:
 	if match_over or logic == null or logic.players.is_empty():
@@ -1526,28 +1566,74 @@ func _run_bot_turn() -> void:
 	var decision := BotAI.choose_action(logic, current_player_id)
 
 	var dtype: String = decision.get("type", "pass")
+	var broadcast_online := (OnlineMultiplayer != null and OnlineMultiplayer.is_online_match and OnlineMultiplayer.is_host and not _executing_remote)
 	if dtype == "move":
+		if broadcast_online:
+			var tgt: Vector2i = decision["target"]
+			if int(pl.get("stealth_turns", 0)) > 0:
+				var will_reveal := (int(pl["stealth_turns"]) <= 1) or logic.is_goal_tile(current_player_id, tgt) or logic.traps.has(tgt)
+				if will_reveal:
+					var old_p: Vector2i = pl["pos"]
+					OnlineMultiplayer.submit_match_action({
+						"type": "stealth_reveal",
+						"actor_slot": current_player_id,
+						"from_pos": [old_p.x, old_p.y],
+						"target": [tgt.x, tgt.y],
+						"unmasked": false,
+					})
+				else:
+					OnlineMultiplayer.submit_match_action({
+						"type": "stealth_move",
+						"actor_slot": current_player_id,
+						"remaining_turns": int(pl["stealth_turns"]) - 1,
+						"gift_tile": [tgt.x, tgt.y] if logic.gifts.has(tgt) else [],
+					})
+			else:
+				OnlineMultiplayer.submit_match_action({"type": "move", "actor_slot": current_player_id, "target": [tgt.x, tgt.y]})
 		await _execute_move(current_player_id, decision["target"])
 	elif dtype == "wall":
+		if broadcast_online:
+			OnlineMultiplayer.submit_match_action({"type": "wall", "actor_slot": current_player_id, "wx": int(decision["wx"]), "wy": int(decision["wy"]), "horizontal": bool(decision["horizontal"])})
 		await _execute_wall_placement(current_player_id, decision["wx"], decision["wy"], decision["horizontal"])
 	elif dtype == "retrieve_wall":
+		if broadcast_online:
+			var wk: Vector2i = decision["wall"]["key"]
+			OnlineMultiplayer.submit_match_action({"type": "retrieve_wall", "actor_slot": current_player_id, "wx": wk.x, "wy": wk.y, "horizontal": bool(decision["wall"]["horizontal"])})
 		await _execute_wall_retrieve(current_player_id, decision["wall"])
 	elif dtype == "power":
 		var pid: String = decision["power_id"]
 		var p_idx: int = decision["power_index"]
 		if pid == "ninja":
+			if broadcast_online:
+				OnlineMultiplayer.submit_match_action({"type": "power_ninja", "actor_slot": current_player_id, "power_index": p_idx})
 			await _execute_power_ninja(current_player_id, p_idx)
 		elif pid == "banana" or pid == "blackhole":
+			if broadcast_online:
+				var tt: Vector2i = decision["tile"]
+				OnlineMultiplayer.submit_match_action({"type": "power_trap", "actor_slot": current_player_id, "power_index": p_idx, "trap_type": pid, "tile": [tt.x, tt.y]})
 			await _execute_power_trap(current_player_id, p_idx, pid, decision["tile"])
 		elif pid == "turret":
+			if broadcast_online:
+				var tt2: Vector2i = decision["tile"]
+				OnlineMultiplayer.submit_match_action({"type": "power_turret", "actor_slot": current_player_id, "power_index": p_idx, "tile": [tt2.x, tt2.y]})
 			await _execute_power_turret(current_player_id, p_idx, decision["tile"])
 		elif pid == "dynamite":
+			if broadcast_online:
+				var tt3: Vector2i = decision["tile"]
+				OnlineMultiplayer.submit_match_action({"type": "power_dynamite", "actor_slot": current_player_id, "power_index": p_idx, "tile": [tt3.x, tt3.y]})
 			await _execute_power_dynamite(current_player_id, p_idx, decision["tile"])
 		elif pid == "hammer":
+			if broadcast_online:
+				var hwk: Vector2i = decision["wall"]["key"]
+				OnlineMultiplayer.submit_match_action({"type": "power_hammer", "actor_slot": current_player_id, "power_index": p_idx, "wx": hwk.x, "wy": hwk.y, "horizontal": bool(decision["wall"]["horizontal"])})
 			await _execute_power_hammer(current_player_id, p_idx, decision["wall"])
 		elif pid == "swap":
+			if broadcast_online:
+				OnlineMultiplayer.submit_match_action({"type": "power_swap", "actor_slot": current_player_id, "power_index": p_idx, "rival_id": int(decision["rival_id"])})
 			await _execute_power_swap(current_player_id, p_idx, decision["rival_id"])
 		elif pid == "laser_wall":
+			if broadcast_online:
+				OnlineMultiplayer.submit_match_action({"type": "laser_wall", "actor_slot": current_player_id, "power_index": p_idx, "wx": int(decision["wx"]), "wy": int(decision["wy"]), "horizontal": bool(decision["horizontal"])})
 			await _execute_power_laser_wall(current_player_id, p_idx, int(decision["wx"]), int(decision["wy"]), bool(decision["horizontal"]))
 	else:
 		_show_toast("%s passe son tour." % pl["display_name"], pl["accent"])
@@ -1725,9 +1811,9 @@ func _process(delta: float) -> void:
 func _on_turn_timeout() -> void:
 	if is_busy or match_over:
 		return
-	var pl := logic.players[current_player_id]
-	if pl["is_bot"]:
+	if not _is_current_turn_local_human():
 		return
+	var pl := logic.players[current_player_id]
 	is_busy = true
 	_show_toast("Temps écoulé ! Déplacement automatique.", Color(1.0, 0.42, 0.24))
 	dialogue_director.propose_event("turn_timeout", current_player_id, -1, logic.players, _build_banter_context())
@@ -1743,6 +1829,7 @@ func _on_turn_timeout() -> void:
 				best_d = d
 				best = m
 		pl["pos"] = old_p
+		_broadcast_local_move(current_player_id, best)
 		await _execute_move(current_player_id, best)
 	is_busy = false
 	if not match_over:
@@ -1759,9 +1846,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	if match_over or is_busy or get_tree().paused:
 		return
-	var pl := logic.players[current_player_id]
-	if pl["is_bot"]:
+	if not _is_current_turn_local_human():
 		return
+	var pl := logic.players[current_player_id]
 
 	# Keyboard shortcuts (always supported alongside touch!)
 	if event.is_action_pressed("move_up"):
@@ -2075,11 +2162,42 @@ func _try_direction_move(dir: Vector2i) -> void:
 # ACTION EXECUTION (HUMAN + BOT SHARED)
 # ==============================================================================
 
+func _broadcast_local_move(actor_slot: int, target: Vector2i) -> void:
+	if OnlineMultiplayer == null or not OnlineMultiplayer.is_online_match or _executing_remote:
+		return
+	var pl := logic.players[actor_slot]
+	if int(pl.get("stealth_turns", 0)) > 0:
+		var will_reveal := (int(pl["stealth_turns"]) <= 1) or logic.is_goal_tile(actor_slot, target) or logic.traps.has(target)
+		if will_reveal:
+			var old_p: Vector2i = pl["pos"]
+			OnlineMultiplayer.submit_match_action({
+				"type": "stealth_reveal",
+				"actor_slot": actor_slot,
+				"from_pos": [old_p.x, old_p.y],
+				"target": [target.x, target.y],
+				"unmasked": false,
+			})
+		else:
+			# ANTI-CHEAT FUMIGÈNE NINJA: ZERO secret coordinates transmitted!
+			OnlineMultiplayer.submit_match_action({
+				"type": "stealth_move",
+				"actor_slot": actor_slot,
+				"remaining_turns": int(pl["stealth_turns"]) - 1,
+				"gift_tile": [target.x, target.y] if logic.gifts.has(target) else [],
+			})
+	else:
+		OnlineMultiplayer.submit_match_action({
+			"type": "move",
+			"actor_slot": actor_slot,
+			"target": [target.x, target.y],
+		})
+
 func _player_commit_move(target: Vector2i) -> void:
 	if is_busy or match_over:
 		return
 	is_busy = true
 	_clear_highlights()
+	_broadcast_local_move(current_player_id, target)
 	await _execute_move(current_player_id, target)
 	is_busy = false
 	if not match_over:
@@ -2093,6 +2211,8 @@ func _player_commit_wall(wx: int, wy: int, horizontal: bool) -> void:
 	wall_preview_node.visible = false
 	_hide_wall_tactic_pill()
 	_clear_highlights()
+	if OnlineMultiplayer != null and OnlineMultiplayer.is_online_match and not _executing_remote:
+		OnlineMultiplayer.submit_match_action({"type": "wall", "actor_slot": current_player_id, "wx": wx, "wy": wy, "horizontal": horizontal})
 	await _execute_wall_placement(current_player_id, wx, wy, horizontal)
 	is_busy = false
 	if not match_over:
@@ -2106,6 +2226,8 @@ func _player_commit_power_laser_wall(wx: int, wy: int, horizontal: bool) -> void
 	wall_preview_node.visible = false
 	_hide_wall_tactic_pill()
 	_clear_highlights()
+	if OnlineMultiplayer != null and OnlineMultiplayer.is_online_match and not _executing_remote:
+		OnlineMultiplayer.submit_match_action({"type": "laser_wall", "actor_slot": current_player_id, "power_index": active_power_index, "wx": wx, "wy": wy, "horizontal": horizontal})
 	await _execute_power_laser_wall(current_player_id, active_power_index, wx, wy, horizontal)
 	is_busy = false
 	if not match_over:
@@ -2116,6 +2238,9 @@ func _player_commit_wall_retrieve(wall_dict: Dictionary) -> void:
 		return
 	is_busy = true
 	_clear_highlights()
+	if OnlineMultiplayer != null and OnlineMultiplayer.is_online_match and not _executing_remote:
+		var wk: Vector2i = wall_dict["key"]
+		OnlineMultiplayer.submit_match_action({"type": "retrieve_wall", "actor_slot": current_player_id, "wx": wk.x, "wy": wk.y, "horizontal": bool(wall_dict["horizontal"])})
 	await _execute_wall_retrieve(current_player_id, wall_dict)
 	is_busy = false
 	if not match_over:
@@ -2127,10 +2252,16 @@ func _player_commit_power_trap(tile: Vector2i) -> void:
 	is_busy = true
 	_clear_highlights()
 	if active_power_id == "turret":
+		if OnlineMultiplayer != null and OnlineMultiplayer.is_online_match and not _executing_remote:
+			OnlineMultiplayer.submit_match_action({"type": "power_turret", "actor_slot": current_player_id, "power_index": active_power_index, "tile": [tile.x, tile.y]})
 		await _execute_power_turret(current_player_id, active_power_index, tile)
 	elif active_power_id == "dynamite":
+		if OnlineMultiplayer != null and OnlineMultiplayer.is_online_match and not _executing_remote:
+			OnlineMultiplayer.submit_match_action({"type": "power_dynamite", "actor_slot": current_player_id, "power_index": active_power_index, "tile": [tile.x, tile.y]})
 		await _execute_power_dynamite(current_player_id, active_power_index, tile)
 	else:
+		if OnlineMultiplayer != null and OnlineMultiplayer.is_online_match and not _executing_remote:
+			OnlineMultiplayer.submit_match_action({"type": "power_trap", "actor_slot": current_player_id, "power_index": active_power_index, "trap_type": active_power_id, "tile": [tile.x, tile.y]})
 		await _execute_power_trap(current_player_id, active_power_index, active_power_id, tile)
 	is_busy = false
 	if not match_over:
@@ -2141,6 +2272,8 @@ func _player_commit_power_swap(rival_id: int) -> void:
 		return
 	is_busy = true
 	_clear_highlights()
+	if OnlineMultiplayer != null and OnlineMultiplayer.is_online_match and not _executing_remote:
+		OnlineMultiplayer.submit_match_action({"type": "power_swap", "actor_slot": current_player_id, "power_index": active_power_index, "rival_id": rival_id})
 	await _execute_power_swap(current_player_id, active_power_index, rival_id)
 	is_busy = false
 	if not match_over:
@@ -2151,6 +2284,9 @@ func _player_commit_power_hammer(wall_dict: Dictionary) -> void:
 		return
 	is_busy = true
 	_clear_highlights()
+	if OnlineMultiplayer != null and OnlineMultiplayer.is_online_match and not _executing_remote:
+		var wk: Vector2i = wall_dict["key"]
+		OnlineMultiplayer.submit_match_action({"type": "power_hammer", "actor_slot": current_player_id, "power_index": active_power_index, "wx": wk.x, "wy": wk.y, "horizontal": bool(wall_dict["horizontal"])})
 	await _execute_power_hammer(current_player_id, active_power_index, wall_dict)
 	is_busy = false
 	if not match_over:
@@ -2461,7 +2597,7 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 		var preset_power: String = str(logic.gifts[cur_pos])
 		logic.gifts.erase(cur_pos)
 		_sync_gift_visuals()
-		var new_power := preset_power if preset_power != "" else GameState.get_random_power_id()
+		var new_power := preset_power if preset_power != "" else logic.pick_random_power_id(GameState.POWER_KEYS)
 		var pinfo := GameState.get_power_info(new_power)
 		if pl["powers"].size() < GameState.MAX_POWERS_HELD:
 			pl["powers"].append(new_power)
@@ -3430,6 +3566,8 @@ func _trigger_match_end() -> void:
 		"key_actor_char_id": key_cid,
 		"key_actor_name": key_actor,
 	}
+	if OnlineMultiplayer != null and OnlineMultiplayer.is_online_match:
+		OnlineMultiplayer.mark_online_match_finished()
 	await get_tree().create_timer(0.75).timeout
 	if not is_inside_tree():
 		return
@@ -3996,6 +4134,8 @@ func _remove_trap_visual(tile: Vector2i) -> void:
 		trap_nodes.erase(tile)
 
 func _get_stealth_viewer_id() -> int:
+	if OnlineMultiplayer != null and OnlineMultiplayer.is_online_match:
+		return OnlineMultiplayer.local_slot_index
 	var humans: Array[int] = []
 	for pl in logic.players:
 		if not bool(pl.get("is_bot", true)):
@@ -4072,7 +4212,9 @@ func _reveal_stealth_pawn(player_id: int, unmasked: bool = false) -> void:
 
 func _sync_trap_visibility() -> void:
 	var viewer_id := current_player_id
-	if logic.players[viewer_id]["is_bot"]:
+	if OnlineMultiplayer != null and OnlineMultiplayer.is_online_match:
+		viewer_id = OnlineMultiplayer.local_slot_index
+	elif logic.players[viewer_id]["is_bot"]:
 		viewer_id = 0 if not logic.players[0]["is_bot"] else -1
 	for tile in trap_nodes:
 		if logic.traps.has(tile):
@@ -4087,9 +4229,9 @@ func _refresh_highlights() -> void:
 	_clear_highlights()
 	if match_over:
 		return
-	var pl := logic.players[current_player_id]
-	if pl["is_bot"]:
+	if not _is_current_turn_local_human():
 		return
+	var pl := logic.players[current_player_id]
 
 	if action_mode == ActionMode.MOVE:
 		var moves := logic.get_valid_moves(current_player_id, true)
@@ -4226,6 +4368,21 @@ func _build_hud() -> void:
 	top_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_bar.add_child(top_spacer)
+
+	# Online / LAN live connection status badge (visible only in real multiplayer matches)
+	_online_badge_panel = PanelContainer.new()
+	_online_badge_panel.visible = false
+	_online_badge_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_online_badge_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_online_badge_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		Color(0.08, 0.24, 0.22, 0.94), Color(0.24, 0.96, 0.64), 14, 2, 10, 5, 4
+	))
+	top_bar.add_child(_online_badge_panel)
+	_online_badge_lbl = Label.new()
+	_online_badge_lbl.text = "🟢 EN LIGNE"
+	_online_badge_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UITheme.apply_label_style(_online_badge_lbl, 12, Color(0.70, 1.0, 0.82), true, 2)
+	_online_badge_panel.add_child(_online_badge_lbl)
 
 	# Turn & 12s Timer Pill
 	var timer_panel := PanelContainer.new()
@@ -4428,9 +4585,9 @@ func _build_hud() -> void:
 func _on_wall_mode_pressed() -> void:
 	if is_busy or match_over:
 		return
-	var cur := logic.players[current_player_id]
-	if cur["is_bot"]:
+	if not _is_current_turn_local_human():
 		return
+	var cur := logic.players[current_player_id]
 	if int(cur["walls_left"]) <= 0:
 		_set_action_mode(ActionMode.WALL_REMOVE if action_mode != ActionMode.WALL_REMOVE else ActionMode.MOVE)
 	else:
@@ -4631,7 +4788,7 @@ func _update_hud() -> void:
 			bg_col, b_col, 14, 3 if (is_active or (is_fin and fin_rank == 1)) else 2, 8, 5, 8 if is_active else 2
 		))
 
-	var is_human: bool = not bool(cur["is_bot"]) and not bool(cur.get("finished", false))
+	var is_human: bool = _is_current_turn_local_human()
 	var own_walls := logic.get_player_walls(current_player_id)
 	var can_retrieve: bool = (int(cur["walls_left"]) <= 0 and not own_walls.is_empty())
 
@@ -4672,16 +4829,25 @@ func _update_hud() -> void:
 	else:
 		UITheme.style_button(btn_wall_mode, Color(0.22, 0.14, 0.46), Color(0.50, 0.36, 0.88), 14, 18)
 
-	# Rebuild Power Buttons for current player
+	# Rebuild Power Buttons (In online matches, ALWAYS display local player's own powers — never leak rivals' hands!)
 	for c in power_slots_box.get_children():
 		c.queue_free()
 
-	var powers: Array = cur["powers"]
+	var is_online_m := (OnlineMultiplayer != null and OnlineMultiplayer.is_online_match)
+	var hand_owner_idx := OnlineMultiplayer.local_slot_index if is_online_m else current_player_id
+	var hand_pl := logic.players[hand_owner_idx] if (hand_owner_idx >= 0 and hand_owner_idx < logic.players.size()) else cur
+	if is_online_m and not is_human:
+		var wait_lbl := Label.new()
+		wait_lbl.text = "⏳ Tour de %s..." % str(cur["name"])
+		UITheme.apply_label_style(wait_lbl, 15, Color(1.0, 0.90, 0.42), true, 2)
+		power_slots_box.add_child(wait_lbl)
+	var powers: Array = hand_pl["powers"]
 	if powers.is_empty():
-		var empty_lbl := Label.new()
-		empty_lbl.text = Localization.t("hud_bonus_hint", "Bonus : marche sur un cadeau (?)")
-		UITheme.apply_label_style(empty_lbl, 15, Color(0.76, 0.72, 0.94), false, 2)
-		power_slots_box.add_child(empty_lbl)
+		if not (is_online_m and not is_human):
+			var empty_lbl := Label.new()
+			empty_lbl.text = Localization.t("hud_bonus_hint", "Bonus : marche sur un cadeau (?)")
+			UITheme.apply_label_style(empty_lbl, 15, Color(0.76, 0.72, 0.94), false, 2)
+			power_slots_box.add_child(empty_lbl)
 	else:
 		for idx in range(powers.size()):
 			var pid: String = powers[idx]
@@ -4721,9 +4887,9 @@ func _update_timer_ui() -> void:
 func _set_action_mode(new_mode: ActionMode) -> void:
 	if is_busy or match_over:
 		return
-	var cur := logic.players[current_player_id]
-	if cur["is_bot"]:
+	if not _is_current_turn_local_human():
 		return
+	var cur := logic.players[current_player_id]
 	if new_mode == ActionMode.WALL and int(cur["walls_left"]) <= 0:
 		if not logic.get_player_walls(current_player_id).is_empty():
 			new_mode = ActionMode.WALL_REMOVE
@@ -4758,8 +4924,10 @@ func _toggle_wall_orientation() -> void:
 func _on_power_slot_clicked(idx: int) -> void:
 	if is_busy or match_over:
 		return
+	if not _is_current_turn_local_human():
+		return
 	var cur := logic.players[current_player_id]
-	if cur["is_bot"] or idx < 0 or idx >= cur["powers"].size():
+	if idx < 0 or idx >= cur["powers"].size():
 		return
 	var pid: String = cur["powers"][idx]
 	var pinfo := GameState.get_power_info(pid)
@@ -4769,6 +4937,8 @@ func _on_power_slot_clicked(idx: int) -> void:
 	if target_mode == "instant":
 		is_busy = true
 		_clear_highlights()
+		if OnlineMultiplayer != null and OnlineMultiplayer.is_online_match and not _executing_remote:
+			OnlineMultiplayer.submit_match_action({"type": "power_ninja", "actor_slot": current_player_id, "power_index": idx})
 		await _execute_power_ninja(current_player_id, idx)
 		is_busy = false
 		if not match_over:
@@ -4827,11 +4997,184 @@ func _on_power_slot_clicked(idx: int) -> void:
 func _on_emote_chosen(em_text: String, expr: String) -> void:
 	emotes_popup.visible = false
 	var speaker_id := current_player_id
-	if logic.players[speaker_id]["is_bot"]:
+	if OnlineMultiplayer != null and OnlineMultiplayer.is_online_match:
+		speaker_id = OnlineMultiplayer.local_slot_index
+		OnlineMultiplayer.submit_emote(em_text, expr)
+	elif logic.players[speaker_id]["is_bot"]:
 		speaker_id = 0
 	if pawn_nodes.has(speaker_id):
 		pawn_nodes[speaker_id].play_emote_reaction(expr)
 	dialogue_director.propose_player_emote(speaker_id, em_text, expr, logic.players)
+
+# ==============================================================================
+# ONLINE MULTIPLAYER SYNC HANDLERS (SUPABASE REALTIME + LAN WEBSOCKET)
+# ==============================================================================
+
+func _is_current_turn_local_human() -> bool:
+	if logic == null or logic.players.is_empty():
+		return false
+	if current_player_id < 0 or current_player_id >= logic.players.size():
+		return false
+	var cur := logic.players[current_player_id]
+	if bool(cur.get("is_bot", false)) or bool(cur.get("finished", false)):
+		return false
+	if OnlineMultiplayer != null and OnlineMultiplayer.is_online_match:
+		return current_player_id == OnlineMultiplayer.local_slot_index
+	return true
+
+func _update_online_badge() -> void:
+	if _online_badge_panel == null or _online_badge_lbl == null:
+		return
+	if OnlineMultiplayer == null or not OnlineMultiplayer.is_online_match:
+		_online_badge_panel.visible = false
+		return
+	_online_badge_panel.visible = true
+	_online_badge_lbl.text = "%s • %s" % [OnlineMultiplayer.get_connection_badge_text(), OnlineMultiplayer.room_code]
+
+func _on_online_conn_changed(_st: int, _lbl: String) -> void:
+	_update_online_badge()
+
+func _on_online_remote_emote(slot_index: int, text: String, expr: String) -> void:
+	if slot_index < 0 or slot_index >= logic.players.size():
+		return
+	if pawn_nodes.has(slot_index) and _is_pawn_visible_to_viewer(slot_index):
+		pawn_nodes[slot_index].play_emote_reaction(expr)
+	dialogue_director.propose_player_emote(slot_index, text, expr, logic.players)
+
+func _on_online_slot_conn_changed(slot_index: int, connected: bool, grace_sec: int) -> void:
+	if slot_index < 0 or slot_index >= logic.players.size():
+		return
+	var pname := str(logic.players[slot_index]["name"])
+	if connected:
+		dialogue_director.propose_direct_line(slot_index, "Me revoilà !", "happy", "Reconnecté", Color(0.32, 0.96, 0.62), DialogueDirector.Priority.P2_IMPORTANT, logic.players, false)
+	elif grace_sec == int(OnlineMultiplayer.DISCONNECT_GRACE_SEC):
+		dialogue_director.propose_direct_line(slot_index, "%s déconnecté (%ds)..." % [pname, grace_sec], "surprised", "Réseau", Color(1.0, 0.78, 0.24), DialogueDirector.Priority.P2_IMPORTANT, logic.players, false)
+
+func _on_online_slot_takeover(slot_index: int, _pseudo: String) -> void:
+	if slot_index < 0 or slot_index >= logic.players.size():
+		return
+	logic.players[slot_index]["is_bot"] = true
+	_rebuild_player_cards()
+	_update_hud()
+	if current_player_id == slot_index and not is_busy and not match_over:
+		if OnlineMultiplayer.is_host:
+			_run_bot_turn()
+
+func _on_online_remote_action(action: Dictionary) -> void:
+	if match_over or not is_inside_tree():
+		return
+	_remote_action_queue.append(action)
+	_drain_remote_action_queue()
+
+func _drain_remote_action_queue() -> void:
+	if is_busy or match_over or _executing_remote or _remote_action_queue.is_empty():
+		return
+	var act: Dictionary = _remote_action_queue.pop_front()
+	_apply_remote_action(act)
+
+func _apply_remote_action(act: Dictionary) -> void:
+	if match_over or not is_inside_tree():
+		return
+	var actor: int = int(act.get("actor_slot", current_player_id))
+	var atype: String = str(act.get("type", ""))
+	if actor < 0 or actor >= logic.players.size():
+		return
+
+	# Special out-of-turn ambush reveal when a visible player stepped onto a hidden local ninja!
+	if atype == "stealth_reveal" and bool(act.get("unmasked", false)) and act.has("pos"):
+		var pos_arr: Array = act["pos"]
+		if pos_arr.size() >= 2:
+			logic.players[actor]["pos"] = Vector2i(int(pos_arr[0]), int(pos_arr[1]))
+			_reveal_stealth_pawn(actor, true)
+		_drain_remote_action_queue()
+		return
+
+	_executing_remote = true
+	is_busy = true
+	_clear_highlights()
+	var advance_turn := true
+
+	match atype:
+		"move":
+			var t_arr: Array = act.get("target", [])
+			if t_arr.size() >= 2:
+				var tgt := Vector2i(int(t_arr[0]), int(t_arr[1]))
+				# Check if remote visible player just stepped onto OUR locally-hidden stealthed ninja!
+				var my_slot := OnlineMultiplayer.local_slot_index
+				if my_slot != actor and my_slot >= 0 and my_slot < logic.players.size():
+					var my_pl := logic.players[my_slot]
+					if int(my_pl.get("stealth_turns", 0)) > 0 and my_pl["pos"] == tgt:
+						OnlineMultiplayer.submit_match_action({
+							"type": "stealth_reveal",
+							"actor_slot": my_slot,
+							"pos": [tgt.x, tgt.y],
+							"unmasked": true,
+						})
+				await _execute_move(actor, tgt)
+		"stealth_move":
+			# Remote ninja moved in total secrecy — ZERO coordinates received!
+			var pl := logic.players[actor]
+			pl["stealth_turns"] = maxi(1, int(act.get("remaining_turns", int(pl.get("stealth_turns", 1)) - 1)))
+			var gt: Array = act.get("gift_tile", [])
+			if gt.size() >= 2:
+				var gpos := Vector2i(int(gt[0]), int(gt[1]))
+				if logic.gifts.has(gpos):
+					var preset_p: String = str(logic.gifts[gpos])
+					logic.gifts.erase(gpos)
+					_sync_gift_visuals()
+					var np := preset_p if preset_p != "" else logic.pick_random_power_id(GameState.POWER_KEYS)
+					if (pl["powers"] as Array).size() < GameState.MAX_POWERS_HELD:
+						pl["powers"].append(np)
+					else:
+						pl["powers"][0] = np
+			_sync_stealth_visibility()
+			_update_hud()
+			await get_tree().create_timer(0.24).timeout
+		"stealth_reveal":
+			var pl := logic.players[actor]
+			var fp: Array = act.get("from_pos", [])
+			if fp.size() >= 2:
+				pl["pos"] = Vector2i(int(fp[0]), int(fp[1]))
+			var tp: Array = act.get("target", [])
+			if tp.size() >= 2:
+				pl["stealth_turns"] = mini(1, int(pl.get("stealth_turns", 1)))
+				await _execute_move(actor, Vector2i(int(tp[0]), int(tp[1])))
+			else:
+				_reveal_stealth_pawn(actor, false)
+		"wall":
+			await _execute_wall_placement(actor, int(act.get("wx", 0)), int(act.get("wy", 0)), bool(act.get("horizontal", true)))
+		"laser_wall":
+			await _execute_power_laser_wall(actor, int(act.get("power_index", 0)), int(act.get("wx", 0)), int(act.get("wy", 0)), bool(act.get("horizontal", true)))
+		"retrieve_wall":
+			await _execute_wall_retrieve(actor, {"key": Vector2i(int(act.get("wx", 0)), int(act.get("wy", 0))), "horizontal": bool(act.get("horizontal", true))})
+		"power_ninja":
+			await _execute_power_ninja(actor, int(act.get("power_index", 0)))
+		"power_trap":
+			var tt: Array = act.get("tile", [4, 4])
+			await _execute_power_trap(actor, int(act.get("power_index", 0)), str(act.get("trap_type", "banana")), Vector2i(int(tt[0]), int(tt[1])))
+		"power_turret":
+			var tt2: Array = act.get("tile", [4, 4])
+			await _execute_power_turret(actor, int(act.get("power_index", 0)), Vector2i(int(tt2[0]), int(tt2[1])))
+		"power_dynamite":
+			var tt3: Array = act.get("tile", [4, 4])
+			await _execute_power_dynamite(actor, int(act.get("power_index", 0)), Vector2i(int(tt3[0]), int(tt3[1])))
+		"power_hammer":
+			var hk := Vector2i(int(act.get("wx", 0)), int(act.get("wy", 0)))
+			var h_bool := bool(act.get("horizontal", true))
+			var owner_id: int = int(logic.h_walls.get(hk, -1)) if h_bool else int(logic.v_walls.get(hk, -1))
+			await _execute_power_hammer(actor, int(act.get("power_index", 0)), {"key": hk, "horizontal": h_bool, "owner": owner_id})
+		"power_swap":
+			await _execute_power_swap(actor, int(act.get("power_index", 0)), int(act.get("rival_id", 0)))
+		_:
+			advance_turn = false
+
+	is_busy = false
+	_executing_remote = false
+	if not match_over and is_inside_tree():
+		if advance_turn:
+			_advance_to_next_player()
+		elif not _remote_action_queue.is_empty():
+			_drain_remote_action_queue()
 
 func _spawn_emote_bubble(player_id: int, text: String, expr: String = "happy") -> void:
 	var is_vic := (text == "VICTOIRE !")
@@ -5260,6 +5603,8 @@ func _build_pause_menu() -> void:
 	abandon_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		ReplayRecorder.discard_recording(false)
+		if OnlineMultiplayer != null and OnlineMultiplayer.is_in_room:
+			OnlineMultiplayer.leave_room("Abandon")
 		get_tree().paused = false
 		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
 	)

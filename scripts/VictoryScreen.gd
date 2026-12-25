@@ -379,6 +379,8 @@ func _build_ui() -> void:
 	menu_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		ReplayRecorder.discard_recording(false)
+		if OnlineMultiplayer != null and OnlineMultiplayer.is_in_room:
+			OnlineMultiplayer.leave_room("", false)
 		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
 	)
 	btn_row.add_child(menu_btn)
@@ -390,6 +392,8 @@ func _build_ui() -> void:
 	rematch_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		ReplayRecorder.discard_recording(false)
+		if OnlineMultiplayer != null and OnlineMultiplayer.is_in_room:
+			OnlineMultiplayer.leave_room("", false)
 		if GameState.game_mode == "ranked":
 			GameState.prepare_ranked_match(GameState.player_count)
 		get_tree().change_scene_to_file("res://scenes/GameArena.tscn")
