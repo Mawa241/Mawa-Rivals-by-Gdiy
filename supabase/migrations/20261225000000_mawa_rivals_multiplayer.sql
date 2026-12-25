@@ -12,9 +12,9 @@
 begin;
 
 -- -----------------------------------------------------------------------------
--- 1. PUBLIC.PROFILES — Cloud Player Profile, Cosmetics, Trophies & Progression
+-- 1. PUBLIC.MAWA_PROFILES — Cloud Player Profile, Cosmetics, Mastery & Trophies
 -- -----------------------------------------------------------------------------
-create table if not exists public.profiles (
+create table if not exists public.mawa_profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   pseudo text not null default 'Joueur' check (char_length(pseudo) between 1 and 24),
   avatar_index smallint not null default 0 check (avatar_index between 0 and 15),
@@ -23,28 +23,30 @@ create table if not exists public.profiles (
   trophies integer not null default 120 check (trophies >= 0),
   equipped_cosmetics jsonb not null default '{}'::jsonb,
   saved_looks jsonb not null default '[]'::jsonb,
+  hero_mastery jsonb not null default '{}'::jsonb,
+  daily_spin_date text not null default '',
   updated_at timestamptz not null default now()
 );
 
-alter table public.profiles enable row level security;
+alter table public.mawa_profiles enable row level security;
 
-drop policy if exists "profiles_select_authenticated" on public.profiles;
-create policy "profiles_select_authenticated"
-  on public.profiles
+drop policy if exists "mawa_profiles_select_authenticated" on public.mawa_profiles;
+create policy "mawa_profiles_select_authenticated"
+  on public.mawa_profiles
   for select
   to authenticated
   using (true);
 
-drop policy if exists "profiles_insert_own" on public.profiles;
-create policy "profiles_insert_own"
-  on public.profiles
+drop policy if exists "mawa_profiles_insert_own" on public.mawa_profiles;
+create policy "mawa_profiles_insert_own"
+  on public.mawa_profiles
   for insert
   to authenticated
   with check ((select auth.uid()) = id);
 
-drop policy if exists "profiles_update_own" on public.profiles;
-create policy "profiles_update_own"
-  on public.profiles
+drop policy if exists "mawa_profiles_update_own" on public.mawa_profiles;
+create policy "mawa_profiles_update_own"
+  on public.mawa_profiles
   for update
   to authenticated
   using ((select auth.uid()) = id)
@@ -63,6 +65,7 @@ create table if not exists public.rooms (
   turn_duration real not null default 12.0 check (turn_duration between 6.0 and 30.0),
   powers_enabled boolean not null default true,
   arena_modifiers_enabled boolean not null default true,
+  team_mode text not null default 'ffa' check (team_mode in ('ffa', '2v2_cross', '2v2_camp')),
   rng_seed bigint not null default 0,
   created_at timestamptz not null default now(),
   expires_at timestamptz not null default (now() + interval '4 hours')
@@ -313,7 +316,7 @@ create policy "matchmaking_delete_own"
 -- 6. EXPLICIT DATA API GRANTS (Authenticated role only; never anon!)
 -- -----------------------------------------------------------------------------
 grant usage on schema public to authenticated;
-grant select, insert, update, delete on public.profiles to authenticated;
+grant select, insert, update, delete on public.mawa_profiles to authenticated;
 grant select, insert, update, delete on public.rooms to authenticated;
 grant select, insert, update, delete on public.room_players to authenticated;
 grant select, insert on public.match_actions to authenticated;

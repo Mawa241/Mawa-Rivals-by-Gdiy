@@ -838,7 +838,9 @@ func _add_goal_edge_strips() -> void:
 	var half_inner := TILE_SPACING * 4.5 + 0.08
 	var strip_len := TILE_SPACING * 8.85
 	var tile_w := TILE_SPACING - 0.11
-	var has_four_sides := (logic.players.size() > 2)
+	var is_same_camp := (logic.team_mode == "2v2_camp")
+	var has_four_sides := (logic.players.size() > 2) and not is_same_camp
+	var built_sides: Dictionary = {}
 
 	# Shared brushed cast-gold architectural trim for Nintendo Mario Party luxury!
 	var gold_trim_mat := ShaderMaterial.new()
@@ -862,11 +864,33 @@ func _add_goal_edge_strips() -> void:
 
 	for pl in logic.players:
 		var pid: int = int(pl["id"])
-		var col: Color = pl["color"]
+		var col: Color = pl.get("team_color", pl["color"]) if is_same_camp else pl["color"]
 		var deep_col := col.darkened(0.20)
 		var is_y_goal: bool = (str(pl["goal_axis"]) == "y")
 		var gval: int = int(pl["goal_val"])
 		var dir_sign: float = 1.0 if gval == 8 else -1.0
+		var side_key := "%s_%d" % [str(pl["goal_axis"]), gval]
+
+		# Always draw each player's subtle home-pad ring on their starting tile
+		var sp_world := grid_to_world(pl["start_pos"])
+		var sp_ring := MeshInstance3D.new()
+		var sp_tm := TorusMesh.new()
+		sp_tm.inner_radius = 0.30
+		sp_tm.outer_radius = 0.36
+		var sp_mat := StandardMaterial3D.new()
+		sp_mat.albedo_color = Color(col.r, col.g, col.b, 0.48 if is_same_camp else 0.38)
+		sp_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		sp_ring.mesh = sp_tm
+		sp_ring.material_override = sp_mat
+		sp_ring.position = Vector3(sp_world.x, 0.116, sp_world.z)
+		sp_ring.scale = Vector3(1.0, 0.22, 1.0)
+		sp_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_goal_camps_root.add_child(sp_ring)
+
+		# In 2v2 Même Camp, both teammates share ONE unified goal side (ONLY 2 colored borders on the board!)
+		if built_sides.has(side_key):
+			_goal_camp_pulse_mats[pid] = built_sides[side_key]
+			continue
 
 		# 1. Vibrant Sculpted PBR Victory Bastion + Vivid Beveled Goal Tiles!
 		var bastion_mat := _make_board_pbr_mat(col.darkened(0.06), 0.36, 0.08, 0.0, 0.0, 26.0, 0.14)
@@ -874,7 +898,9 @@ func _add_goal_edge_strips() -> void:
 		var tile_camp_a := _make_board_pbr_mat(col.lightened(0.04), 0.34, 0.06, tile_w * 0.5, 0.32, 24.0, 0.18)
 		var tile_camp_b := _make_board_pbr_mat(col.darkened(0.08), 0.38, 0.05, tile_w * 0.5, 0.34, 28.0, 0.12)
 
-		_goal_camp_pulse_mats[pid] = [rail_mat, tile_camp_a, tile_camp_b]
+		var mats_entry := [rail_mat, tile_camp_a, tile_camp_b]
+		_goal_camp_pulse_mats[pid] = mats_entry
+		built_sides[side_key] = mats_entry
 
 		# 2. Full-side Beveled Stone Victory Bastion + Sculpted Hero Finish Rail + Brushed Gold Threshold Trim
 		var bastion_sz := Vector3(strip_len, 0.54, 0.48) if is_y_goal else Vector3(0.48, 0.54, strip_len)
@@ -1001,22 +1027,6 @@ func _add_goal_edge_strips() -> void:
 			wr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			chev.add_child(wr)
 
-		# 6. Subtle starting home-pad ring at start_pos so start vs opposite finish camp is crystal clear
-		var sp_world := grid_to_world(pl["start_pos"])
-		var sp_ring := MeshInstance3D.new()
-		var sp_tm := TorusMesh.new()
-		sp_tm.inner_radius = 0.30
-		sp_tm.outer_radius = 0.36
-		var sp_mat := StandardMaterial3D.new()
-		sp_mat.albedo_color = Color(col.r, col.g, col.b, 0.38)
-		sp_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		sp_ring.mesh = sp_tm
-		sp_ring.material_override = sp_mat
-		sp_ring.position = Vector3(sp_world.x, 0.116, sp_world.z)
-		sp_ring.scale = Vector3(1.0, 0.22, 1.0)
-		sp_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_goal_camps_root.add_child(sp_ring)
-
 func _start_match() -> void:
 	var is_online := (OnlineMultiplayer != null and OnlineMultiplayer.is_online_match)
 	if not is_online:
@@ -1028,7 +1038,8 @@ func _start_match() -> void:
 	var mods_on := GameState.arena_modifiers_enabled and not GameState.tutorial_match_active
 	var match_seed := OnlineMultiplayer.get_match_rng_seed() if is_online else 0
 	var is_2v2 := GameState.team_mode_2v2 and slots.size() >= 4
-	logic.setup_game(slots, walls_per_player, GameState.powers_enabled, aid_active, mods_on, match_seed, is_2v2)
+	var t_mode := GameState.team_mode if slots.size() >= 4 else "ffa"
+	logic.setup_game(slots, walls_per_player, GameState.powers_enabled, aid_active, mods_on, match_seed, is_2v2, t_mode)
 	_remote_action_queue.clear()
 	_executing_remote = false
 	_update_online_badge()
@@ -1080,6 +1091,26 @@ func _start_match() -> void:
 		pawn.set_initial_facing(grid_to_world(goal_center))
 		pawn.expression_changed.connect(_on_pawn_expression_changed)
 		pawn_nodes[pl["id"]] = pawn
+		# In 2v2 Même Camp, add a permanent glowing shared Team-Color base ring under both teammates' feet!
+		if logic.team_mode == "2v2_camp":
+			var tcol: Color = pl.get("team_color", pl["color"])
+			var tr_mi := MeshInstance3D.new()
+			tr_mi.name = "TeamCampRing3D"
+			var tr_m := TorusMesh.new()
+			tr_m.inner_radius = 0.34
+			tr_m.outer_radius = 0.44
+			tr_mi.mesh = tr_m
+			var tr_mat := StandardMaterial3D.new()
+			tr_mat.albedo_color = tcol
+			tr_mat.emission_enabled = true
+			tr_mat.emission = tcol
+			tr_mat.emission_energy_multiplier = 1.45
+			tr_mat.roughness = 0.22
+			tr_mi.material_override = tr_mat
+			tr_mi.position = Vector3(0.0, 0.032, 0.0)
+			tr_mi.scale = Vector3(1.0, 0.24, 1.0)
+			tr_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			pawn.add_child(tr_mi)
 		# High-contrast 3D geometric shape badge above pawn for Colorblind Accessibility Mode!
 		var cb_lbl := Label3D.new()
 		cb_lbl.text = GameState.get_colorblind_symbol(int(pl["id"]))
@@ -2653,7 +2684,9 @@ func _execute_wall_placement(player_id: int, wx: int, wy: int, horizontal: bool)
 	var pl := logic.players[player_id]
 	if pawn_nodes.has(player_id):
 		pawn_nodes[player_id].animate_wall_cast(wall_to_world(wx, wy))
-	_spawn_wall_visual(wx, wy, horizontal, pl["color"], pl["accent"])
+	var w_base_col: Color = pl.get("team_color", pl["color"]) if logic.team_mode == "2v2_camp" else pl["color"]
+	var w_acc_col: Color = w_base_col.lightened(0.28) if logic.team_mode == "2v2_camp" else pl["accent"]
+	_spawn_wall_visual(wx, wy, horizontal, w_base_col, w_acc_col)
 	_trigger_camera_shake(0.11, 0.16)
 	_update_hud()
 
@@ -3574,11 +3607,12 @@ func _trigger_match_end() -> void:
 	var key_cid := last_key_actor_char_id if not last_key_moment.is_empty() else str(pl["char_id"])
 	var key_actor := last_key_actor_name if not last_key_moment.is_empty() else str(pl["display_name"])
 
-	var mode_lbl := "Équipes 2v2" if logic.team_mode_2v2 else ("Combat de Bots (%dJ)" % total_p if is_all_bots else "Partie Rapide (%dJ)" % total_p)
+	var mode_lbl := ("2v2 Même Camp" if logic.team_mode == "2v2_camp" else "Équipes 2v2") if logic.team_mode_2v2 else ("Combat de Bots (%dJ)" % total_p if is_all_bots else "Partie Rapide (%dJ)" % total_p)
 	if GameState.game_mode == "ranked":
 		mode_lbl = "Mode Classé (%dJ)" % total_p
 	elif GameState.game_mode == "salon":
-		mode_lbl = "Salon %s (%s)" % [GameState.salon_room_code, "2v2" if logic.team_mode_2v2 else ("%dJ" % total_p)]
+		var tm_tag := "2v2 Camp" if logic.team_mode == "2v2_camp" else ("2v2" if logic.team_mode_2v2 else ("%dJ" % total_p))
+		mode_lbl = "Salon %s (%s)" % [GameState.salon_room_code, tm_tag]
 
 	var partner_pl: Dictionary = logic.players[partner_id] if (partner_id >= 0 and partner_id < logic.players.size()) else {}
 	var team_info: Dictionary = GameState.get_team_info(winning_team_id) if winning_team_id >= 0 else {}
@@ -3601,6 +3635,7 @@ func _trigger_match_end() -> void:
 		"winner_color": pl["color"],
 		"winner_avatar": pl["avatar"],
 		"winner_cosmetics": winner_cosmetics,
+		"team_mode": logic.team_mode,
 		"team_mode_2v2": logic.team_mode_2v2,
 		"winning_team_id": winning_team_id,
 		"winning_team_name": str(team_info.get("name", "")),
@@ -4747,7 +4782,8 @@ func _rebuild_player_cards() -> void:
 
 		var goal_tag := Label.new()
 		goal_tag.text = _get_goal_compass_badge(pl)
-		UITheme.apply_label_style(goal_tag, 11, (pl["color"] as Color).lightened(0.28), true, 2)
+		var g_col: Color = pl.get("team_color", pl["color"]) if logic.team_mode == "2v2_camp" else pl["color"]
+		UITheme.apply_label_style(goal_tag, 11, g_col.lightened(0.28), true, 2)
 		top_name_row.add_child(goal_tag)
 
 		var stats_h := HBoxContainer.new()
@@ -4790,7 +4826,7 @@ func _rebuild_player_cards() -> void:
 		dbar.custom_minimum_size = Vector2(0, 6)
 		dbar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var fill_sb := StyleBoxFlat.new()
-		fill_sb.bg_color = pl["accent"]
+		fill_sb.bg_color = (pl.get("team_color", pl["accent"]) as Color).lightened(0.18) if logic.team_mode == "2v2_camp" else pl["accent"]
 		fill_sb.set_corner_radius_all(3)
 		dbar.add_theme_stylebox_override("fill", fill_sb)
 		info_v.add_child(dbar)
@@ -4848,8 +4884,10 @@ func _update_hud() -> void:
 						player_dist_labels[i].add_theme_color_override("font_color", Color(0.82, 0.94, 1.0))
 
 		var is_active := (i == current_player_id and not is_fin)
+		var card_col: Color = pl.get("team_color", pl["color"]) if logic.team_mode == "2v2_camp" else pl["color"]
+		var card_acc: Color = card_col.lightened(0.22) if logic.team_mode == "2v2_camp" else pl["accent"]
 		var bg_col := Color(0.18, 0.10, 0.42, 0.96) if is_active else (Color(0.12, 0.22, 0.26, 0.88) if is_fin else Color(0.10, 0.05, 0.24, 0.84))
-		var b_col: Color = UITheme.COL_BORDER_GOLD if (is_fin and fin_rank == 1) else (pl["accent"] if is_active else Color(pl["color"].r, pl["color"].g, pl["color"].b, 0.45))
+		var b_col: Color = UITheme.COL_BORDER_GOLD if (is_fin and fin_rank == 1) else (card_acc if is_active else Color(card_col.r, card_col.g, card_col.b, 0.72 if logic.team_mode == "2v2_camp" else 0.45))
 		player_cards[i].add_theme_stylebox_override("panel", UITheme.make_panel_style(
 			bg_col, b_col, 14, 3 if (is_active or (is_fin and fin_rank == 1)) else 2, 8, 5, 8 if is_active else 2
 		))

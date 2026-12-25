@@ -224,6 +224,7 @@ func create_supabase_room(settings: Dictionary) -> Dictionary:
 		"turn_duration": float(settings.get("turn_duration", GameState.salon_turn_duration)),
 		"powers_enabled": bool(settings.get("powers_enabled", GameState.powers_enabled)),
 		"arena_modifiers_enabled": bool(settings.get("arena_modifiers_enabled", GameState.arena_modifiers_enabled)),
+		"team_mode": str(settings.get("team_mode", GameState.team_mode)) if pc >= 4 else "ffa",
 		"rng_seed": 0,
 	}
 
@@ -254,7 +255,8 @@ func create_supabase_room(settings: Dictionary) -> Dictionary:
 	_disconnect_timers.clear()
 	room_settings = row.duplicate(true)
 	room_settings["game_mode"] = str(settings.get("game_mode", "salon"))
-	room_settings["team_mode_2v2"] = bool(settings.get("team_mode_2v2", GameState.team_mode_2v2)) and pc >= 4
+	room_settings["team_mode"] = str(row["team_mode"])
+	room_settings["team_mode_2v2"] = (str(row["team_mode"]) != "ffa") and pc >= 4
 
 	_init_host_roster(pc, host_entry)
 	GameState.salon_room_code = code
@@ -305,7 +307,8 @@ func create_lan_room(settings: Dictionary, preferred_port: int = LanRelayTranspo
 		"arena_modifiers_enabled": bool(settings.get("arena_modifiers_enabled", GameState.arena_modifiers_enabled)),
 		"rng_seed": 0,
 		"game_mode": str(settings.get("game_mode", "salon")),
-		"team_mode_2v2": bool(settings.get("team_mode_2v2", GameState.team_mode_2v2)) and pc >= 4,
+		"team_mode": str(settings.get("team_mode", GameState.team_mode)) if pc >= 4 else "ffa",
+		"team_mode_2v2": (str(settings.get("team_mode", GameState.team_mode)) != "ffa") and pc >= 4,
 	}
 	var host_entry := _make_local_player_entry(0)
 	host_entry["is_ready"] = true
@@ -420,6 +423,8 @@ func join_supabase_room(raw_code: String) -> Dictionary:
 		"turn_duration": float(room_row.get("turn_duration", 12.0)),
 		"powers_enabled": bool(room_row.get("powers_enabled", true)),
 		"arena_modifiers_enabled": bool(room_row.get("arena_modifiers_enabled", true)),
+		"team_mode": str(room_row.get("team_mode", "ffa")),
+		"team_mode_2v2": str(room_row.get("team_mode", "ffa")) != "ffa",
 		"rng_seed": int(room_row.get("rng_seed", 0)),
 		"game_mode": "salon",
 	}
@@ -691,7 +696,10 @@ func apply_roster_to_gamestate(roster_arr: Array, settings: Dictionary) -> void:
 	var pc := clampi(int(settings.get("player_count", roster_arr.size())), 2, 4)
 	GameState.player_count = pc
 	GameState.game_mode = str(settings.get("game_mode", "salon"))
-	GameState.team_mode_2v2 = bool(settings.get("team_mode_2v2", false)) and pc >= 4
+	var synced_tm := str(settings.get("team_mode", ""))
+	if synced_tm.is_empty():
+		synced_tm = "2v2_cross" if bool(settings.get("team_mode_2v2", false)) else "ffa"
+	GameState.set_team_mode(synced_tm if pc >= 4 else "ffa")
 	GameState.salon_room_code = room_code
 	GameState.salon_walls_override = int(settings.get("walls_override", 0))
 	GameState.salon_turn_duration = float(settings.get("turn_duration", 12.0))

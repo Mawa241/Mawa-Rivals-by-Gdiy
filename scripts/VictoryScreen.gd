@@ -138,7 +138,8 @@ func _build_ui() -> void:
 	var total_players: int = int(stats.get("total_players", maxi(2, (stats.get("players", []) as Array).size())))
 	var rank_text := "1re PLACE" if human_rank == 1 else ("%de PLACE" % human_rank)
 	if is_2v2 and not win_team_name.is_empty():
-		vbox.add_child(UITheme.make_banner_header("VICTOIRE 2v2 !", win_team_name.to_upper(), 30))
+		var is_same_camp: bool = (str(stats.get("team_mode", "")) == "2v2_camp")
+		vbox.add_child(UITheme.make_banner_header("VICTOIRE 2v2 MÊME CAMP !" if is_same_camp else "VICTOIRE 2v2 !", win_team_name.to_upper(), 28 if is_same_camp else 30))
 	elif all_bots:
 		vbox.add_child(UITheme.make_banner_header("CLASSEMENT FINAL", "COMBAT DE BOTS", 30))
 	elif human_won:

@@ -29,11 +29,13 @@ const RECONNECT_MAX_SEC := 16.0
 var project_url: String = ""
 var publishable_key: String = ""
 
-# Authenticated session (Anonymous Sign-In JWT)
+# Authenticated session (Anonymous or Auto-Confirmed Guest Device JWT)
 var access_token: String = ""
 var refresh_token: String = ""
 var user_id: String = ""
 var token_expires_at: int = 0
+var _guest_email: String = ""
+var _guest_password: String = ""
 var _auth_in_progress: bool = false
 
 # Phoenix Realtime WebSocket state
@@ -212,6 +214,8 @@ func _load_session() -> void:
 	refresh_token = str(d.get("refresh_token", ""))
 	user_id = str(d.get("user_id", ""))
 	token_expires_at = int(d.get("expires_at", 0))
+	_guest_email = str(d.get("guest_email", ""))
+	_guest_password = str(d.get("guest_password", ""))
 
 func _save_session() -> void:
 	var f := FileAccess.open(SESSION_USER_PATH, FileAccess.WRITE)
@@ -222,8 +226,20 @@ func _save_session() -> void:
 			"refresh_token": refresh_token,
 			"user_id": user_id,
 			"expires_at": token_expires_at,
+			"guest_email": _guest_email,
+			"guest_password": _guest_password,
 		}))
 		f.close()
+
+func _ensure_guest_credentials() -> void:
+	if not _guest_email.is_empty() and not _guest_password.is_empty():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var hex_id := "%08x%08x" % [rng.randi(), rng.randi()]
+	var hex_pw := "%08x%08x%08x" % [rng.randi(), rng.randi(), rng.randi()]
+	_guest_email = "mawa_%s@mawarivals.app" % hex_id
+	_guest_password = "Mw!" + hex_pw
 
 func ensure_authenticated() -> Dictionary:
 	if not is_configured():
@@ -249,22 +265,69 @@ func ensure_authenticated() -> Dictionary:
 			_push_updated_token_to_channels()
 			return {"ok": true, "user_id": user_id}
 
-	# 2. Sign in anonymously (POST /auth/v1/signup with empty JSON object {})
+	# 2. If this device already has a persisted guest account, sign back in directly
+	if not _guest_email.is_empty() and not _guest_password.is_empty():
+		var login_res := await _http_json(
+			HTTPClient.METHOD_POST,
+			project_url + "/auth/v1/token?grant_type=password",
+			{"email": _guest_email, "password": _guest_password},
+			false
+		)
+		if bool(login_res.get("ok", false)) and _apply_auth_response(login_res.get("data", {})):
+			_auth_in_progress = false
+			_push_updated_token_to_channels()
+			return {"ok": true, "user_id": user_id}
+
+	# 3. Try native Anonymous Sign-In first (POST /auth/v1/signup {})
 	var anon_res := await _http_json(
 		HTTPClient.METHOD_POST,
 		project_url + "/auth/v1/signup",
 		{},
 		false
 	)
-	_auth_in_progress = false
 	if bool(anon_res.get("ok", false)) and _apply_auth_response(anon_res.get("data", {})):
+		_auth_in_progress = false
 		_push_updated_token_to_channels()
 		return {"ok": true, "user_id": user_id}
 
-	var err_msg := str(anon_res.get("error", "Échec d'authentification Supabase."))
+	# 4. Seamless Auto-Confirmed Guest Device Account fallback (works when Anonymous Sign-Ins is OFF & Auto-Confirm is ON!)
+	_ensure_guest_credentials()
+	var guest_res := await _http_json(
+		HTTPClient.METHOD_POST,
+		project_url + "/auth/v1/signup",
+		{"email": _guest_email, "password": _guest_password},
+		false
+	)
+	if bool(guest_res.get("ok", false)) and _apply_auth_response(guest_res.get("data", {})):
+		_auth_in_progress = false
+		_push_updated_token_to_channels()
+		return {"ok": true, "user_id": user_id}
+
+	_auth_in_progress = false
+	var err_msg := str(guest_res.get("error", anon_res.get("error", "Échec d'authentification Supabase.")))
 	if "anonymous" in err_msg.to_lower() or int(anon_res.get("status", 0)) == 422:
-		err_msg = "Active « Anonymous Sign-Ins » dans Supabase (Authentication → Providers → Anonymous Sign-Ins)."
-	return {"ok": false, "error": err_msg, "status": int(anon_res.get("status", 0))}
+		err_msg = "Active « Anonymous Sign-Ins » (ou Auto-Confirm Email) dans Supabase Authentication."
+	return {"ok": false, "error": err_msg, "status": int(guest_res.get("status", 0))}
+
+func sync_cloud_profile(profile_data: Dictionary) -> Dictionary:
+	if not is_configured():
+		return {"ok": false, "error": "Supabase non configuré."}
+	var auth := await ensure_authenticated()
+	if not bool(auth.get("ok", false)):
+		return auth
+	var row := {
+		"id": user_id,
+		"pseudo": str(profile_data.get("pseudo", "Joueur")).strip_edges().left(24),
+		"avatar_index": clampi(int(profile_data.get("avatar_index", 0)), 0, 15),
+		"mawa_coins": maxi(0, int(profile_data.get("mawa_coins", 0))),
+		"xp": maxi(0, int(profile_data.get("xp", 0))),
+		"trophies": maxi(0, int(profile_data.get("trophies", 120))),
+		"equipped_cosmetics": profile_data.get("equipped_cosmetics", {}),
+		"saved_looks": profile_data.get("saved_looks", []),
+		"hero_mastery": profile_data.get("hero_mastery", {}),
+		"daily_spin_date": str(profile_data.get("daily_spin_date", "")),
+	}
+	return await rest_upsert("mawa_profiles", row, "id")
 
 func _apply_auth_response(data: Variant) -> bool:
 	if not (data is Dictionary):

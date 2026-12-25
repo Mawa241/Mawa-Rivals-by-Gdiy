@@ -1834,8 +1834,8 @@ const DEFAULT_CHAR_OUTFITS: Dictionary = {
 }
 
 const TEAM_META: Array[Dictionary] = [
-	{"id": 0, "name": "Équipe AZUR", "short": "AZUR", "color": Color(0.12, 0.72, 1.0), "bg": Color(0.06, 0.24, 0.48)},
-	{"id": 1, "name": "Équipe FLAMME", "short": "FLAMME", "color": Color(1.0, 0.34, 0.16), "bg": Color(0.46, 0.12, 0.10)},
+	{"id": 0, "name": "Équipe AZUR", "short": "AZUR", "color": Color(0.06, 0.56, 1.0), "bg": Color(0.06, 0.24, 0.48)},
+	{"id": 1, "name": "Équipe FLAMME", "short": "FLAMME", "color": Color(1.0, 0.22, 0.44), "bg": Color(0.46, 0.10, 0.20)},
 ]
 
 const DEFAULT_PLAYER_PROFILE: Dictionary = {
@@ -1918,6 +1918,7 @@ signal settings_changed
 signal missions_changed
 
 var game_mode: String = "local" # "local", "ranked", or "salon"
+var team_mode: String = "ffa" # "ffa", "2v2_cross" (4 camps), or "2v2_camp" (2 shared camps / 2 colors)
 var team_mode_2v2: bool = false
 var bot_difficulty: String = "stratege"
 var arena_modifiers_enabled: bool = true
@@ -2250,7 +2251,7 @@ func complete_tutorial(award_coins: bool = true) -> bool:
 func prepare_tutorial_match() -> void:
 	tutorial_match_active = true
 	game_mode = "local"
-	team_mode_2v2 = false
+	set_team_mode("ffa")
 	player_count = 2
 	powers_enabled = true
 	arena_modifiers_enabled = false
@@ -2569,6 +2570,15 @@ func get_default_outfit_for_char(p_char_id: String) -> Dictionary:
 		norm["variants"]["audio"] = "cyan"
 		norm["variants"]["neck"] = "gold"
 	return norm
+
+func set_team_mode(mode: String) -> void:
+	if mode in ["ffa", "2v2_cross", "2v2_camp"]:
+		team_mode = mode
+	else:
+		team_mode = "ffa"
+	team_mode_2v2 = (team_mode != "ffa")
+	if team_mode_2v2:
+		player_count = 4
 
 func get_slot_team_id(slot_index: int) -> int:
 	if not team_mode_2v2 or player_count < 4:
@@ -2921,7 +2931,7 @@ func reset_lobby_defaults() -> void:
 
 func prepare_ranked_match(p_count: int = -1) -> Array[Dictionary]:
 	game_mode = "ranked"
-	team_mode_2v2 = false
+	set_team_mode("ffa")
 	player_count = clampi(p_count if p_count >= 2 else player_count, 2, 4)
 	powers_enabled = true
 	salon_walls_override = 0

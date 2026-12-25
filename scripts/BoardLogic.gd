@@ -32,6 +32,7 @@ var turrets: Dictionary = {}
 # Vector2i -> { "type": String, "pair": Vector2i, "active": bool, "used_by": Dictionary }
 var arena_id: String = "ciel_eternel"
 var arena_modifiers_enabled: bool = false
+var team_mode: String = "ffa" # "ffa" | "2v2_cross" | "2v2_camp"
 var team_mode_2v2: bool = false
 var arena_specials: Dictionary = {}
 var modifier_turn_counter: int = 0
@@ -55,7 +56,8 @@ func setup_game(
 	p_arena_id: String = "ciel_eternel",
 	p_modifiers_enabled: bool = false,
 	p_rng_seed: int = 0,
-	p_team_mode_2v2: bool = false
+	p_team_mode_2v2: bool = false,
+	p_team_mode: String = ""
 ) -> void:
 	if p_rng_seed != 0:
 		rng.seed = p_rng_seed
@@ -76,7 +78,13 @@ func setup_game(
 	arena_specials.clear()
 	arena_id = p_arena_id
 	arena_modifiers_enabled = p_modifiers_enabled
-	team_mode_2v2 = p_team_mode_2v2 and slots.size() >= 4
+	var resolved_tm := p_team_mode
+	if resolved_tm.is_empty():
+		resolved_tm = "2v2_cross" if p_team_mode_2v2 else "ffa"
+	if slots.size() < 4 or not (resolved_tm in ["ffa", "2v2_cross", "2v2_camp"]):
+		resolved_tm = "ffa"
+	team_mode = resolved_tm
+	team_mode_2v2 = (team_mode != "ffa")
 	modifier_turn_counter = 0
 
 	var starts: Array[Dictionary] = [
@@ -85,13 +93,28 @@ func setup_game(
 		{"pos": Vector2i(0, 4), "goal_axis": "x", "goal_val": 8},
 		{"pos": Vector2i(8, 4), "goal_axis": "x", "goal_val": 0},
 	]
+	if team_mode == "2v2_camp":
+		# 2v2 MÊME CAMP: 2 teammates start side-by-side on the SAME edge & share the SAME opposite finish side!
+		# Slots 0 & 2 = Team 0 (AZUR, North -> South y=8); Slots 1 & 3 = Team 1 (FLAMME, South -> North y=0).
+		# Turn cycle 0 -> 1 -> 2 -> 3 naturally alternates Team 0 -> Team 1 -> Team 0 -> Team 1!
+		starts = [
+			{"pos": Vector2i(2, 0), "goal_axis": "y", "goal_val": 8},
+			{"pos": Vector2i(2, 8), "goal_axis": "y", "goal_val": 0},
+			{"pos": Vector2i(6, 0), "goal_axis": "y", "goal_val": 8},
+			{"pos": Vector2i(6, 8), "goal_axis": "y", "goal_val": 0},
+		]
 
 	for i in range(slots.size()):
 		var s := slots[i]
 		var st := starts[i]
+		var tid: int = (i % 2) if team_mode_2v2 else -1
+		var tcol: Color = s.get("color", Color.WHITE)
+		if team_mode == "2v2_camp" and tid >= 0:
+			tcol = GameState.get_team_info(tid)["color"]
 		players.append({
 			"id": i,
-			"team_id": (i % 2) if team_mode_2v2 else -1,
+			"team_id": tid,
+			"team_color": tcol,
 			"char_id": s.get("char_id", "bleu"),
 			"name": s.get("name", "Joueur %d" % (i + 1)),
 			"display_name": s.get("display_name", "Joueur %d" % (i + 1)),
