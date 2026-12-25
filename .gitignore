@@ -5,6 +5,7 @@ _tmp_qa*
 .import/
 .env
 .env.*
+!.env.example
 config/supabase_config.json
 
 

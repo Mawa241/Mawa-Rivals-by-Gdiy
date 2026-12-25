@@ -201,7 +201,7 @@ func get_connection_badge_text() -> String:
 
 func create_supabase_room(settings: Dictionary) -> Dictionary:
 	if not SupabaseClient.is_configured():
-		return {"ok": false, "needs_config": true, "error": "Serveur Supabase non configuré. Clique sur « ⚙ Serveur Cloud » pour entrer l'URL et la clé Publishable."}
+		return {"ok": false, "error": "Les serveurs en ligne MAWA RIVALS sont temporairement indisponibles. Utilise le mode Wi-Fi / LAN ou Local !"}
 	leave_room("", false)
 	_set_conn_state(ConnState.CONNECTING, "Authentification Supabase...")
 
@@ -341,7 +341,7 @@ func join_supabase_room(raw_code: String) -> Dictionary:
 	if code.length() < 4:
 		return {"ok": false, "error": "Code de salon trop court (minimum 4 caractères)."}
 	if not SupabaseClient.is_configured():
-		return {"ok": false, "needs_config": true, "error": "Serveur Supabase non configuré ! Clique sur « ⚙ Serveur Cloud » ou rejoins un salon LAN (CODE@IP:PORT)."}
+		return {"ok": false, "error": "Les serveurs en ligne MAWA RIVALS sont temporairement indisponibles. Utilise un code LAN (CODE@IP:PORT) !"}
 
 	leave_room("", false)
 	_set_conn_state(ConnState.CONNECTING, "Recherche du salon %s..." % code)

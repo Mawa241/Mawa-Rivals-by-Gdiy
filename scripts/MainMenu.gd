@@ -21,6 +21,7 @@ var _lobby_return_view: ScreenView = ScreenView.CREATE_SALON
 var _home_avatar_preview: PawnPreview3D
 var _home_level_lbl: Label
 var _home_pseudo_lbl: Label
+var _home_account_btn: Button
 var _home_league_lbl: Label
 var _home_notif_badge: Label
 var _home_missions_btn: Button
@@ -39,7 +40,7 @@ var _salon_net_mode: String = "supabase" # "supabase" | "lan" | "local"
 var _salon_net_btns: Dictionary = {}
 var _salon_mode_btns: Dictionary = {}
 var _salon_net_status_lbl: Label
-var _salon_cloud_cfg_btn: Button
+var _salon_account_btn: Button
 var _salon_create_btn: Button
 var _salon_code_lbl: Label
 var _salon_player_btns: Dictionary = {}
@@ -136,7 +137,7 @@ var _play_mode_local_btn: Button
 var _play_mode_ranked_btn: Button
 var _play_mode_bots_btn: Button
 var _settings_modal: SettingsModal
-var _cloud_config_modal: CloudConfigModal
+var _account_modal: AccountModal
 var _mm_modal: Control
 var _mm_status_lbl: Label
 var _notifications_modal: Control
@@ -176,8 +177,11 @@ func _ready() -> void:
 			OnlineMultiplayer.matchmaking_status_changed.connect(_on_online_mm_status)
 		if not OnlineMultiplayer.error_occurred.is_connected(_on_online_error):
 			OnlineMultiplayer.error_occurred.connect(_on_online_error)
-	if SupabaseClient != null and not SupabaseClient.config_changed.is_connected(_refresh_all_views):
-		SupabaseClient.config_changed.connect(_refresh_all_views)
+	if SupabaseClient != null:
+		if not SupabaseClient.config_changed.is_connected(_refresh_all_views):
+			SupabaseClient.config_changed.connect(_refresh_all_views)
+		if not SupabaseClient.auth_state_changed.is_connected(_refresh_all_views):
+			SupabaseClient.auth_state_changed.connect(_refresh_all_views)
 	_salon_net_mode = "supabase" if (SupabaseClient != null and SupabaseClient.is_configured()) else "lan"
 	_switch_view(ScreenView.HOME)
 	await get_tree().process_frame
@@ -211,8 +215,11 @@ func _exit_tree() -> void:
 			OnlineMultiplayer.matchmaking_status_changed.disconnect(_on_online_mm_status)
 		if OnlineMultiplayer.error_occurred.is_connected(_on_online_error):
 			OnlineMultiplayer.error_occurred.disconnect(_on_online_error)
-	if SupabaseClient != null and SupabaseClient.config_changed.is_connected(_refresh_all_views):
-		SupabaseClient.config_changed.disconnect(_refresh_all_views)
+	if SupabaseClient != null:
+		if SupabaseClient.config_changed.is_connected(_refresh_all_views):
+			SupabaseClient.config_changed.disconnect(_refresh_all_views)
+		if SupabaseClient.auth_state_changed.is_connected(_refresh_all_views):
+			SupabaseClient.auth_state_changed.disconnect(_refresh_all_views)
 
 func _process(delta: float) -> void:
 	_anim_time += delta
@@ -246,18 +253,16 @@ func _build_ui() -> void:
 	_settings_modal.settings_saved.connect(func():
 		_show_toast("Paramètres sauvegardés !")
 	)
-	_settings_modal.cloud_config_requested.connect(func():
-		_cloud_config_modal.open_modal()
+	_settings_modal.account_requested.connect(func():
+		_account_modal.open_modal("signup")
 	)
 	add_child(_settings_modal)
 
-	_cloud_config_modal = CloudConfigModal.new()
-	_cloud_config_modal.config_updated.connect(func(ok: bool):
-		if ok:
-			_salon_net_mode = "supabase"
+	_account_modal = AccountModal.new()
+	_account_modal.account_changed.connect(func():
 		_refresh_all_views()
 	)
-	add_child(_cloud_config_modal)
+	add_child(_account_modal)
 
 	_build_matchmaking_modal()
 	_build_qr_file_dialog()
@@ -422,6 +427,18 @@ func _build_home_view() -> Control:
 	_home_level_lbl.text = "Niv. 2"
 	UITheme.apply_label_style(_home_level_lbl, 14, Color(1.0, 0.88, 0.34), true, 2)
 	badge_txt.add_child(_home_level_lbl)
+
+	_home_account_btn = Button.new()
+	_home_account_btn.text = "👤 Compte"
+	_home_account_btn.custom_minimum_size = Vector2(118, 46)
+	_home_account_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	UITheme.style_cyan_button(_home_account_btn, 14, 18)
+	_home_account_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		if _account_modal != null:
+			_account_modal.open_modal("signup")
+	)
+	left_wrap.add_child(_home_account_btn)
 
 	# Center: MAWA RIVALS Logo
 	var logo := TextureRect.new()
@@ -667,6 +684,14 @@ func _refresh_home() -> void:
 	_home_pseudo_lbl.text = GameState.get_player_pseudo()
 	var m_info := GameState.get_hero_mastery_info(str(ch["char_id"]))
 	_home_level_lbl.text = "Niv. %d • %s" % [GameState.get_player_level(), str(m_info["name"])]
+	if _home_account_btn != null:
+		var is_reg := (SupabaseClient != null and SupabaseClient.is_registered_account and SupabaseClient.has_valid_session())
+		if is_reg:
+			_home_account_btn.text = "✓ Compte"
+			UITheme.style_green_button(_home_account_btn, 14, 18)
+		else:
+			_home_account_btn.text = "👤 Compte"
+			UITheme.style_cyan_button(_home_account_btn, 14, 18)
 	if _home_spin_badge != null:
 		_home_spin_badge.visible = GameState.is_daily_spin_available()
 	if _home_spin_btn != null:
@@ -788,15 +813,16 @@ func _build_create_salon_view() -> Control:
 	UITheme.apply_label_style(_salon_code_lbl, 18, Color(1.0, 0.92, 0.42), true, 3)
 	code_row.add_child(_salon_code_lbl)
 
-	_salon_cloud_cfg_btn = Button.new()
-	_salon_cloud_cfg_btn.text = "⚙ SERVEUR SUPABASE"
-	_salon_cloud_cfg_btn.custom_minimum_size = Vector2(198, 40)
-	UITheme.style_cyan_button(_salon_cloud_cfg_btn, 14, 16)
-	_salon_cloud_cfg_btn.pressed.connect(func():
+	_salon_account_btn = Button.new()
+	_salon_account_btn.text = "👤 MON COMPTE"
+	_salon_account_btn.custom_minimum_size = Vector2(168, 40)
+	UITheme.style_cyan_button(_salon_account_btn, 14, 16)
+	_salon_account_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
-		_cloud_config_modal.open_modal()
+		if _account_modal != null:
+			_account_modal.open_modal("signup")
 	)
-	code_row.add_child(_salon_cloud_cfg_btn)
+	code_row.add_child(_salon_account_btn)
 
 	# Ton Pion card
 	var pion_card := PanelContainer.new()
@@ -1143,8 +1169,7 @@ func _on_create_salon_pressed() -> void:
 
 	if _salon_net_mode == "supabase":
 		if not SupabaseClient.is_configured():
-			_show_toast("Configure ton serveur Supabase pour héberger en ligne !")
-			_cloud_config_modal.open_modal()
+			_show_toast("Les serveurs en ligne sont momentanément indisponibles. Utilise Wi-Fi / LAN ou Local !")
 			return
 		_lobby_busy = true
 		_salon_create_btn.disabled = true
@@ -1209,10 +1234,10 @@ func _refresh_create_salon() -> void:
 	if _salon_net_status_lbl != null:
 		if _salon_net_mode == "supabase":
 			if SupabaseClient.is_configured():
-				_salon_net_status_lbl.text = "🟢 Serveur Cloud Supabase prêt — Code & QR Code valables partout sur Internet !"
+				_salon_net_status_lbl.text = "✓ Serveurs MAWA en ligne prêts — Code & QR Code valables partout sur Internet !"
 				UITheme.apply_label_style(_salon_net_status_lbl, 13, Color(0.55, 1.0, 0.72), false, 2)
 			else:
-				_salon_net_status_lbl.text = "⚠ Serveur Supabase non configuré — clique sur « ⚙ SERVEUR SUPABASE » (ou choisis Wi-Fi / LAN)."
+				_salon_net_status_lbl.text = "⚠ Serveurs en ligne momentanément indisponibles — modes Wi-Fi / LAN et Local prêts."
 				UITheme.apply_label_style(_salon_net_status_lbl, 13, Color(1.0, 0.84, 0.44), false, 2)
 		elif _salon_net_mode == "lan":
 			var lan_ip := LanRelayTransport.detect_lan_ipv4()
@@ -1224,13 +1249,16 @@ func _refresh_create_salon() -> void:
 
 	if _salon_code_lbl != null:
 		if _salon_net_mode == "supabase":
-			_salon_code_lbl.text = "☁ Cloud Supabase"
+			var is_reg := (SupabaseClient != null and SupabaseClient.is_registered_account and SupabaseClient.has_valid_session())
+			_salon_code_lbl.text = ("✓ " + GameState.get_player_pseudo()) if is_reg else "🌐 Mode En Ligne"
 		elif _salon_net_mode == "lan":
 			_salon_code_lbl.text = "📡 IP : %s" % LanRelayTransport.detect_lan_ipv4()
 		else:
 			_salon_code_lbl.text = "🤖 Mode Local"
-	if _salon_cloud_cfg_btn != null:
-		_salon_cloud_cfg_btn.visible = (_salon_net_mode == "supabase")
+	if _salon_account_btn != null:
+		_salon_account_btn.visible = (_salon_net_mode == "supabase")
+		var is_reg2 := (SupabaseClient != null and SupabaseClient.is_registered_account and SupabaseClient.has_valid_session())
+		_salon_account_btn.text = "✓ MON COMPTE" if is_reg2 else "👤 CRÉER COMPTE"
 	if _salon_create_btn != null and not _lobby_busy:
 		if _salon_net_mode == "supabase":
 			_salon_create_btn.text = "🌐 HÉBERGER UN SALON EN LIGNE"
@@ -1424,17 +1452,6 @@ func _build_join_salon_view() -> Control:
 	)
 	jbtns.add_child(_join_btn)
 
-	var cfg_link_btn := Button.new()
-	cfg_link_btn.text = "⚙ Configurer Serveur Cloud (Supabase)"
-	cfg_link_btn.custom_minimum_size = Vector2(290, 38)
-	cfg_link_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	UITheme.style_purple_button(cfg_link_btn, 13, 16)
-	cfg_link_btn.pressed.connect(func():
-		AudioManager.play_sfx("click")
-		_cloud_config_modal.open_modal()
-	)
-	cv.add_child(cfg_link_btn)
-
 	# Middle OU badge
 	var ou_pill := PanelContainer.new()
 	ou_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -1548,8 +1565,6 @@ func _submit_join_salon(raw_text: String) -> void:
 
 	if not bool(res.get("ok", false)):
 		_show_join_error(str(res.get("error", "Impossible de rejoindre le salon.")))
-		if bool(res.get("needs_config", false)):
-			_cloud_config_modal.open_modal()
 		return
 
 	_lobby_return_view = ScreenView.HOME

@@ -2332,6 +2332,49 @@ func save_player_profile() -> void:
 	sync_profile_to_slot0()
 	PillowfortStorage.set_value("player_profile", player_profile.duplicate(true))
 
+func sync_profile_to_cloud_now() -> Dictionary:
+	var supa := get_node_or_null("/root/SupabaseClient")
+	if supa == null or not supa.call("is_configured"):
+		return {"ok": false, "error": "Serveur hors-ligne."}
+	var payload := {
+		"pseudo": get_player_pseudo(),
+		"avatar_index": int(player_profile.get("avatar_index", 0)),
+		"mawa_coins": get_mawa_coins(),
+		"xp": int(player_profile.get("xp", 250)),
+		"trophies": int(ranked_profile.get("trophies", 120)),
+		"equipped_cosmetics": CustomizationCatalog.serialize_loadout(get_equipped_cosmetics()),
+		"saved_looks": get_saved_looks(),
+		"hero_mastery": player_profile.get("hero_mastery", {}),
+		"daily_spin_date": str(player_profile.get("daily_spin_date", "")),
+	}
+	return await supa.call("sync_cloud_profile", payload)
+
+func apply_cloud_profile(row: Dictionary) -> void:
+	if row.is_empty():
+		return
+	var ps := str(row.get("pseudo", "")).strip_edges()
+	if not ps.is_empty():
+		player_profile["pseudo"] = ps
+	if row.has("avatar_index"):
+		player_profile["avatar_index"] = posmod(int(row["avatar_index"]), CHARACTERS.size())
+	if row.has("mawa_coins"):
+		player_profile["mawa_coins"] = maxi(0, int(row["mawa_coins"]))
+	if row.has("xp"):
+		player_profile["xp"] = maxi(0, int(row["xp"]))
+	if row.has("trophies"):
+		ranked_profile["trophies"] = maxi(0, int(row["trophies"]))
+		save_ranked_profile()
+	if row.get("equipped_cosmetics") is Dictionary and not (row["equipped_cosmetics"] as Dictionary).is_empty():
+		player_profile["equipped_cosmetics"] = CustomizationCatalog.serialize_loadout(CustomizationCatalog.normalize_loadout(row["equipped_cosmetics"]))
+	if row.get("saved_looks") is Array and not (row["saved_looks"] as Array).is_empty():
+		player_profile["saved_looks"] = row["saved_looks"]
+	if row.get("hero_mastery") is Dictionary:
+		player_profile["hero_mastery"] = row["hero_mastery"]
+	if row.has("daily_spin_date"):
+		player_profile["daily_spin_date"] = str(row["daily_spin_date"])
+	save_player_profile()
+	profile_loaded.emit()
+
 func get_player_pseudo() -> String:
 	var ps := str(player_profile.get("pseudo", "BlueMaster")).strip_edges()
 	return ps if not ps.is_empty() else "BlueMaster"

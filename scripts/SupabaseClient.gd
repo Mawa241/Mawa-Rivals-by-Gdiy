@@ -3,14 +3,15 @@ extends Node
 # ==============================================================================
 # MAWA RIVALS — NATIVE GODOT 4.5.2 SUPABASE CLIENT (AUTH + REST + REALTIME WS)
 # - Zero hardcoded secrets or service_role keys!
-# - Loads URL + Publishable Key from user://supabase_config.json,
-#   res://config/supabase_config.json, or ENV (MAWA_SUPABASE_URL / KEY).
-# - Anonymous Auth (POST /auth/v1/signup {}) -> genuine auth.uid() JWT for RLS.
-# - Phoenix Channels v1.0.0 WebSocket with Broadcast, Presence, 25s heartbeat &
-#   exponential backoff auto-reconnection.
+# - Admin-provisioned config ONLY: loads URL + Publishable Key from
+#   res://config/supabase_config.json (generated via ADMIN_CONFIGURER_CLES.bat),
+#   local admin .env (public keys only), or OS ENV (MAWA_SUPABASE_URL / KEY).
+# - Supports real Player Accounts (Email + Password) AND Guest Device JWTs for
+#   strict RLS across rooms, profiles & Phoenix Realtime WebSocket channels.
 # ==============================================================================
 
 signal config_changed
+signal auth_state_changed
 signal realtime_connected
 signal realtime_disconnected(reason: String)
 signal channel_joined(topic: String)
@@ -18,8 +19,8 @@ signal channel_error(topic: String, reason: String)
 signal broadcast_received(topic: String, event_name: String, payload: Dictionary)
 signal presence_updated(topic: String, online_keys: Array[String], state_map: Dictionary)
 
-const CONFIG_USER_PATH := "user://supabase_config.json"
 const CONFIG_RES_PATH := "res://config/supabase_config.json"
+const ADMIN_ENV_PATH := "res://.env"
 const SESSION_USER_PATH := "user://supabase_session.json"
 
 const HEARTBEAT_INTERVAL_SEC := 25.0
@@ -29,11 +30,13 @@ const RECONNECT_MAX_SEC := 16.0
 var project_url: String = ""
 var publishable_key: String = ""
 
-# Authenticated session (Anonymous or Auto-Confirmed Guest Device JWT)
+# Authenticated session (Player Account or Auto-Confirmed Guest Device JWT)
 var access_token: String = ""
 var refresh_token: String = ""
 var user_id: String = ""
 var token_expires_at: int = 0
+var account_email: String = ""
+var is_registered_account: bool = false
 var _guest_email: String = ""
 var _guest_password: String = ""
 var _auth_in_progress: bool = false
@@ -101,75 +104,77 @@ func _process(delta: float) -> void:
 			connect_realtime()
 
 # ==============================================================================
-# CONFIGURATION MANAGEMENT (ZERO HARDCODED SECRETS)
+# ADMIN-PROVISIONED CONFIGURATION (ZERO PLAYER SERVER CONFIG / ZERO SECRETS)
 # ==============================================================================
+
+func _read_admin_dotenv_public_keys() -> Dictionary:
+	# Local PC dev convenience: reads ONLY the 2 public client keys from .env,
+	# strictly ignoring service_role / db_password / all other admin secrets!
+	if not FileAccess.file_exists(ADMIN_ENV_PATH):
+		return {}
+	var f := FileAccess.open(ADMIN_ENV_PATH, FileAccess.READ)
+	if f == null:
+		return {}
+	var out := {}
+	while not f.eof_reached():
+		var line := f.get_line().strip_edges()
+		if line.is_empty() or line.begins_with("#") or not ("=" in line):
+			continue
+		var eq := line.find("=")
+		var k := line.left(eq).strip_edges()
+		var v := line.substr(eq + 1).strip_edges().trim_prefix("\"").trim_suffix("\"").trim_prefix("'").trim_suffix("'")
+		if k == "MAWA_SUPABASE_URL":
+			out["url"] = _normalize_url(v)
+		elif k == "MAWA_SUPABASE_PUBLISHABLE_KEY":
+			out["publishable_key"] = v
+	f.close()
+	return out
 
 func load_config() -> void:
 	project_url = ""
 	publishable_key = ""
-	# 1. User-saved config (in-game Cloud Server setup modal)
-	if FileAccess.file_exists(CONFIG_USER_PATH):
-		var parsed := _read_json_file(CONFIG_USER_PATH)
+	# 1. Admin-generated build config (res://config/supabase_config.json, gitignored)
+	if FileAccess.file_exists(CONFIG_RES_PATH):
+		var parsed := _read_json_file(CONFIG_RES_PATH)
 		if not parsed.is_empty():
 			project_url = _normalize_url(str(parsed.get("url", "")))
 			publishable_key = str(parsed.get("publishable_key", parsed.get("anon_key", ""))).strip_edges()
-	# 2. Local developer config file (gitignored)
-	if (project_url.is_empty() or publishable_key.is_empty()) and FileAccess.file_exists(CONFIG_RES_PATH):
-		var parsed2 := _read_json_file(CONFIG_RES_PATH)
-		if not parsed2.is_empty():
-			if project_url.is_empty():
-				project_url = _normalize_url(str(parsed2.get("url", "")))
-			if publishable_key.is_empty():
-				publishable_key = str(parsed2.get("publishable_key", parsed2.get("anon_key", ""))).strip_edges()
-	# 3. Environment variables
+	# 2. Local admin .env (ONLY reads MAWA_SUPABASE_URL & MAWA_SUPABASE_PUBLISHABLE_KEY)
+	if project_url.is_empty() or publishable_key.is_empty():
+		var env_d := _read_admin_dotenv_public_keys()
+		if project_url.is_empty():
+			project_url = str(env_d.get("url", ""))
+		if publishable_key.is_empty():
+			publishable_key = str(env_d.get("publishable_key", ""))
+	# 3. OS Environment variables (CI / production builds)
 	if project_url.is_empty():
 		project_url = _normalize_url(OS.get_environment("MAWA_SUPABASE_URL"))
 	if publishable_key.is_empty():
 		publishable_key = OS.get_environment("MAWA_SUPABASE_PUBLISHABLE_KEY").strip_edges()
+	# Hard security guard: NEVER allow a secret/service_role key in the game client!
+	if is_key_forbidden(publishable_key):
+		push_error("SECURITY BLOCK: Refusing secret/service_role key in client build!")
+		publishable_key = ""
 
 func is_configured() -> bool:
-	return not project_url.is_empty() and not publishable_key.is_empty() and project_url.begins_with("https://")
+	return not project_url.is_empty() and not publishable_key.is_empty() and project_url.begins_with("https://") and not is_key_forbidden(publishable_key)
 
 func is_key_forbidden(raw_key: String) -> bool:
-	var low := raw_key.strip_edges().to_lower()
-	return low.begins_with("sb_secret_") or ("service_role" in low)
-
-func save_config(url: String, key: String) -> Dictionary:
-	var clean_url := _normalize_url(url)
-	var clean_key := key.strip_edges()
-	if clean_url.is_empty() or not clean_url.begins_with("https://"):
-		return {"ok": false, "error": "URL invalide (doit commencer par https://xxx.supabase.co)."}
-	if clean_key.is_empty() or clean_key.length() < 16:
-		return {"ok": false, "error": "Clé Publishable invalide ou trop courte."}
-	if is_key_forbidden(clean_key):
-		return {"ok": false, "error": "SÉCURITÉ : N'utilise JAMAIS une clé secrète / service_role ! Utilise uniquement la clé Publishable (sb_publishable_...)."}
-
-	var url_changed := (clean_url != project_url) or (clean_key != publishable_key)
-	project_url = clean_url
-	publishable_key = clean_key
-
-	var f := FileAccess.open(CONFIG_USER_PATH, FileAccess.WRITE)
-	if f != null:
-		f.store_string(JSON.stringify({
-			"url": project_url,
-			"publishable_key": publishable_key,
-		}, "\t"))
-		f.close()
-
-	if url_changed:
-		clear_session()
-		disconnect_realtime()
-	config_changed.emit()
-	return {"ok": true}
-
-func clear_config() -> void:
-	project_url = ""
-	publishable_key = ""
-	clear_session()
-	disconnect_realtime()
-	if FileAccess.file_exists(CONFIG_USER_PATH):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(CONFIG_USER_PATH))
-	config_changed.emit()
+	var trimmed := raw_key.strip_edges()
+	var low := trimmed.to_lower()
+	if low.begins_with("sb_secret_") or ("service_role" in low):
+		return true
+	# Also inspect legacy JWT payload (header.payload.signature) to reject service_role JWTs!
+	var parts := trimmed.split(".")
+	if parts.size() == 3 and parts[0].begins_with("eyJ"):
+		var b64 := parts[1].replace("-", "+").replace("_", "/")
+		while b64.length() % 4 != 0:
+			b64 += "="
+		var raw_bytes := Marshalls.base64_to_raw(b64)
+		var decoded := raw_bytes.get_string_from_utf8().to_lower()
+		if "service_role" in decoded:
+			return true
+	return false
 
 func _normalize_url(raw: String) -> String:
 	var u := raw.strip_edges()
@@ -201,6 +206,8 @@ func clear_session() -> void:
 	refresh_token = ""
 	user_id = ""
 	token_expires_at = 0
+	account_email = ""
+	is_registered_account = false
 	if FileAccess.file_exists(SESSION_USER_PATH):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(SESSION_USER_PATH))
 
@@ -214,6 +221,8 @@ func _load_session() -> void:
 	refresh_token = str(d.get("refresh_token", ""))
 	user_id = str(d.get("user_id", ""))
 	token_expires_at = int(d.get("expires_at", 0))
+	account_email = str(d.get("account_email", ""))
+	is_registered_account = bool(d.get("is_registered_account", false))
 	_guest_email = str(d.get("guest_email", ""))
 	_guest_password = str(d.get("guest_password", ""))
 
@@ -226,10 +235,67 @@ func _save_session() -> void:
 			"refresh_token": refresh_token,
 			"user_id": user_id,
 			"expires_at": token_expires_at,
+			"account_email": account_email,
+			"is_registered_account": is_registered_account,
 			"guest_email": _guest_email,
 			"guest_password": _guest_password,
 		}))
 		f.close()
+
+func register_account(email: String, password: String, pseudo: String) -> Dictionary:
+	if not is_configured():
+		return {"ok": false, "error": "Serveurs en ligne temporairement indisponibles."}
+	var res := await _http_json(
+		HTTPClient.METHOD_POST,
+		project_url + "/auth/v1/signup",
+		{"email": email.strip_edges().to_lower(), "password": password, "data": {"pseudo": pseudo.strip_edges().left(24)}},
+		false
+	)
+	if not bool(res.get("ok", false)):
+		var err := str(res.get("error", "Impossible de créer le compte."))
+		if "already registered" in err.to_lower():
+			err = "Un compte existe déjà avec cet e-mail. Utilise « Se connecter » !"
+		return {"ok": false, "error": err}
+	if not _apply_auth_response(res.get("data", {})):
+		return {"ok": false, "error": "Compte créé ! Vérifie ta boîte e-mail puis connecte-toi."}
+	account_email = email.strip_edges().to_lower()
+	is_registered_account = true
+	_save_session()
+	_push_updated_token_to_channels()
+	auth_state_changed.emit()
+	return {"ok": true, "user_id": user_id, "email": account_email}
+
+func sign_in_account(email: String, password: String) -> Dictionary:
+	if not is_configured():
+		return {"ok": false, "error": "Serveurs en ligne temporairement indisponibles."}
+	var res := await _http_json(
+		HTTPClient.METHOD_POST,
+		project_url + "/auth/v1/token?grant_type=password",
+		{"email": email.strip_edges().to_lower(), "password": password},
+		false
+	)
+	if not bool(res.get("ok", false)) or not _apply_auth_response(res.get("data", {})):
+		return {"ok": false, "error": "E-mail ou mot de passe incorrect."}
+	account_email = email.strip_edges().to_lower()
+	is_registered_account = true
+	_save_session()
+	_push_updated_token_to_channels()
+	auth_state_changed.emit()
+	return {"ok": true, "user_id": user_id, "email": account_email}
+
+func sign_out_account() -> void:
+	clear_session()
+	disconnect_realtime()
+	auth_state_changed.emit()
+
+func fetch_cloud_profile() -> Dictionary:
+	if not is_configured() or user_id.is_empty():
+		return {"ok": false, "profile": {}}
+	var res := await rest_select("mawa_profiles", "id=eq.%s&limit=1" % user_id.uri_encode())
+	if not bool(res.get("ok", false)) or not (res.get("data") is Array):
+		return {"ok": false, "profile": {}}
+	var arr: Array = res["data"]
+	return {"ok": true, "profile": arr[0] if (not arr.is_empty() and arr[0] is Dictionary) else {}}
 
 func _ensure_guest_credentials() -> void:
 	if not _guest_email.is_empty() and not _guest_password.is_empty():
@@ -243,7 +309,8 @@ func _ensure_guest_credentials() -> void:
 
 func ensure_authenticated() -> Dictionary:
 	if not is_configured():
-		return {"ok": false, "error": "Serveur Supabase non configuré."}
+		push_warning("[MAWA Admin] Configuration backend absente (lance ADMIN_CONFIGURER_CLES.bat).")
+		return {"ok": false, "error": "Serveurs en ligne MAWA RIVALS temporairement indisponibles."}
 	if has_valid_session():
 		return {"ok": true, "user_id": user_id}
 	if _auth_in_progress:
@@ -264,6 +331,10 @@ func ensure_authenticated() -> Dictionary:
 			_auth_in_progress = false
 			_push_updated_token_to_channels()
 			return {"ok": true, "user_id": user_id}
+		elif is_registered_account:
+			is_registered_account = false
+			account_email = ""
+			auth_state_changed.emit()
 
 	# 2. If this device already has a persisted guest account, sign back in directly
 	if not _guest_email.is_empty() and not _guest_password.is_empty():
@@ -304,14 +375,13 @@ func ensure_authenticated() -> Dictionary:
 		return {"ok": true, "user_id": user_id}
 
 	_auth_in_progress = false
-	var err_msg := str(guest_res.get("error", anon_res.get("error", "Échec d'authentification Supabase.")))
-	if "anonymous" in err_msg.to_lower() or int(anon_res.get("status", 0)) == 422:
-		err_msg = "Active « Anonymous Sign-Ins » (ou Auto-Confirm Email) dans Supabase Authentication."
-	return {"ok": false, "error": err_msg, "status": int(guest_res.get("status", 0))}
+	var raw_err := str(guest_res.get("error", anon_res.get("error", "Auth failure")))
+	push_warning("[MAWA Admin] Echec auth en ligne: %s" % raw_err)
+	return {"ok": false, "error": "Connexion au service en ligne impossible. Réessaie dans un instant.", "status": int(guest_res.get("status", 0))}
 
 func sync_cloud_profile(profile_data: Dictionary) -> Dictionary:
 	if not is_configured():
-		return {"ok": false, "error": "Supabase non configuré."}
+		return {"ok": false, "error": "Serveurs en ligne temporairement indisponibles."}
 	var auth := await ensure_authenticated()
 	if not bool(auth.get("ok", false)):
 		return auth
