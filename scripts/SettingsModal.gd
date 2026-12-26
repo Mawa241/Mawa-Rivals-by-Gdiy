@@ -6,8 +6,16 @@ signal account_requested
 signal rules_requested
 
 var _sound_btn: Button
+var _master_slider: HSlider
+var _master_pct: Label
 var _music_slider: HSlider
+var _music_pct: Label
 var _sfx_slider: HSlider
+var _sfx_pct: Label
+var _amb_slider: HSlider
+var _amb_pct: Label
+var _voice_slider: HSlider
+var _voice_pct: Label
 var _vib_btn: Button
 var _lang_btn: Button
 var _notif_inv_btn: Button
@@ -115,47 +123,58 @@ func _build() -> void:
 		_sync_from_state()
 	)
 
-	# Music slider
-	var m_row := HBoxContainer.new()
-	m_row.add_theme_constant_override("separation", 10)
-	lv.add_child(m_row)
-	var ml := Label.new()
-	ml.text = "Musique"
-	ml.custom_minimum_size = Vector2(100, 0)
-	UITheme.apply_label_style(ml, 14, Color.WHITE, false, 2)
-	m_row.add_child(ml)
-	_music_slider = HSlider.new()
-	_music_slider.min_value = 0.0
-	_music_slider.max_value = 1.0
-	_music_slider.step = 0.05
-	_music_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_music_slider.value_changed.connect(func(v: float):
-		GameState.music_volume = v
-		GameState.app_settings["music_volume"] = v
+	# 5-channel studio audio mixer: Master / Music / SFX / World Ambience / Character Voices
+	var master_ui := _add_slider_row(lv, "Volume général", func(v: float):
+		GameState.master_volume = v
+		GameState.app_settings["master_volume"] = v
+		if _master_pct != null:
+			_master_pct.text = "%d%%" % roundi(v * 100.0)
 		AudioManager.apply_audio_settings()
 	)
-	m_row.add_child(_music_slider)
+	_master_slider = master_ui["slider"] as HSlider
+	_master_pct = master_ui["pct"] as Label
 
-	# SFX slider
-	var s_row := HBoxContainer.new()
-	s_row.add_theme_constant_override("separation", 10)
-	lv.add_child(s_row)
-	var sl := Label.new()
-	sl.text = "Effets"
-	sl.custom_minimum_size = Vector2(100, 0)
-	UITheme.apply_label_style(sl, 14, Color.WHITE, false, 2)
-	s_row.add_child(sl)
-	_sfx_slider = HSlider.new()
-	_sfx_slider.min_value = 0.0
-	_sfx_slider.max_value = 1.0
-	_sfx_slider.step = 0.05
-	_sfx_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_sfx_slider.value_changed.connect(func(v: float):
+	var music_ui := _add_slider_row(lv, "Musique", func(v: float):
+		GameState.music_volume = v
+		GameState.app_settings["music_volume"] = v
+		if _music_pct != null:
+			_music_pct.text = "%d%%" % roundi(v * 100.0)
+		AudioManager.apply_audio_settings()
+	)
+	_music_slider = music_ui["slider"] as HSlider
+	_music_pct = music_ui["pct"] as Label
+
+	var sfx_ui := _add_slider_row(lv, "Effets (SFX)", func(v: float):
 		GameState.sfx_volume = v
 		GameState.app_settings["sfx_volume"] = v
+		if _sfx_pct != null:
+			_sfx_pct.text = "%d%%" % roundi(v * 100.0)
 		AudioManager.play_sfx("click", 0.0)
 	)
-	s_row.add_child(_sfx_slider)
+	_sfx_slider = sfx_ui["slider"] as HSlider
+	_sfx_pct = sfx_ui["pct"] as Label
+
+	var amb_ui := _add_slider_row(lv, "Ambiance", func(v: float):
+		GameState.ambience_volume = v
+		GameState.app_settings["ambience_volume"] = v
+		if _amb_pct != null:
+			_amb_pct.text = "%d%%" % roundi(v * 100.0)
+		AudioManager.apply_audio_settings()
+	)
+	_amb_slider = amb_ui["slider"] as HSlider
+	_amb_pct = amb_ui["pct"] as Label
+
+	var voice_ui := _add_slider_row(lv, "Voix persos", func(v: float):
+		GameState.voice_volume = v
+		GameState.app_settings["voice_volume"] = v
+		if _voice_pct != null:
+			_voice_pct.text = "%d%%" % roundi(v * 100.0)
+	)
+	_voice_slider = voice_ui["slider"] as HSlider
+	_voice_pct = voice_ui["pct"] as Label
+	_voice_slider.drag_ended.connect(func(_changed: bool):
+		AudioManager.play_gibberish("bleu", "happy")
+	)
 
 	# Vibrations toggle
 	_vib_btn = _add_toggle_row(lv, "Vibrations", func():
@@ -390,6 +409,34 @@ func _build() -> void:
 	)
 	btn_row.add_child(_save_btn)
 
+func _add_slider_row(parent: VBoxContainer, label_txt: String, on_change: Callable) -> Dictionary:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	parent.add_child(row)
+
+	var lbl := Label.new()
+	lbl.text = label_txt
+	lbl.custom_minimum_size = Vector2(118, 0)
+	UITheme.apply_label_style(lbl, 13, Color.WHITE, false, 2)
+	row.add_child(lbl)
+
+	var sl := HSlider.new()
+	sl.min_value = 0.0
+	sl.max_value = 1.0
+	sl.step = 0.02
+	sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sl.value_changed.connect(on_change)
+	row.add_child(sl)
+
+	var pct := Label.new()
+	pct.text = "100%"
+	pct.custom_minimum_size = Vector2(40, 0)
+	pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	UITheme.apply_label_style(pct, 12, Color(0.80, 0.94, 1.0), true, 1)
+	row.add_child(pct)
+	return {"slider": sl, "pct": pct}
+
 func _add_toggle_row(parent: VBoxContainer, label_txt: String, on_press: Callable) -> Button:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
@@ -412,8 +459,16 @@ func _add_toggle_row(parent: VBoxContainer, label_txt: String, on_press: Callabl
 
 func _sync_from_state() -> void:
 	UITheme.style_toggle_button(_sound_btn, GameState.sound_enabled, "ON", "OFF", 13)
+	_master_slider.set_value_no_signal(GameState.master_volume)
+	_master_pct.text = "%d%%" % roundi(GameState.master_volume * 100.0)
 	_music_slider.set_value_no_signal(GameState.music_volume)
+	_music_pct.text = "%d%%" % roundi(GameState.music_volume * 100.0)
 	_sfx_slider.set_value_no_signal(GameState.sfx_volume)
+	_sfx_pct.text = "%d%%" % roundi(GameState.sfx_volume * 100.0)
+	_amb_slider.set_value_no_signal(GameState.ambience_volume)
+	_amb_pct.text = "%d%%" % roundi(GameState.ambience_volume * 100.0)
+	_voice_slider.set_value_no_signal(GameState.voice_volume)
+	_voice_pct.text = "%d%%" % roundi(GameState.voice_volume * 100.0)
 	UITheme.style_toggle_button(_vib_btn, bool(GameState.app_settings.get("vibrations", true)), "ON", "OFF", 13)
 	_lang_btn.text = str(GameState.app_settings.get("language", "Français"))
 	UITheme.style_cyan_button(_lang_btn, 13, 14)

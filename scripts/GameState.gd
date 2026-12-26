@@ -1895,10 +1895,13 @@ const DEFAULT_PLAYER_PROFILE: Dictionary = {
 }
 
 const DEFAULT_APP_SETTINGS: Dictionary = {
-	"schemaVersion": 2,
+	"schemaVersion": 3,
 	"sound_enabled": true,
-	"music_volume": 0.70,
-	"sfx_volume": 0.85,
+	"master_volume": 0.88,
+	"music_volume": 0.78,
+	"sfx_volume": 0.82,
+	"ambience_volume": 0.65,
+	"voice_volume": 0.42,
 	"vibrations": true,
 	"language": "Français",
 	"notif_invites": true,
@@ -1971,8 +1974,11 @@ var _unsub_auto_save: Callable
 
 # Audio & dialogue settings (mirrored with app_settings for full backward compatibility)
 var sound_enabled: bool = true
-var music_volume: float = 0.70
-var sfx_volume: float = 0.85
+var master_volume: float = 0.88
+var music_volume: float = 0.78
+var sfx_volume: float = 0.82
+var ambience_volume: float = 0.65
+var voice_volume: float = 0.42
 var chatter_level: String = "equilibre"
 var character_voices_enabled: bool = true
 
@@ -2129,10 +2135,16 @@ func _load_profiles() -> void:
 	if sres.get("ok", false) and sres.get("data") is Dictionary:
 		var sraw: Dictionary = sres["data"]
 		sdata["sound_enabled"] = bool(sraw.get("sound_enabled", true))
-		var mv = sraw.get("music_volume", 0.70)
-		sdata["music_volume"] = clampf(float(mv) if (mv is int or mv is float) and not is_nan(float(mv)) else 0.70, 0.0, 1.0)
-		var sv = sraw.get("sfx_volume", 0.85)
-		sdata["sfx_volume"] = clampf(float(sv) if (sv is int or sv is float) and not is_nan(float(sv)) else 0.85, 0.0, 1.0)
+		var msv = sraw.get("master_volume", 0.88)
+		sdata["master_volume"] = clampf(float(msv) if (msv is int or msv is float) and not is_nan(float(msv)) else 0.88, 0.0, 1.0)
+		var mv = sraw.get("music_volume", 0.78)
+		sdata["music_volume"] = clampf(float(mv) if (mv is int or mv is float) and not is_nan(float(mv)) else 0.78, 0.0, 1.0)
+		var sv = sraw.get("sfx_volume", 0.82)
+		sdata["sfx_volume"] = clampf(float(sv) if (sv is int or sv is float) and not is_nan(float(sv)) else 0.82, 0.0, 1.0)
+		var av = sraw.get("ambience_volume", 0.65)
+		sdata["ambience_volume"] = clampf(float(av) if (av is int or av is float) and not is_nan(float(av)) else 0.65, 0.0, 1.0)
+		var vv = sraw.get("voice_volume", 0.42)
+		sdata["voice_volume"] = clampf(float(vv) if (vv is int or vv is float) and not is_nan(float(vv)) else 0.42, 0.0, 1.0)
 		sdata["vibrations"] = bool(sraw.get("vibrations", true))
 		var lang := str(sraw.get("language", "Français"))
 		if lang in ["Français", "English", "Español"]:
@@ -2178,8 +2190,11 @@ func _load_profiles() -> void:
 
 func _sync_audio_from_settings() -> void:
 	sound_enabled = bool(app_settings.get("sound_enabled", true))
-	music_volume = float(app_settings.get("music_volume", 0.70))
-	sfx_volume = float(app_settings.get("sfx_volume", 0.85))
+	master_volume = float(app_settings.get("master_volume", 0.88))
+	music_volume = float(app_settings.get("music_volume", 0.78))
+	sfx_volume = float(app_settings.get("sfx_volume", 0.82))
+	ambience_volume = float(app_settings.get("ambience_volume", 0.65))
+	voice_volume = float(app_settings.get("voice_volume", 0.42))
 	chatter_level = str(app_settings.get("chatter_level", "equilibre"))
 	if not (chatter_level in ["discret", "equilibre", "tres_bavard"]):
 		chatter_level = "equilibre"
@@ -2190,8 +2205,11 @@ func _sync_audio_from_settings() -> void:
 
 func save_app_settings() -> void:
 	app_settings["sound_enabled"] = sound_enabled
+	app_settings["master_volume"] = master_volume
 	app_settings["music_volume"] = music_volume
 	app_settings["sfx_volume"] = sfx_volume
+	app_settings["ambience_volume"] = ambience_volume
+	app_settings["voice_volume"] = voice_volume
 	app_settings["chatter_level"] = chatter_level
 	app_settings["character_voices"] = character_voices_enabled
 	app_settings["bot_difficulty"] = bot_difficulty

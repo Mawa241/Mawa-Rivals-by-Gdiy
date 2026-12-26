@@ -263,7 +263,7 @@ static func _pick_best_dynamite_tile(logic: BoardLogic, bot_id: int, leader_id: 
 			best_tile = tile
 	return best_tile
 
-static func choose_action(logic: BoardLogic, bot_id: int) -> Dictionary:
+static func choose_action(logic: BoardLogic, bot_id: int, team_directive: String = "") -> Dictionary:
 	var bot := logic.players[bot_id]
 	var diff := _get_diff_profile(bot)
 	var diff_skill: float = float(diff.get("skill", 0.86))
@@ -277,11 +277,43 @@ static func choose_action(logic: BoardLogic, bot_id: int) -> Dictionary:
 	var trap_ch := clampf(float(bot.get("trap_chance", 0.82)) * trap_mult, 0.45, 0.99)
 	var skill := clampf(lerpf(float(bot.get("ai_skill", 0.86)), diff_skill, 0.78), 0.30, 1.0)
 
+	# --- 2v2 TEAM TACTICAL ROLE & DIRECTIVE ENGINE ---
+	var ally_id := logic.get_ally_id(bot_id)
+	var ally_active := (ally_id >= 0 and not logic.is_player_finished(ally_id))
+	var ally_dist := logic.shortest_distance_to_goal(ally_id) if ally_active else 99
+	var team_role := "solo" # "runner", "blocker", "support", "bonus"
+	if ally_active:
+		match team_directive:
+			"attack":
+				team_role = "runner"
+				wall_aggr *= 0.42
+				trap_ch *= 0.65
+			"block":
+				team_role = "blocker"
+				wall_aggr = clampf(wall_aggr * 1.48, 0.72, 0.99)
+				trap_ch = clampf(trap_ch * 1.32, 0.75, 0.99)
+			"cover":
+				team_role = "support"
+				wall_aggr = clampf(wall_aggr * 1.30, 0.68, 0.98)
+				trap_ch = clampf(trap_ch * 1.38, 0.78, 0.99)
+			"bonus":
+				team_role = "bonus"
+				wall_aggr *= 0.58
+			_:
+				# Autonomous team role split: closer ally sprints ("runner"), trailing ally covers & blocks ("blocker")!
+				if ally_dist < my_dist:
+					team_role = "blocker"
+					wall_aggr = clampf(wall_aggr * 1.32, 0.62, 0.98)
+					trap_ch = clampf(trap_ch * 1.24, 0.68, 0.99)
+				else:
+					team_role = "runner"
+					wall_aggr *= 0.72
+
 	# 1. Immediate winning move ALWAYS takes priority!
 	var valid_moves := logic.get_valid_moves(bot_id, true)
 	for m in valid_moves:
 		if logic.is_goal_tile(bot_id, m):
-			return {"type": "move", "target": m}
+			return {"type": "move", "target": m, "team_intent": "finish_win" if ally_active else ""}
 
 	# Identify the leading OBSERVABLE unfinished ENEMY (2v2 allies NEVER targeted; invisible ninjas NEVER leaked!)
 	var leader_id := -1
@@ -329,14 +361,14 @@ static func choose_action(logic: BoardLogic, bot_id: int) -> Dictionary:
 					if not best_wall.is_empty():
 						return {"type": "power", "power_index": p_idx, "power_id": "hammer", "wall": best_wall}
 			elif pid == "laser_wall" and leader_id >= 0 and leader_path.size() >= 2:
-				if leader_dist <= 5 or randf() < wall_aggr:
+				if leader_dist <= 5 or team_role in ["blocker", "support"] or randf() < wall_aggr:
 					var lw := _find_best_wall_for_target(logic, bot_id, leader_id, leader_dist, leader_path, my_dist, true, use_depth2)
 					if not lw.is_empty():
-						return {"type": "power", "power_index": p_idx, "power_id": "laser_wall", "wx": lw["wx"], "wy": lw["wy"], "horizontal": lw["horizontal"]}
+						return {"type": "power", "power_index": p_idx, "power_id": "laser_wall", "wx": lw["wx"], "wy": lw["wy"], "horizontal": lw["horizontal"], "team_intent": "cover_ally_wall" if ally_active else "", "target_rival_id": leader_id}
 			elif pid == "dynamite" and (leader_dist <= 4 or randf() < trap_ch):
 				var dyn_t := _pick_best_dynamite_tile(logic, bot_id, leader_id, my_path)
 				if dyn_t != Vector2i(-1, -1):
-					return {"type": "power", "power_index": p_idx, "power_id": "dynamite", "tile": dyn_t}
+					return {"type": "power", "power_index": p_idx, "power_id": "dynamite", "tile": dyn_t, "team_intent": "blast_for_team" if ally_active else "", "target_rival_id": leader_id}
 			elif pid == "swap" and leader_id >= 0:
 				if logic.can_swap_with_rival(bot_id, leader_id)["ok"]:
 					var rival_pos: Vector2i = logic.players[leader_id]["pos"]
@@ -345,12 +377,12 @@ static func choose_action(logic: BoardLogic, bot_id: int) -> Dictionary:
 					var swapped_dist := logic.shortest_distance_to_goal(bot_id)
 					bot["pos"] = old_pos
 					if swapped_dist >= 0 and (swapped_dist + 2 <= my_dist or (leader_dist <= 2 and swapped_dist <= my_dist)):
-						return {"type": "power", "power_index": p_idx, "power_id": "swap", "rival_id": leader_id}
+						return {"type": "power", "power_index": p_idx, "power_id": "swap", "rival_id": leader_id, "team_intent": "clutch_swap" if ally_active else "", "target_rival_id": leader_id}
 			elif pid == "ninja" and int(bot["stealth_turns"]) <= 0:
 				var near_turrets := not logic.get_turrets_in_range(bot["pos"], bot_id).is_empty()
-				if near_turrets or my_dist <= 4 or randf() < (0.68 if use_depth2 else 0.50):
-					return {"type": "power", "power_index": p_idx, "power_id": "ninja"}
-			elif (pid == "banana" or pid == "blackhole" or pid == "turret") and (leader_dist <= 5 or randf() < trap_ch):
+				if near_turrets or my_dist <= 4 or team_role == "runner" or randf() < (0.68 if use_depth2 else 0.50):
+					return {"type": "power", "power_index": p_idx, "power_id": "ninja", "team_intent": "stealth_flank" if ally_active else ""}
+			elif (pid == "banana" or pid == "blackhole" or pid == "turret") and (leader_dist <= 5 or team_role in ["blocker", "support"] or randf() < trap_ch):
 				var pick := _pick_best_trap_tile(logic, bot_id, leader_id, leader_path, pid == "turret")
 				if not pick.is_empty():
 					return {
@@ -359,6 +391,8 @@ static func choose_action(logic: BoardLogic, bot_id: int) -> Dictionary:
 						"power_id": pid,
 						"tile": pick["tile"],
 						"gift_bait": bool(pick.get("gift_bait", false)),
+						"team_intent": ("cover_ally_turret" if pid == "turret" else "bait_for_team") if ally_active else "",
+						"target_rival_id": leader_id,
 					}
 
 	# 3. Smart wall recycling when reserve == 0 and a rival is threatening victory!
@@ -385,10 +419,10 @@ static func choose_action(logic: BoardLogic, bot_id: int) -> Dictionary:
 				return {"type": "retrieve_wall", "wall": best_recycle}
 
 	# 4. Ruthless Tactical Wall Blocking (stop leaders on Match Point, lock chokes, protect 2v2 lead!)
-	var ally_id := logic.get_ally_id(bot_id)
-	var ally_ahead := (ally_id >= 0 and logic.shortest_distance_to_goal(ally_id) < my_dist)
+	var ally_ahead := (ally_active and ally_dist < my_dist)
 	var should_consider_wall: bool = int(bot["walls_left"]) > 0 and leader_id >= 0 and (
 		leader_dist <= 3
+		or (team_role in ["blocker", "support"] and leader_dist <= 6 and randf() < wall_aggr)
 		or (ally_ahead and leader_dist <= 5 and randf() < wall_aggr * 1.18)
 		or (leader_dist <= my_dist and randf() < wall_aggr)
 		or randf() < (wall_aggr * 0.48)
@@ -396,7 +430,7 @@ static func choose_action(logic: BoardLogic, bot_id: int) -> Dictionary:
 	if should_consider_wall and leader_path.size() >= 2:
 		var bw := _find_best_wall_for_target(logic, bot_id, leader_id, leader_dist, leader_path, my_dist, false, use_depth2)
 		if not bw.is_empty():
-			return {"type": "wall", "wx": bw["wx"], "wy": bw["wy"], "horizontal": bw["horizontal"]}
+			return {"type": "wall", "wx": bw["wx"], "wy": bw["wy"], "horizontal": bw["horizontal"], "team_intent": "cover_ally_wall" if ally_active else "", "target_rival_id": leader_id}
 
 	# 5. Optimal Move Selection (shortest route + gift ambush + hazard avoidance!)
 	if valid_moves.is_empty():
@@ -417,9 +451,10 @@ static func choose_action(logic: BoardLogic, bot_id: int) -> Dictionary:
 			score -= 18.0
 		elif m in recent_hist and d >= my_dist:
 			score -= 8.0
-		# Grab nearby gifts aggressively if power bag has room (detour <= 1 tile!)
+		# Grab nearby gifts aggressively if power bag has room (extra aggressive on "bonus" team directive!)
 		if logic.gifts.has(m) and bot["powers"].size() < GameState.MAX_POWERS_HELD:
-			score += 16.5 if (d <= my_dist + 1) else 7.0
+			var gift_w := 28.0 if team_role == "bonus" else (16.5 if (d <= my_dist + 1) else 7.0)
+			score += gift_w
 		# Avoid stepping into visible enemy auto-turret fire radius (unless stealthed!)
 		if use_depth2 and int(bot.get("stealth_turns", 0)) <= 0:
 			var turret_danger := logic.get_turrets_in_range(m, bot_id)
@@ -442,4 +477,10 @@ static func choose_action(logic: BoardLogic, bot_id: int) -> Dictionary:
 			best_move_score = score
 			best_move = m
 	bot["pos"] = old_pos
-	return {"type": "move", "target": best_move}
+	var move_intent := ""
+	if ally_active:
+		if team_role == "bonus" and logic.gifts.has(best_move):
+			move_intent = "gift_hunt"
+		elif team_role == "runner" and my_dist <= 4:
+			move_intent = "runner_push"
+	return {"type": "move", "target": best_move, "team_intent": move_intent, "team_role": team_role, "target_rival_id": leader_id}

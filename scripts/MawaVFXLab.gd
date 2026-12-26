@@ -107,10 +107,37 @@ static func _make_gpu_burst(
 	pm.initial_velocity_min = vel_min
 	pm.initial_velocity_max = vel_max
 	pm.gravity = grav
-	pm.damping_min = 0.8
-	pm.damping_max = 2.4
+	pm.damping_min = 0.85
+	pm.damping_max = 2.8
 	pm.scale_min = scale_min
 	pm.scale_max = scale_max
+	pm.angle_min = -180.0
+	pm.angle_max = 180.0
+	pm.angular_velocity_min = -220.0
+	pm.angular_velocity_max = 220.0
+	pm.turbulence_enabled = true
+	pm.turbulence_noise_strength = 1.6
+	pm.turbulence_noise_scale = 3.2
+	pm.turbulence_noise_speed_random = 0.65
+	p.randomness = 0.42
+
+	# Smooth organic scale curve: rapid pop-in -> airy peak -> crisp taper out!
+	var sc_curve := Curve.new()
+	sc_curve.add_point(Vector2(0.0, 0.25))
+	sc_curve.add_point(Vector2(0.18, 1.05))
+	sc_curve.add_point(Vector2(0.68, 0.82))
+	sc_curve.add_point(Vector2(1.0, 0.02))
+	var sc_tex := CurveTexture.new()
+	sc_tex.curve = sc_curve
+	pm.scale_curve = sc_tex
+
+	# Multi-tone randomized initial spark/puff tint so particles never look identical!
+	var init_grad := Gradient.new()
+	init_grad.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
+	init_grad.colors = PackedColorArray([col_start.lightened(0.14), col_start, col_mid.lightened(0.10)])
+	var init_tex := GradientTexture1D.new()
+	init_tex.gradient = init_grad
+	pm.color_initial_ramp = init_tex
 
 	var grad := Gradient.new()
 	grad.offsets = PackedFloat32Array([0.0, 0.42, 1.0])

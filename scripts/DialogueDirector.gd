@@ -61,6 +61,7 @@ var _last_global_speak_time: float = -999.0
 var _last_char_speak_time: Dictionary = {}
 var _last_char_silent_time: Dictionary = {}
 var _last_exceptional_conv_time: float = -999.0
+var _last_team_coord_time: float = -999.0
 var _recent_global_lines: Array[String] = []
 
 var _active_bubble: Dictionary = {}
@@ -123,6 +124,7 @@ func reset_match() -> void:
 	_last_char_speak_time.clear()
 	_last_char_silent_time.clear()
 	_last_exceptional_conv_time = -exceptional_conversation_cooldown + 30.0
+	_last_team_coord_time = -999.0
 	_recent_global_lines.clear()
 	_active_bubble.clear()
 	_active_time_left = 0.0
@@ -336,6 +338,40 @@ func propose_direct_line(
 		_enqueue_entry(entry)
 	else:
 		_try_emit_silent_reaction(player_id, expr, anim_action, anim_target_world)
+
+func propose_team_exchange(
+	sender_id: int,
+	ally_id: int,
+	sender_line: String,
+	ally_reply: String,
+	sender_expr: String,
+	ally_expr: String,
+	players: Array,
+	tag_txt: String = "Équipe",
+	force_immediate: bool = false
+) -> bool:
+	if sender_id < 0 or sender_id >= players.size() or sender_line.strip_edges().is_empty():
+		return false
+	if not force_immediate:
+		var cd := 7.5 if chatter_level == "tres_bavard" else (16.0 if chatter_level == "discret" else 11.0)
+		if (_match_time - _last_team_coord_time) < cd:
+			return false
+	_last_team_coord_time = _match_time
+	var team_col := Color(0.24, 0.90, 1.0)
+	var e1 := _make_director_entry(
+		sender_id, sender_line, sender_expr, tag_txt, team_col,
+		Priority.P2_IMPORTANT, "taunt" if sender_expr == "smug" else "", Vector3.ZERO, false
+	)
+	var entries: Array[Dictionary] = [e1]
+	if ally_id >= 0 and ally_id < players.size() and ally_id != sender_id and not ally_reply.strip_edges().is_empty():
+		var e2 := _make_director_entry(
+			ally_id, ally_reply, ally_expr, "Allié", Color(0.38, 1.0, 0.62),
+			Priority.P2_IMPORTANT, "laugh" if ally_expr == "happy" else "", Vector3.ZERO, true
+		)
+		e2["expires_at"] = _match_time + queue_expiration_time + max_display_time
+		entries.append(e2)
+	_schedule_exchange(entries, false)
+	return true
 
 func propose_player_emote(
 	speaker_id: int,

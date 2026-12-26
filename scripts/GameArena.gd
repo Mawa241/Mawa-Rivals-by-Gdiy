@@ -177,6 +177,12 @@ var _last_snitch_turn: int = -10
 var _last_alliance_turn: int = -10
 var _snitched_leader_dist: Dictionary = {} # player_id -> lowest dist already snitched
 
+# 2v2 Tactical Team Coordination, Orders & Music Jukebox
+var _music_cycle_btn: Button
+var _team_orders_bar: HBoxContainer
+var _team_directives: Dictionary = {} # team_id -> {"order": String, "turns_left": int, "issuer": int}
+var _last_team_coord_turn: int = -4
+
 # Finished-player Spectator Cheering, Tactical Tips & Finish-Line Laughing system!
 var _cheer_stances: Dictionary = {} # finisher_pid -> {"mode": "cheer"|"laugh", "target_id": int}
 var _dock_play_row: HBoxContainer
@@ -1632,9 +1638,15 @@ func _start_match() -> void:
 		_tutorial_overlay.visible = GameState.tutorial_match_active
 		if GameState.tutorial_match_active:
 			_tutorial_overlay.set_step(1)
+	_team_directives.clear()
+	_last_team_coord_turn = -4
+	if _team_orders_bar != null:
+		_team_orders_bar.visible = logic.team_mode_2v2
 	ReplayRecorder.start_recording()
 	ReplayRecorder.capture_beat()
 	_begin_turn(0)
+	if logic.team_mode_2v2:
+		_trigger_team_kickoff_briefing()
 	if is_online and not OnlineMultiplayer.pending_replay_actions.is_empty():
 		for ra in OnlineMultiplayer.pending_replay_actions:
 			_remote_action_queue.append(ra)
@@ -2041,7 +2053,10 @@ func _run_bot_turn() -> void:
 	await get_tree().create_timer(think_delay).timeout
 	if not is_inside_tree() or match_over:
 		return
-	var decision := BotAI.choose_action(logic, current_player_id)
+	var team_dir := _consume_team_directive_for_bot(current_player_id)
+	var decision := BotAI.choose_action(logic, current_player_id, team_dir)
+	if logic.team_mode_2v2:
+		_maybe_trigger_team_coordination(current_player_id, decision)
 
 	var dtype: String = decision.get("type", "pass")
 	var broadcast_online := (OnlineMultiplayer != null and OnlineMultiplayer.is_online_match and OnlineMultiplayer.is_host and not _executing_remote)
@@ -2169,6 +2184,141 @@ func _cycle_time_of_day_manual() -> void:
 	var w := TimeOfDaySystem.step_next_phase()
 	_apply_time_of_day_lighting()
 	_show_toast("%s Ambiance : %s" % [str(w["icon"]), str(w["label"])], Color(0.98, 0.86, 0.42) if str(w["name"]) != "night" else Color(0.56, 0.78, 1.0))
+
+func _cycle_arena_music_manual() -> void:
+	AudioManager.play_sfx("click")
+	var label := AudioManager.cycle_arena_music()
+	if _music_cycle_btn != null and not label.is_empty():
+		_music_cycle_btn.tooltip_text = "♪ Musique : %s (cliquer pour changer)" % label
+	if not label.is_empty():
+		_show_toast("♪ Musique : %s" % label, Color(0.46, 0.94, 1.0))
+
+func _get_team_key(pid: int) -> int:
+	if logic == null or pid < 0 or pid >= logic.players.size():
+		return -1
+	return int(logic.players[pid].get("team", pid % 2))
+
+func _consume_team_directive_for_bot(bot_id: int) -> String:
+	if not logic.team_mode_2v2:
+		return ""
+	var tk := _get_team_key(bot_id)
+	if not _team_directives.has(tk):
+		return ""
+	var d: Dictionary = _team_directives[tk]
+	var order: String = str(d.get("order", ""))
+	var left: int = int(d.get("turns_left", 0)) - 1
+	if left <= 0:
+		_team_directives.erase(tk)
+	else:
+		d["turns_left"] = left
+		_team_directives[tk] = d
+	return order
+
+func _trigger_team_kickoff_briefing() -> void:
+	if not logic.team_mode_2v2 or logic.players.size() < 4:
+		return
+	var p0_ally := logic.get_ally_id(0)
+	if p0_ally < 0:
+		return
+	var openers := [
+		["Je fonce, bloque les rivaux !", "Compris, je tiens la ligne !"],
+		["On joue soudés pour la victoire !", "Reçu, je couvre ta route !"],
+		["Prépare tes murs, j'attaque !", "C'est parti, équipe de choc !"],
+	]
+	var pair: Array = openers[randi() % openers.size()]
+	dialogue_director.propose_team_exchange(0, p0_ally, str(pair[0]), str(pair[1]), "smug", "happy", logic.players, "Plan 2v2", false)
+
+func _issue_human_team_order(order_id: String) -> void:
+	if not logic.team_mode_2v2 or match_over:
+		return
+	var speaker_id := current_player_id if (current_player_id >= 0 and current_player_id < logic.players.size() and bool(logic.players[current_player_id].get("is_human", false))) else 0
+	var ally_id := logic.get_ally_id(speaker_id)
+	if ally_id < 0:
+		return
+	var tk := _get_team_key(speaker_id)
+	_team_directives[tk] = {"order": order_id, "turns_left": 3, "issuer": speaker_id}
+	AudioManager.play_team_order()
+
+	var sender_line := ""
+	var ally_reply := ""
+	var toast_txt := ""
+	match order_id:
+		"attack":
+			sender_line = "Fonce vers la ligne, j'assure !"
+			ally_reply = "Reçu, j'accélère à fond !"
+			toast_txt = "Ordre d'équipe : Ton allié passe en mode ATTAQUE !"
+		"block":
+			sender_line = "Bloque le leader maintenant !"
+			ally_reply = "Compris, je verrouille sa route !"
+			toast_txt = "Ordre d'équipe : Ton allié passe en mode BLOCAGE !"
+		"cover":
+			sender_line = "Couvre mon couloir, je passe !"
+			ally_reply = "T'inquiète, je protège ta voie !"
+			toast_txt = "Ordre d'équipe : Ton allié couvre ta progression !"
+		"bonus":
+			sender_line = "Chasse les cadeaux pour l'équipe !"
+			ally_reply = "J'y cours, je prends les bonus !"
+			toast_txt = "Ordre d'équipe : Ton allié chasse les cadeaux !"
+		_:
+			return
+
+	_show_toast("📡 " + toast_txt, Color(0.28, 0.92, 1.0))
+	dialogue_director.propose_team_exchange(speaker_id, ally_id, sender_line, ally_reply, "smug", "happy", logic.players, "Ordre 2v2", true)
+
+func _maybe_trigger_team_coordination(actor_id: int, decision: Dictionary) -> void:
+	if not logic.team_mode_2v2 or total_turns - _last_team_coord_turn < 3:
+		return
+	var ally_id := logic.get_ally_id(actor_id)
+	if ally_id < 0 or logic.is_player_finished(ally_id):
+		return
+	var intent: String = str(decision.get("team_intent", ""))
+	if intent.is_empty():
+		return
+	var rival_id: int = int(decision.get("target_rival_id", -1))
+	var rival_name: String = str(logic.players[rival_id]["display_name"]) if (rival_id >= 0 and rival_id < logic.players.size()) else "le leader"
+	var sender_line := ""
+	var ally_reply := ""
+	var s_expr := "smug"
+	var a_expr := "happy"
+
+	match intent:
+		"cover_ally_wall":
+			var lines := [
+				["Je bloque %s, fonce !" % rival_name, "Bien vu, j'y vais !"],
+				["Route coupée pour %s !" % rival_name, "Parfait, voie libre !"],
+				["Mur posé, profite de l'avance !", "Merci partenaire !"],
+			]
+			var pick: Array = lines[randi() % lines.size()]
+			sender_line = str(pick[0])
+			ally_reply = str(pick[1])
+		"cover_ally_turret":
+			sender_line = "Tourelle posée pour te couvrir !"
+			ally_reply = "Super soutien, personne passe !"
+		"bait_for_team":
+			sender_line = "Piège tendu sur leur route !"
+			ally_reply = "Bien joué, ils vont tomber dedans !"
+		"stealth_flank":
+			sender_line = "Fumigène actif, couvre mes arrières !"
+			ally_reply = "Reçu, je retiens les rivaux !"
+		"runner_push":
+			var my_d := logic.shortest_distance_to_goal(actor_id)
+			if my_d <= 3:
+				sender_line = "Plus que %d cases, bloque %s !" % [my_d, rival_name]
+				ally_reply = "Je m'en charge, file gagner !"
+			else:
+				return
+		"gift_hunt":
+			sender_line = "Je prends le bonus pour nous !"
+			ally_reply = "Top, ramène un bon pouvoir !"
+		"blast_for_team":
+			sender_line = "Je fais sauter leur barrage !"
+			ally_reply = "Bouuum ! En avant !"
+		_:
+			return
+
+	if dialogue_director.propose_team_exchange(actor_id, ally_id, sender_line, ally_reply, s_expr, a_expr, logic.players, "Tactique 2v2", false):
+		_last_team_coord_turn = total_turns
+		AudioManager.play_team_order()
 
 func _apply_time_of_day_lighting() -> void:
 	if _active_arena.is_empty():
@@ -3135,7 +3285,7 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 		if not is_inside_tree():
 			return
 	else:
-		AudioManager.play_sfx("move")
+		AudioManager.play_jump_whoosh()
 		# Immediately release the tile the pawn just jumped OFF so it springs back up naturally!
 		_release_tile_if_vacated(old_pos, player_id)
 		var from_w := grid_to_world_seated(old_pos)
@@ -3151,7 +3301,8 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 		await pawn_nodes[player_id].animate_hop_to(to_w)
 		if not is_inside_tree():
 			return
-		# Tactile weighted touchdown: tile slams deeply (-0.175) then settles firmly under pawn weight (-0.115)!
+		# Tactile weighted touchdown: surface-matched footstep + carved-stone tile thump!
+		AudioManager.play_footstep(str(_active_arena.get("id", "ciel_eternel")))
 		_sync_tile_depressions(final_target)
 		_spawn_landing_dust_vfx(grid_to_world(final_target), pl["color"])
 		var imp_id: String = str(pl_cos.get("impact_fx", "none"))
@@ -3282,7 +3433,13 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 			if player_id == 0:
 				_track_human_mission("arena_modifier_triggered", 1)
 			if not hidden_from_viewer:
-				AudioManager.play_sfx("swap" if sp_type in ["star_portal", "astral_portal"] else ("dynamite" if sp_type == "magma_geyser" else "gift"), 0.05, 0.82)
+				if sp_type in ["star_portal", "astral_portal"]:
+					AudioManager.play_sfx("swap", 0.05, 0.84)
+				elif sp_type == "magma_geyser":
+					AudioManager.play_sfx("dynamite", 0.05, 0.84)
+					AudioManager.play_crowd_gasp()
+				else:
+					AudioManager.play_spring_boing()
 				GameState.trigger_haptic(26)
 				_spawn_burst_vfx(grid_to_world(pl["pos"]), sp_col)
 				_show_toast(str(sp_res.get("toast", "%s active l'arène !")) % pl["display_name"], sp_col)
@@ -3364,7 +3521,7 @@ func _execute_wall_placement(player_id: int, wx: int, wy: int, horizontal: bool)
 	total_walls_placed += 1
 	if player_id == 0:
 		GameState.record_stat("walls_placed", 1)
-	AudioManager.play_sfx("wall")
+	AudioManager.play_wall_build(str(_active_arena.get("id", "ciel_eternel")))
 	GameState.trigger_haptic(20)
 	var pl := logic.players[player_id]
 	if pawn_nodes.has(player_id):
@@ -3435,7 +3592,7 @@ func _execute_power_ninja(player_id: int, power_index: int) -> void:
 		GameState.record_stat("ninja_used", 1)
 		_track_human_mission("ninja_used", 1)
 		_advance_tutorial_if_step(3)
-	AudioManager.play_sfx("ninja")
+	AudioManager.play_smoke_poof()
 	var nw := grid_to_world(pl["pos"])
 	VFX_LAB.call("spawn_ninja_smoke_vanish", vfx_root, nw, Color(0.68, 0.34, 1.0))
 	_trigger_camera_shake(0.10, 0.16)
@@ -3553,7 +3710,7 @@ func _execute_power_turret(player_id: int, power_index: int, tile: Vector2i) -> 
 	_spawn_turret_visual(tile, pl["color"], pl["accent"])
 	AudioManager.play_sfx("turret_place")
 	GameState.trigger_haptic(26)
-	_spawn_burst_vfx(grid_to_world(tile), Color(0.16, 0.92, 0.86))
+	_spawn_burst_vfx(grid_to_world(tile), pl["color"])
 	_show_toast("Mitrailleuse déployée par %s ! Gare aux 1 case autour !" % pl["display_name"], Color(0.18, 0.94, 0.86))
 	var rivals := logic.get_rivals_in_turret_range(tile, player_id)
 	if rivals.is_empty():
@@ -3991,6 +4148,7 @@ func _on_player_finished_camp(player_id: int) -> void:
 
 	if rank == 1:
 		AudioManager.play_sfx("victory", 0.0)
+		AudioManager.play_crowd_cheer()
 		GameState.trigger_haptic(70)
 		_trigger_cam_focus(arrival_world, 0.34, 0.95)
 		if DisplayServer.get_name() != "headless":
@@ -4565,57 +4723,83 @@ func _pulse_tile_impact(coord: Vector2i) -> void:
 	_sync_tile_depressions(coord, false)
 
 func _spawn_landing_dust_vfx(world_pos: Vector3, tint: Color, radius_mult: float = 1.0) -> void:
-	var puff_m := SphereMesh.new()
-	puff_m.radius = 0.085 * radius_mult
-	puff_m.height = 0.12 * radius_mult
-	puff_m.radial_segments = 8
-	puff_m.rings = 5
-	var dust_mat := StandardMaterial3D.new()
-	dust_mat.albedo_color = tint.lerp(Color(0.96, 0.95, 1.0), 0.72)
-	dust_mat.albedo_color.a = 0.68
-	dust_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	dust_mat.roughness = 0.92
-	for i in range(6):
-		var ang := float(i) * TAU / 6.0 + randf_range(-0.2, 0.2)
+	# AAA randomized billboard dust cloud + micro ground sparks (ZERO uniform sphere ring!)
+	var dust_tex := ArenaWeather3D._get_particle_texture("steam")
+	var spark_tex := ArenaWeather3D._get_particle_texture("bokeh")
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.28 * radius_mult, 0.28 * radius_mult)
+	var count := randi_range(8, 12)
+	for i in range(count):
+		var is_spark := (i >= count - 3)
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.albedo_texture = spark_tex if is_spark else dust_tex
+		var c := tint.lightened(0.25) if is_spark else tint.lerp(Color(0.96, 0.95, 1.0), randf_range(0.55, 0.84))
+		c.a = randf_range(0.62, 0.88) if is_spark else randf_range(0.42, 0.68)
+		mat.albedo_color = c
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		mat.billboard_keep_scale = true
+		mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		if is_spark:
+			mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 		var p := MeshInstance3D.new()
-		p.mesh = puff_m
-		p.material_override = dust_mat
-		p.position = Vector3(world_pos.x, 0.14, world_pos.z) + Vector3(cos(ang) * 0.16 * radius_mult, 0.0, sin(ang) * 0.16 * radius_mult)
+		p.mesh = quad
+		p.material_override = mat
+		var ang := randf_range(0.0, TAU)
+		var start_r := randf_range(0.06, 0.22) * radius_mult
+		p.position = Vector3(world_pos.x + cos(ang) * start_r, 0.14 + randf_range(0.0, 0.06), world_pos.z + sin(ang) * start_r)
+		var sc0 := randf_range(0.32, 0.65) if is_spark else randf_range(0.55, 1.15)
+		p.scale = Vector3.ONE * sc0
 		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		vfx_root.add_child(p)
-		var dest := p.position + Vector3(cos(ang) * 0.42 * radius_mult, randf_range(0.08, 0.22), sin(ang) * 0.42 * radius_mult)
+		var travel := randf_range(0.34, 0.72) * radius_mult
+		var dest := p.position + Vector3(cos(ang) * travel, randf_range(0.12, 0.44), sin(ang) * travel)
+		var dur := randf_range(0.24, 0.44)
 		var tw := create_tween()
 		tw.set_parallel(true)
-		tw.tween_property(p, "position", dest, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		tw.tween_property(p, "scale", Vector3(0.04, 0.04, 0.04), 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.tween_property(p, "position", dest, dur).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.tween_property(p, "scale", Vector3.ONE * (sc0 * (0.15 if is_spark else 1.75)), dur).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(mat, "albedo_color:a", 0.0, dur).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 		tw.chain().tween_callback(p.queue_free)
 
 func _spawn_confetti_vfx(world_pos: Vector3) -> void:
-	var conf_m := BoxMesh.new()
-	conf_m.size = Vector3(0.11, 0.025, 0.08)
-	var palette := [Color(1.0, 0.84, 0.14), Color(0.18, 0.76, 1.0), Color(1.0, 0.24, 0.44), Color(0.26, 0.94, 0.36)]
-	for i in range(14):
+	# Organic high-variety fluttering metallic confetti + star sparkles!
+	var palette := [
+		Color(1.0, 0.86, 0.14), Color(0.16, 0.78, 1.0), Color(1.0, 0.24, 0.48),
+		Color(0.24, 0.94, 0.40), Color(0.98, 0.52, 0.14), Color(0.76, 0.44, 1.0),
+	]
+	var count := randi_range(20, 26)
+	for _i in range(count):
+		var conf_m := BoxMesh.new()
+		conf_m.size = Vector3(randf_range(0.08, 0.15), 0.016, randf_range(0.05, 0.10))
 		var cm := StandardMaterial3D.new()
-		cm.albedo_color = palette[i % palette.size()]
-		cm.roughness = 0.35
+		cm.albedo_color = palette[randi() % palette.size()]
+		cm.roughness = 0.28
+		cm.metallic = 0.35
 		cm.emission_enabled = true
 		cm.emission = cm.albedo_color
-		cm.emission_energy_multiplier = 0.35
+		cm.emission_energy_multiplier = 0.45
 		var c := MeshInstance3D.new()
 		c.mesh = conf_m
 		c.material_override = cm
-		c.position = world_pos
+		c.position = world_pos + Vector3(randf_range(-0.18, 0.18), randf_range(0.0, 0.18), randf_range(-0.18, 0.18))
+		c.rotation_degrees = Vector3(randf_range(0, 360), randf_range(0, 360), randf_range(0, 360))
 		c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		vfx_root.add_child(c)
-		var ang := float(i) * TAU / 14.0 + randf_range(-0.25, 0.25)
-		var apex := world_pos + Vector3(cos(ang) * randf_range(0.55, 1.25), randf_range(0.75, 1.45), sin(ang) * randf_range(0.55, 1.25))
+		var ang := randf_range(0.0, TAU)
+		var rad := randf_range(0.42, 1.65)
+		var apex := world_pos + Vector3(cos(ang) * rad, randf_range(0.72, 1.85), sin(ang) * rad)
+		var drift := Vector3(cos(ang + randf_range(-0.6, 0.6)) * randf_range(0.2, 0.65), 0.0, sin(ang + randf_range(-0.6, 0.6)) * randf_range(0.2, 0.65))
+		var up_t := randf_range(0.32, 0.54)
+		var dn_t := randf_range(0.38, 0.68)
 		var tw := create_tween()
 		tw.set_parallel(true)
-		tw.tween_property(c, "position", apex, 0.42).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		tw.tween_property(c, "rotation_degrees", Vector3(randf_range(-420, 420), randf_range(-420, 420), randf_range(-420, 420)), 0.56)
+		tw.tween_property(c, "position", apex, up_t).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(c, "rotation_degrees", c.rotation_degrees + Vector3(randf_range(-580, 580), randf_range(-580, 580), randf_range(-580, 580)), up_t + dn_t)
 		tw.chain().set_parallel(true)
-		tw.tween_property(c, "position:y", 0.14, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-		tw.tween_property(c, "scale", Vector3(0.02, 0.02, 0.02), 0.28)
+		tw.tween_property(c, "position", Vector3(apex.x + drift.x, 0.14, apex.z + drift.z), dn_t).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+		tw.tween_property(c, "scale", Vector3(0.02, 0.02, 0.02), dn_t).set_delay(dn_t * 0.45)
 		tw.chain().tween_callback(c.queue_free)
 
 func _spawn_wall_shatter_vfx(world_pos: Vector3, col: Color) -> void:
@@ -4770,15 +4954,16 @@ func _spawn_turret_visual(tile: Vector2i, owner_col: Color, accent_col: Color) -
 	turrets_root.add_child(root)
 	turret_nodes[tile] = root
 
+	# OWNER-COLORED AUTO-SENTRY TURRET: Armor chassis strictly adopts the deploying character's color!
 	var aid: String = str(_active_arena.get("id", "ciel_eternel"))
 	var pal: Dictionary = ArenaCatalog.get_arena_prop_palette(aid)
-	var t_body: Color = pal["turret_body"]
-	var t_shad: Color = pal["turret_shadow"]
-	var t_trim: Color = pal["turret_trim"]
-	var t_metal: Color = pal["turret_metal"]
+	var t_body: Color = owner_col
+	var t_shad: Color = owner_col.darkened(0.56)
+	var t_trim: Color = Color(1.0, 0.80, 0.12).lerp(accent_col, 0.25)
+	var t_metal: Color = Color(0.18, 0.20, 0.28)
 	var scan_col: Color = pal["turret_scan_glow"]
 	var alert_col: Color = pal["turret_alert_glow"]
-	var t_trim_metal: float = float(pal.get("gift_trim_metal", 0.88))
+	var t_trim_metal: float = 0.88
 
 	# Subtle owner-tinted tactical range indicator ring flat on floor so owner identity is instant!
 	var range_ring := MeshInstance3D.new()
@@ -5159,27 +5344,42 @@ func _add_wall_highlight(k: Vector2i, horizontal: bool, col: Color = Color(1.0, 
 	highlights_root.add_child(mi)
 
 func _spawn_burst_vfx(world_pos: Vector3, col: Color) -> void:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = col
-	mat.emission_enabled = true
-	mat.emission = col
-	mat.emission_energy_multiplier = 1.8
-	var sm := SphereMesh.new()
-	sm.radius = 0.09
-	sm.height = 0.18
-	for i in range(10):
+	# Organic randomized star-glint & glowing bokeh burst (ZERO uniform 10-sphere ring!)
+	var star_tex := ArenaWeather3D._get_particle_texture("star")
+	var bokeh_tex := ArenaWeather3D._get_particle_texture("bokeh")
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.32, 0.32)
+	var count := randi_range(14, 18)
+	for i in range(count):
+		var use_star := (i % 2 == 0)
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.albedo_texture = star_tex if use_star else bokeh_tex
+		var c := col.lightened(randf_range(0.05, 0.42)) if use_star else col.lerp(Color(1.0, 0.96, 0.78), randf_range(0.10, 0.45))
+		c.a = randf_range(0.78, 1.0)
+		mat.albedo_color = c
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		mat.billboard_keep_scale = true
+		mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 		var p := MeshInstance3D.new()
-		p.mesh = sm
+		p.mesh = quad
 		p.material_override = mat
-		p.position = world_pos + Vector3(0, 0.35, 0)
+		p.position = world_pos + Vector3(randf_range(-0.14, 0.14), randf_range(0.22, 0.48), randf_range(-0.14, 0.14))
+		var sc0 := randf_range(0.45, 1.25)
+		p.scale = Vector3.ONE * sc0
 		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		vfx_root.add_child(p)
-		var ang := float(i) * TAU / 10.0
-		var dest := world_pos + Vector3(cos(ang) * 0.95, randf_range(0.6, 1.35), sin(ang) * 0.95)
+		var ang := randf_range(0.0, TAU)
+		var rad := randf_range(0.55, 1.45)
+		var dest := world_pos + Vector3(cos(ang) * rad, randf_range(0.45, 1.65), sin(ang) * rad)
+		var dur := randf_range(0.34, 0.62)
 		var tw := create_tween()
 		tw.set_parallel(true)
-		tw.tween_property(p, "position", dest, 0.42).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		tw.tween_property(p, "scale", Vector3(0.02, 0.02, 0.02), 0.42)
+		tw.tween_property(p, "position", dest, dur).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.tween_property(p, "scale", Vector3.ONE * (sc0 * 0.08), dur).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.tween_property(mat, "albedo_color:a", 0.0, dur).set_delay(dur * 0.25)
 		tw.chain().tween_callback(p.queue_free)
 
 # ==============================================================================
@@ -5425,16 +5625,16 @@ func _build_hud() -> void:
 	outer_vbox.add_theme_constant_override("separation", 6)
 	root_margin.add_child(outer_vbox)
 
-	# --- TOP BAR: 4 FROSTED DARK-SLATE PLAYER CARDS + TURN TIMER PILL + 3 CIRCLE BUTTONS ---
+	# --- TOP BAR: 4 FROSTED DARK-SLATE PLAYER CARDS + TURN TIMER PILL + 5 UTILITY CIRCLE BUTTONS ---
 	var top_bar := HBoxContainer.new()
 	top_bar.mouse_filter = Control.MOUSE_FILTER_PASS
-	top_bar.add_theme_constant_override("separation", 10)
+	top_bar.add_theme_constant_override("separation", 6)
 	outer_vbox.add_child(top_bar)
 
 	var cards_holder := HBoxContainer.new()
 	cards_holder.name = "CardsHolder"
 	cards_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cards_holder.add_theme_constant_override("separation", 12)
+	cards_holder.add_theme_constant_override("separation", 8)
 	top_bar.add_child(cards_holder)
 
 	var top_spacer := Control.new()
@@ -5461,9 +5661,9 @@ func _build_hud() -> void:
 	var timer_panel := PanelContainer.new()
 	timer_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	timer_panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	timer_panel.custom_minimum_size = Vector2(236, 50)
+	timer_panel.custom_minimum_size = Vector2(182, 46)
 	timer_panel.add_theme_stylebox_override("panel", _make_slate_panel_style(
-		Color(0.15, 0.19, 0.25, 0.88), Color(0.38, 0.44, 0.52, 0.76), 13, 1, 14, 7
+		Color(0.15, 0.19, 0.25, 0.88), Color(0.38, 0.44, 0.52, 0.76), 12, 1, 11, 6
 	))
 	top_bar.add_child(timer_panel)
 
@@ -5507,14 +5707,18 @@ func _build_hud() -> void:
 	timer_bar.add_theme_stylebox_override("fill", t_fill)
 	tv.add_child(timer_bar)
 
-	# 4 Matte Frosted Dark-Slate Circular Utility Buttons (Day/Night Cycle, Chat/Emotes, Pause, Settings/Options)
+	# 5 Matte Frosted Dark-Slate Circular Utility Buttons (Music Jukebox, Day/Night Cycle, Chat/Emotes, Pause, Settings/Options)
+	_music_cycle_btn = _make_hud_circle_btn("♪", 40, _cycle_arena_music_manual)
+	_music_cycle_btn.tooltip_text = "♪ Musique : %s (cliquer pour changer)" % AudioManager.get_current_track_label()
+	top_bar.add_child(_music_cycle_btn)
+
 	var tod_w := TimeOfDaySystem.get_phase_weights()
-	_tod_btn = _make_hud_circle_btn(str(tod_w["icon"]), 46, _cycle_time_of_day_manual)
+	_tod_btn = _make_hud_circle_btn(str(tod_w["icon"]), 40, _cycle_time_of_day_manual)
 	_tod_btn.tooltip_text = "Cycle Jour/Nuit : %s (cliquer pour changer)" % str(tod_w["label"])
 	_last_tod_icon = str(tod_w["icon"])
 	top_bar.add_child(_tod_btn)
 
-	var chat_btn := _make_hud_circle_btn("💬", 46, func():
+	var chat_btn := _make_hud_circle_btn("💬", 40, func():
 		AudioManager.play_sfx("click")
 		_rebuild_emotes_popup()
 		emotes_popup.visible = not emotes_popup.visible
@@ -5522,11 +5726,11 @@ func _build_hud() -> void:
 	chat_btn.tooltip_text = "Emotes & Répliques (T)"
 	top_bar.add_child(chat_btn)
 
-	var pause_btn := _make_hud_circle_btn("||", 46, _toggle_pause)
+	var pause_btn := _make_hud_circle_btn("||", 40, _toggle_pause)
 	pause_btn.tooltip_text = "Pause (Échap)"
 	top_bar.add_child(pause_btn)
 
-	var settings_btn := _make_hud_circle_btn("⚙", 46, _toggle_pause)
+	var settings_btn := _make_hud_circle_btn("⚙", 40, _toggle_pause)
 	settings_btn.tooltip_text = "Options & Paramètres"
 	top_bar.add_child(settings_btn)
 
@@ -5730,7 +5934,33 @@ func _build_hud() -> void:
 	power_slots_box.visible = false
 	dock_row.add_child(power_slots_box)
 
-	# 4. Separate Sleek Dark-Slate EMOTES Pill anchored cleanly at Bottom-Right
+	# 4a. 2v2 Team Tactical Orders Bar anchored cleanly at Bottom-Left (visible ONLY in team matches!)
+	_team_orders_bar = HBoxContainer.new()
+	_team_orders_bar.visible = logic != null and logic.team_mode_2v2
+	_team_orders_bar.add_theme_constant_override("separation", 6)
+	_team_orders_bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	_team_orders_bar.offset_left = 0.0
+	_team_orders_bar.offset_top = -54.0
+	_team_orders_bar.offset_right = 376.0
+	_team_orders_bar.offset_bottom = -12.0
+	bottom_strip.add_child(_team_orders_bar)
+
+	for ord_def in [
+		{"id": "attack", "lbl": "⚔ FONCE", "tip": "Ordonner à ton allié de foncer vers la victoire"},
+		{"id": "block",  "lbl": "🧱 BLOQUE", "tip": "Ordonner à ton allié de bloquer le leader ennemi"},
+		{"id": "cover",  "lbl": "🛡 COUVRE", "tip": "Ordonner à ton allié de couvrir ta voie"},
+		{"id": "bonus",  "lbl": "🎁 BONUS",  "tip": "Ordonner à ton allié de récupérer les cadeaux"},
+	]:
+		var oid: String = str(ord_def["id"])
+		var ob := Button.new()
+		ob.text = str(ord_def["lbl"])
+		ob.tooltip_text = str(ord_def["tip"])
+		ob.custom_minimum_size = Vector2(88, 40)
+		_style_slate_pill_btn(ob, Color(0.12, 0.22, 0.34, 0.92), Color(0.28, 0.84, 1.0, 0.84), 11, 10)
+		ob.pressed.connect(func(): _issue_human_team_order(oid))
+		_team_orders_bar.add_child(ob)
+
+	# 4b. Separate Sleek Dark-Slate EMOTES Pill anchored cleanly at Bottom-Right
 	var emote_btn := Button.new()
 	emote_btn.text = "😊  EMOTES"
 	emote_btn.tooltip_text = "Emotes & Provocations (T)"
@@ -6805,8 +7035,8 @@ func _build_pause_menu() -> void:
 	pv.add_child(s_row)
 	var s_lbl := Label.new()
 	s_lbl.text = "Effets sonores"
-	s_lbl.custom_minimum_size = Vector2(126, 0)
-	UITheme.apply_label_style(s_lbl, 17, Color.WHITE, false, 2)
+	s_lbl.custom_minimum_size = Vector2(138, 0)
+	UITheme.apply_label_style(s_lbl, 16, Color.WHITE, false, 2)
 	s_row.add_child(s_lbl)
 	var s_slider := HSlider.new()
 	s_slider.min_value = 0.0
@@ -6820,6 +7050,51 @@ func _build_pause_menu() -> void:
 		AudioManager.play_sfx("click", 0.0)
 	)
 	s_row.add_child(s_slider)
+
+	# Ambience Slider
+	var a_row := HBoxContainer.new()
+	a_row.add_theme_constant_override("separation", 12)
+	pv.add_child(a_row)
+	var a_lbl := Label.new()
+	a_lbl.text = "Ambiance"
+	a_lbl.custom_minimum_size = Vector2(138, 0)
+	UITheme.apply_label_style(a_lbl, 16, Color.WHITE, false, 2)
+	a_row.add_child(a_lbl)
+	var a_slider := HSlider.new()
+	a_slider.min_value = 0.0
+	a_slider.max_value = 1.0
+	a_slider.step = 0.05
+	a_slider.value = GameState.ambience_volume
+	a_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	a_slider.value_changed.connect(func(v: float):
+		GameState.ambience_volume = v
+		GameState.save_app_settings()
+	)
+	a_row.add_child(a_slider)
+
+	# Character Voices Slider
+	var voice_vol_row := HBoxContainer.new()
+	voice_vol_row.add_theme_constant_override("separation", 12)
+	pv.add_child(voice_vol_row)
+	var voice_vol_lbl := Label.new()
+	voice_vol_lbl.text = "Voix persos"
+	voice_vol_lbl.custom_minimum_size = Vector2(138, 0)
+	UITheme.apply_label_style(voice_vol_lbl, 16, Color.WHITE, false, 2)
+	voice_vol_row.add_child(voice_vol_lbl)
+	var voice_vol_slider := HSlider.new()
+	voice_vol_slider.min_value = 0.0
+	voice_vol_slider.max_value = 1.0
+	voice_vol_slider.step = 0.05
+	voice_vol_slider.value = GameState.voice_volume
+	voice_vol_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	voice_vol_slider.value_changed.connect(func(v: float):
+		GameState.voice_volume = v
+		GameState.save_app_settings()
+	)
+	voice_vol_slider.drag_ended.connect(func(_changed: bool):
+		AudioManager.play_gibberish("bleu", "happy")
+	)
+	voice_vol_row.add_child(voice_vol_slider)
 
 	# Quick Chatter Personality Cycle (Discret / Équilibré / Très bavard)
 	var ch_row := HBoxContainer.new()
