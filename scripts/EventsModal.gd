@@ -19,6 +19,32 @@ var _countdown_lbl: Label
 
 const SPECIAL_EVENTS: Array[Dictionary] = [
 	{
+		"id": "evt_concorde_summit",
+		"title": "🏛 COUPE DE LA CONCORDE",
+		"subtitle": "Esplanade La Concorde • 4 Rivaux • Prestige sur marbre présidentiel",
+		"reward": "+250 Coins & +180 XP",
+		"player_count": 4,
+		"team_mode": "ffa",
+		"arena_id": "la_concorde",
+		"turn_time": 12,
+		"walls": 5,
+		"difficulty": "stratege",
+		"accent": Color(0.24, 0.86, 0.56),
+	},
+	{
+		"id": "evt_sakura_zen",
+		"title": "🌸 DUEL DU SANCTUAIRE SAKURA",
+		"subtitle": "Sanctuaire Sakura • 2v2 Même Camp • Pétales & lanternes au crépuscule",
+		"reward": "+250 Coins & ×2 Maîtrise",
+		"player_count": 4,
+		"team_mode": "2v2_camp",
+		"arena_id": "sanctuaire_sakura",
+		"turn_time": 12,
+		"walls": 5,
+		"difficulty": "stratege",
+		"accent": Color(1.0, 0.62, 0.78),
+	},
+	{
 		"id": "evt_camp_2v2",
 		"title": "🚩 CLASH 2v2 MÊME CAMP",
 		"subtitle": "2 coéquipiers sur le même bord ! Arène Néo-Métropolis • 12s",

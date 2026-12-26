@@ -194,7 +194,7 @@ void fragment() {
 			float moss = clamp((inset_groove * 0.85 + corner_wear * 0.75) * (0.40 + macro_n * 0.75), 0.0, 1.0);
 			col = mix(col, vec3(0.24, 0.48, 0.24), moss * 0.58);
 			rough = clamp(rough + 0.06 + moss * 0.08, 0.68, 0.90);
-		} else {
+		} else if (board_theme == 5) {
 			// ARÈNE GALACTIQUE: Honed meteorite-slate + delicate etched starlight hex seams
 			vec2 hp = v_obj_pos.xz * 3.6;
 			vec2 hgrid = fract(hp) - 0.5;
@@ -203,6 +203,17 @@ void fragment() {
 			theme_emit += theme_accent.rgb * (hex_line * 0.12 + inset_groove * 0.10);
 			metal = 0.14;
 			rough = clamp(0.58 + (macro_n - 0.5) * 0.10, 0.54, 0.78);
+		} else if (board_theme == 6) {
+			// LA CONCORDE: Honed Carrara & Nero Marquina Presidential Marble (crisp calcite veins, civic luxury, zero glare!)
+			col = mix(col, vein_color.rgb, hairline_crack * 0.34 * is_top);
+			col = mix(col, min(col * 1.10 + vec3(0.03), vec3(0.97)), corner_wear * 0.30);
+			rough = clamp(rough - 0.04, 0.58, 0.82);
+			metal = 0.0;
+		} else {
+			// SANCTUAIRE SAKURA: Kyoto Zen Dressed Temple Stone & Lacquered Redwood (warm matte stone patina)
+			col = mix(col, min(col * 1.09 + vec3(0.025), vec3(0.96)), corner_wear * 0.32);
+			rough = clamp(rough + 0.04, 0.66, 0.88);
+			metal = 0.0;
 		}
 
 		col *= 1.0 - inset_groove * 0.16;

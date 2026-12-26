@@ -1754,7 +1754,7 @@ func _build_create_salon_view() -> Control:
 	_salon_arena_btns[ArenaCatalog.RANDOM_ID] = rand_arena_btn
 
 	var arena_grid := GridContainer.new()
-	arena_grid.columns = 3
+	arena_grid.columns = 4
 	arena_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	arena_grid.add_theme_constant_override("h_separation", 6)
 	arena_grid.add_theme_constant_override("v_separation", 6)
@@ -1763,10 +1763,10 @@ func _build_create_salon_view() -> Control:
 	for arena in ArenaCatalog.get_all_arenas():
 		var aid: String = str(arena["id"])
 		var ab := Button.new()
-		ab.text = "%s %s" % [str(arena["badge"]), str(arena["name"])]
+		ab.text = "%s %s" % [str(arena["badge"]), str(arena["short_name"])]
 		ab.tooltip_text = "%s — %s" % [str(arena["name"]), str(arena["tagline"])]
 		ab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		ab.custom_minimum_size = Vector2(0, 44)
+		ab.custom_minimum_size = Vector2(0, 42)
 		ab.clip_text = true
 		ab.pressed.connect(func():
 			AudioManager.play_sfx("click")
@@ -3890,8 +3890,8 @@ func _build_play_mode_modal() -> void:
 	_play_mode_arena_btns[ArenaCatalog.RANDOM_ID] = rand_ab
 
 	var a_grid := GridContainer.new()
-	a_grid.columns = 3
-	a_grid.add_theme_constant_override("h_separation", 8)
+	a_grid.columns = 4
+	a_grid.add_theme_constant_override("h_separation", 6)
 	a_grid.add_theme_constant_override("v_separation", 6)
 	arena_v.add_child(a_grid)
 
@@ -3899,8 +3899,10 @@ func _build_play_mode_modal() -> void:
 		var aid: String = str(arena["id"])
 		var ab := Button.new()
 		ab.text = "%s %s" % [str(arena["badge"]), str(arena["short_name"])]
+		ab.tooltip_text = "%s — %s" % [str(arena["name"]), str(arena["tagline"])]
 		ab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		ab.custom_minimum_size = Vector2(0, 44)
+		ab.custom_minimum_size = Vector2(0, 42)
+		ab.clip_text = true
 		ab.pressed.connect(func():
 			AudioManager.play_sfx("click")
 			GameState.set_selected_arena(aid)
@@ -4100,12 +4102,14 @@ func _refresh_play_mode_modal() -> void:
 
 	# Refresh Visual Arena Selector (World + Matching Board Theme description!)
 	var board_themes := {
-		"ciel_eternel": "Plateau Marbre céleste & dorures • Îles & cascades animées",
-		"mont_volcanique": "Plateau Basalte & fissures de magma • Cascades de lave",
-		"neo_metropolis": "Plateau Métal Cyber & circuits néon • Tours holo & trafic",
-		"royaume_glace": "Plateau Glace polaire miroir & givre • Aurores boréales",
-		"jungle_royale": "Plateau Dalles Mayas moussues • Cascades & canopée",
-		"arene_galactique": "Plateau Alliage stellaire hexagonal • Portails & astéroïdes",
+		"ciel_eternel": "Plateau Travertin & ardoise antique • Temples & cascades célestes",
+		"mont_volcanique": "Plateau Basalte cendré & fines braises • Citadelles volcaniques",
+		"neo_metropolis": "Plateau Titane sablé & gravures cyan • Tours futuristes",
+		"royaume_glace": "Plateau Marbre polaire givré • Cascades glacées & pics alpins",
+		"jungle_royale": "Plateau Calcaire maya & mousse naturelle • Temples & cascades",
+		"arene_galactique": "Plateau Pierre météorite & filets stellaires • Sanctuaire astral",
+		"la_concorde": "Plateau Marbre présidentiel blanc & noir • Esplanade marine La Concorde",
+		"sanctuaire_sakura": "Plateau Bois laqué & lanternes pagodes • Cerisiers en fleurs & bassin zen",
 	}
 	var sel_aid: String = GameState.selected_arena_id
 	for aid_key in _play_mode_arena_btns:
@@ -4120,7 +4124,7 @@ func _refresh_play_mode_modal() -> void:
 			UITheme.style_button(ab, ucol if is_sel else ucol.darkened(0.55), uacc if is_sel else ucol, 14, 14)
 	if _play_mode_arena_desc != null and _play_mode_arena_thumb != null:
 		if sel_aid == ArenaCatalog.RANDOM_ID:
-			_play_mode_arena_desc.text = "ARÈNE ALÉATOIRE\nUn des 6 mondes 3D animés & son plateau thématique PBR !"
+			_play_mode_arena_desc.text = "ARÈNE ALÉATOIRE\nUn des 8 mondes 3D animés & son plateau thématique PBR !"
 			var def_bp: String = str(ArenaCatalog.get_arena("ciel_eternel")["backdrop_path"])
 			if ResourceLoader.exists(def_bp):
 				_play_mode_arena_thumb.texture = load(def_bp)

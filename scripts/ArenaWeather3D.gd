@@ -43,6 +43,10 @@ func setup(arena_id: String, corner_lights: Array[OmniLight3D] = [], rim_glow_ma
 			_build_jungle_royale()
 		"arene_galactique":
 			_build_arene_galactique()
+		"la_concorde":
+			_build_la_concorde()
+		"sanctuaire_sakura":
+			_build_sanctuaire_sakura()
 		_:
 			_build_ciel_eternel()
 	# Adaptive Low/Medium GPU Budget: trim atmospheric particle count smoothly without losing arena identity!
@@ -233,6 +237,71 @@ func _build_arene_galactique() -> void:
 			"node": n, "kind": "cosmic_orbit",
 			"radius": rad, "base_y": py,
 			"speed": randf_range(0.16, 0.34), "phase": ang,
+		})
+
+# ==============================================================================
+# 7. LA CONCORDE: Sunlit coastal golden breeze motes around seaside esplanade
+# ==============================================================================
+func _build_la_concorde() -> void:
+	var mote_mesh := SphereMesh.new()
+	mote_mesh.radius = 0.035
+	mote_mesh.height = 0.070
+	mote_mesh.radial_segments = 8
+	mote_mesh.rings = 5
+	var gold_mote := _make_unshaded_mat(Color(1.0, 0.94, 0.70, 0.54), 1.0, false)
+	var sea_mote := _make_unshaded_mat(Color(0.86, 0.96, 1.0, 0.48), 1.0, false)
+
+	for i in range(14):
+		var ang := float(i) * TAU / 14.0
+		var rad := randf_range(6.4, 9.0)
+		var p := Vector3(cos(ang) * rad, randf_range(0.4, 4.6), sin(ang) * rad)
+		var n := _spawn_mesh(mote_mesh, gold_mote if i % 2 == 0 else sea_mote, p)
+		_particles.append({
+			"node": n, "kind": "rise_sway",
+			"base_x": p.x, "base_y": p.y, "base_z": p.z,
+			"speed": randf_range(0.24, 0.52), "phase": float(i) * 0.85,
+			"y_min": 0.2, "y_max": 5.2, "sway": 0.38,
+		})
+
+# ==============================================================================
+# 8. SANCTUAIRE SAKURA: Delicate fluttering pink cherry-blossom petals & lantern motes
+# ==============================================================================
+func _build_sanctuaire_sakura() -> void:
+	var petal_mesh := CylinderMesh.new()
+	petal_mesh.top_radius = 0.065
+	petal_mesh.bottom_radius = 0.055
+	petal_mesh.height = 0.014
+	petal_mesh.radial_segments = 8
+	var petal_soft := _make_unshaded_mat(Color(1.0, 0.76, 0.85, 0.82), 1.0, false)
+	var petal_rose := _make_unshaded_mat(Color(0.98, 0.64, 0.78, 0.78), 1.0, false)
+
+	for i in range(18):
+		var ang := float(i) * TAU / 18.0
+		var rad := randf_range(6.2, 9.4)
+		var px := cos(ang) * rad
+		var pz := sin(ang) * rad
+		var py := randf_range(0.5, 6.8)
+		var n := _spawn_mesh(petal_mesh, petal_soft if i % 2 == 0 else petal_rose, Vector3(px, py, pz), Vector3(24.0, float(i) * 20.0, 14.0), Vector3(1.25, 1.0, 0.78))
+		_particles.append({
+			"node": n, "kind": "leaf",
+			"base_x": px, "base_y": py, "base_z": pz,
+			"speed": randf_range(0.55, 1.05), "phase": float(i) * 1.05,
+			"spin": randf_range(1.4, 2.6),
+		})
+
+	var lantern_mote := SphereMesh.new()
+	lantern_mote.radius = 0.036
+	lantern_mote.height = 0.072
+	var lantern_mat := _make_unshaded_mat(Color(1.0, 0.88, 0.52, 0.60), 1.05, false)
+	for i in range(8):
+		var ang := float(i) * TAU / 8.0 + 0.35
+		var rad := randf_range(6.4, 8.6)
+		var p := Vector3(cos(ang) * rad, randf_range(0.6, 3.8), sin(ang) * rad)
+		var n := _spawn_mesh(lantern_mote, lantern_mat, p)
+		_particles.append({
+			"node": n, "kind": "firefly",
+			"base_x": p.x, "base_y": p.y, "base_z": p.z,
+			"speed": randf_range(0.65, 1.15), "phase": float(i) * 1.3,
 		})
 
 func _process(delta: float) -> void:

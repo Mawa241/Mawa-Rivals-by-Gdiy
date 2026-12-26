@@ -103,6 +103,8 @@ const STRINGS: Dictionary = {
 	"mod_royaume_glace": {"Français": "❄ Glace Miroir : glissade +1 case en avant !", "English": "❄ Mirror Ice: slide +1 extra tile forward!", "Español": "❄ Hielo Espejo: ¡desliza +1 casilla extra!"},
 	"mod_jungle_royale": {"Français": "🌿 Lianes Ressort : bond bonus + cadeau !", "English": "🌿 Spring Vines: bonus bounce + gift!", "Español": "🌿 Lianas Resorte: ¡salto extra + regalo!"},
 	"mod_arene_galactique": {"Français": "🪐 Portails Liés : téléportation instantanée !", "English": "🪐 Linked Portals: instant warp across board!", "Español": "🪐 Portales Enlazados: ¡teletransporte instantáneo!"},
+	"mod_la_concorde": {"Français": "🏛 Sceau de la Concorde : +1 bond & +1 Mur bonus !", "English": "🏛 Concord Seal: +1 dash & +1 bonus Wall!", "Español": "🏛 Sello de la Concordia: ¡+1 salto y +1 Muro extra!"},
+	"mod_sanctuaire_sakura": {"Français": "🌸 Souffle Sakura : bond pétales + cadeau mystère !", "English": "🌸 Sakura Breeze: petal dash + mystery gift!", "Español": "🌸 Brisa Sakura: ¡salto de pétalos + regalo!"},
 }
 
 static func get_lang() -> String:

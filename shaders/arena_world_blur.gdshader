@@ -12,9 +12,11 @@ uniform vec4 tint_color : source_color = vec4(1.0, 1.0, 1.0, 1.0);
 uniform float blur_radius : hint_range(0.0, 0.010) = 0.0004;
 uniform float vignette_strength : hint_range(0.0, 0.45) = 0.08;
 uniform float sat_boost : hint_range(0.65, 1.25) = 0.96;
+uniform vec2 uv_scale = vec2(1.0, 1.0);
+uniform vec2 uv_offset = vec2(0.0, 0.0);
 
 void fragment() {
-	vec2 uv = UV;
+	vec2 uv = clamp((UV - vec2(0.5)) * uv_scale + vec2(0.5) + uv_offset, vec2(0.002), vec2(0.998));
 	vec3 col;
 	if (blur_radius <= 0.0006) {
 		// Ultra-crisp 5-tap subpixel anti-aliased sampling preserving every architectural detail!

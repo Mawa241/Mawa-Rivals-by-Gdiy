@@ -407,6 +407,10 @@ func _get_board_theme_index() -> int:
 			return 4
 		"arene_galactique":
 			return 5
+		"la_concorde":
+			return 6
+		"sanctuaire_sakura":
+			return 7
 		_:
 			return 0
 
@@ -637,9 +641,12 @@ func _build_board_3d() -> void:
 	board_root.add_child(under_mi_1)
 
 	var under_cornice := MeshInstance3D.new()
-	under_cornice.mesh = _build_beveled_box_mesh(Vector3(TILE_SPACING * 9.0 + 0.82, 0.34, TILE_SPACING * 9.0 + 0.82), 0.045)
+	var under_style: String = str(arena.get("under_style", "standard"))
+	var cornice_span := (TILE_SPACING * 9.0 + 1.34) if under_style == "temple_beams" else (TILE_SPACING * 9.0 + 0.82)
+	var cornice_h := 0.50 if under_style == "temple_beams" else 0.34
+	under_cornice.mesh = _build_beveled_box_mesh(Vector3(cornice_span, cornice_h, cornice_span), 0.045)
 	under_cornice.material_override = deck_low_mat
-	under_cornice.position = Vector3(0, -0.84, 0)
+	under_cornice.position = Vector3(0, -0.96 if under_style == "temple_beams" else -0.84, 0)
 	board_root.add_child(under_cornice)
 
 	# 9x9 Honed Natural Veined Stone Slabs — warm cream travertine vs weathered mineral-veined slate!
@@ -736,6 +743,65 @@ func _build_board_3d() -> void:
 	flame_halo_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	flame_halo_mat.albedo_color = Color(prop_glow_col.r, prop_glow_col.g * 0.85, prop_glow_col.b * 0.5, 0.22)
 
+	var prop_type: String = str(arena.get("corner_prop_type", "brazier"))
+	var pagoda_wood_mat := _make_board_pbr_mat(Color(0.32, 0.16, 0.11), 0.72, 0.0, 0.0, 0.0, 24.0)
+	var pagoda_roof_mat := _make_board_pbr_mat(Color(0.34, 0.35, 0.37), 0.70, 0.0, 0.0, 0.0, 24.0)
+	var shoji_glow_mat := StandardMaterial3D.new()
+	shoji_glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	shoji_glow_mat.albedo_color = Color(1.24, 0.92, 0.40, 1.0)
+
+	# Bespoke Under-Deck Classical Marble Colonnade (La Concorde) or Redwood Temple Struts (Sanctuaire Sakura)
+	if under_style == "colonnade":
+		var cyl_col_m := CylinderMesh.new()
+		cyl_col_m.top_radius = 0.24
+		cyl_col_m.bottom_radius = 0.27
+		cyl_col_m.height = 1.65
+		cyl_col_m.radial_segments = 16
+		var doric_cap_m := _build_beveled_box_mesh(Vector3(0.62, 0.14, 0.62), 0.024)
+		var stylo_m := _build_beveled_box_mesh(Vector3(1.96, 0.22, 0.72), 0.032)
+		for z_s in [-1.0, 1.0]:
+			var z_pos := float(z_s) * (half_span - 0.42)
+			for grp_x in [-2.35, 2.35]:
+				var stylo := MeshInstance3D.new()
+				stylo.mesh = stylo_m
+				stylo.material_override = deck_low_mat
+				stylo.position = Vector3(float(grp_x), -2.52, z_pos)
+				board_root.add_child(stylo)
+				for sub_x in [-0.62, 0.62]:
+					var cx := float(grp_x) + float(sub_x)
+					var c_shaft := MeshInstance3D.new()
+					c_shaft.mesh = cyl_col_m
+					c_shaft.material_override = pillar_mat
+					c_shaft.position = Vector3(cx, -1.62, z_pos)
+					board_root.add_child(c_shaft)
+					for cy in [-0.82, -2.38]:
+						var dcap := MeshInstance3D.new()
+						dcap.mesh = doric_cap_m
+						dcap.material_override = pillar_dark_mat
+						dcap.position = Vector3(cx, float(cy), z_pos)
+						board_root.add_child(dcap)
+	elif under_style == "temple_beams":
+		var strut_m := _build_beveled_box_mesh(Vector3(0.24, 0.46, 0.26), 0.022)
+		for side_s in [-1.0, 1.0]:
+			var edge_d := float(side_s) * (half_span - 0.10)
+			for lat_p in [-3.15, -1.05, 1.05, 3.15]:
+				var st_fb := MeshInstance3D.new()
+				st_fb.mesh = strut_m
+				st_fb.material_override = deck_mat
+				st_fb.position = Vector3(float(lat_p), -0.66, edge_d)
+				board_root.add_child(st_fb)
+				var st_lr := MeshInstance3D.new()
+				st_lr.mesh = strut_m
+				st_lr.material_override = deck_mat
+				st_lr.position = Vector3(edge_d, -0.66, float(lat_p))
+				board_root.add_child(st_lr)
+
+	var neck_disc_m := CylinderMesh.new()
+	neck_disc_m.top_radius = 0.15
+	neck_disc_m.bottom_radius = 0.15
+	neck_disc_m.height = 0.045
+	neck_disc_m.radial_segments = 16
+
 	for cpos in corners:
 		# 1. Architectural Carved Stone Support Column descending beneath each corner!
 		var cap_hi := MeshInstance3D.new()
@@ -767,6 +833,17 @@ func _build_board_3d() -> void:
 		var sx_sign := 1.0 if cpos.x > 0.0 else -1.0
 		var sz_sign := 1.0 if cpos.z > 0.0 else -1.0
 		for face_dir in [Vector3(0, 0, sz_sign), Vector3(sx_sign, 0, 0)]:
+			if under_style in ["colonnade", "temple_beams"]:
+				var med_disc := MeshInstance3D.new()
+				med_disc.mesh = neck_disc_m
+				med_disc.material_override = bronze_mat
+				med_disc.position = cpos + Vector3(0, -0.45, 0) + face_dir * 0.455
+				if absf(face_dir.x) > 0.5:
+					med_disc.rotation_degrees = Vector3(0.0, 0.0, 90.0)
+				else:
+					med_disc.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+				board_root.add_child(med_disc)
+
 			var plaque_holder := Node3D.new()
 			plaque_holder.position = cpos + Vector3(0, -1.32, 0) + face_dir * 0.425
 			if absf(face_dir.x) > 0.5:
@@ -808,124 +885,222 @@ func _build_board_3d() -> void:
 		inset_seat.position = cpos + Vector3(0, 0.63, 0)
 		board_root.add_child(inset_seat)
 
-		# 3. Sculpted Antique-Bronze Brazier Bowl + Ember Bed + Visible Multi-Tongue Contained Warm Fire
-		var b_foot := MeshInstance3D.new()
-		var b_foot_m := CylinderMesh.new()
-		b_foot_m.top_radius = 0.16
-		b_foot_m.bottom_radius = 0.21
-		b_foot_m.height = 0.09
-		b_foot_m.radial_segments = 16
-		b_foot.mesh = b_foot_m
-		b_foot.material_override = bronze_mat
-		b_foot.position = cpos + Vector3(0, 0.69, 0)
-		board_root.add_child(b_foot)
+		if prop_type == "pagoda_lantern":
+			# 3A. Sculpted 3D Japanese Stone & Timber Toro Pagoda Lantern (Sanctuaire Sakura reference!)
+			var lantern_root := Node3D.new()
+			lantern_root.position = cpos + Vector3(0, 0.64, 0)
+			if cpos.z > 0.0:
+				lantern_root.rotation_degrees.x = -12.0
+			board_root.add_child(lantern_root)
 
-		var b_bowl := MeshInstance3D.new()
-		var b_bowl_m := CylinderMesh.new()
-		b_bowl_m.top_radius = 0.30
-		b_bowl_m.bottom_radius = 0.16
-		b_bowl_m.height = 0.18
-		b_bowl_m.radial_segments = 18
-		b_bowl.mesh = b_bowl_m
-		b_bowl.material_override = bronze_mat
-		b_bowl.position = cpos + Vector3(0, 0.81, 0)
-		board_root.add_child(b_bowl)
+			var l_base := MeshInstance3D.new()
+			l_base.mesh = _build_beveled_box_mesh(Vector3(0.50, 0.09, 0.50), 0.022)
+			l_base.material_override = pillar_mat
+			l_base.position = Vector3(0, 0.04, 0)
+			lantern_root.add_child(l_base)
 
-		var b_rim := MeshInstance3D.new()
-		var b_rim_m := TorusMesh.new()
-		b_rim_m.inner_radius = 0.24
-		b_rim_m.outer_radius = 0.315
-		b_rim_m.rings = 18
-		b_rim_m.ring_segments = 10
-		b_rim.mesh = b_rim_m
-		b_rim.material_override = bronze_mat
-		b_rim.position = cpos + Vector3(0, 0.90, 0)
-		b_rim.scale = Vector3(1.0, 0.44, 1.0)
-		board_root.add_child(b_rim)
+			var l_neck := MeshInstance3D.new()
+			l_neck.mesh = _build_beveled_box_mesh(Vector3(0.38, 0.08, 0.38), 0.018)
+			l_neck.material_override = pillar_dark_mat
+			l_neck.position = Vector3(0, 0.11, 0)
+			lantern_root.add_child(l_neck)
 
-		var embers := MeshInstance3D.new()
-		var emb_m := CylinderMesh.new()
-		emb_m.top_radius = 0.24
-		emb_m.bottom_radius = 0.21
-		emb_m.height = 0.04
-		emb_m.radial_segments = 14
-		embers.mesh = emb_m
-		embers.material_override = ember_mat
-		embers.position = cpos + Vector3(0, 0.89, 0)
-		embers.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		board_root.add_child(embers)
+			# Warm glowing shoji lantern core + soft amber lantern halo + 4 dark wooden corner posts + 4-pane lattice grid
+			var shoji := MeshInstance3D.new()
+			var shoji_bm := BoxMesh.new()
+			shoji_bm.size = Vector3(0.30, 0.34, 0.30)
+			shoji.mesh = shoji_bm
+			shoji.material_override = shoji_glow_mat
+			shoji.position = Vector3(0, 0.31, 0)
+			shoji.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			lantern_root.add_child(shoji)
 
-		var flame_holder := Node3D.new()
-		flame_holder.position = cpos + Vector3(0, 0.90, 0)
-		# Tilt front-row flames slightly toward camera screen-up (-Z) so ALL 4 corners read as upright fire tongues!
-		if cpos.z > 0.0:
-			flame_holder.rotation_degrees.x = -24.0
-		board_root.add_child(flame_holder)
-		torch_flames.append(flame_holder)
+			var l_halo := MeshInstance3D.new()
+			var lh_m := SphereMesh.new()
+			lh_m.radius = 0.29
+			lh_m.height = 0.48
+			lh_m.radial_segments = 12
+			lh_m.rings = 8
+			l_halo.mesh = lh_m
+			l_halo.material_override = flame_halo_mat
+			l_halo.position = Vector3(0, 0.31, 0)
+			l_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			lantern_root.add_child(l_halo)
 
-		var halo_mi := MeshInstance3D.new()
-		var halo_m := SphereMesh.new()
-		halo_m.radius = 0.30
-		halo_m.height = 0.56
-		halo_m.radial_segments = 12
-		halo_m.rings = 8
-		halo_mi.mesh = halo_m
-		halo_mi.material_override = flame_halo_mat
-		halo_mi.position = Vector3(0, 0.22, 0)
-		halo_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		flame_holder.add_child(halo_mi)
+			var post_bm := BoxMesh.new()
+			post_bm.size = Vector3(0.044, 0.36, 0.044)
+			for px_s in [-1.0, 1.0]:
+				for pz_s in [-1.0, 1.0]:
+					var lpost := MeshInstance3D.new()
+					lpost.mesh = post_bm
+					lpost.material_override = pagoda_wood_mat
+					lpost.position = Vector3(float(px_s) * 0.152, 0.31, float(pz_s) * 0.152)
+					lantern_root.add_child(lpost)
 
-		var main_cone := MeshInstance3D.new()
-		var mc_m := CylinderMesh.new()
-		mc_m.top_radius = 0.014
-		mc_m.bottom_radius = 0.19
-		mc_m.height = 0.54
-		mc_m.radial_segments = 12
-		main_cone.mesh = mc_m
-		main_cone.material_override = flame_outer_mat
-		main_cone.position = Vector3(0, 0.26, 0)
-		main_cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		flame_holder.add_child(main_cone)
+			var h_mull := MeshInstance3D.new()
+			var hm_b := BoxMesh.new()
+			hm_b.size = Vector3(0.325, 0.024, 0.325)
+			h_mull.mesh = hm_b
+			h_mull.material_override = pagoda_wood_mat
+			h_mull.position = Vector3(0, 0.31, 0)
+			lantern_root.add_child(h_mull)
 
-		for tongue_spec in [
-			[Vector3(-0.09, 0.19, 0.04), Vector3(10.0, 0.0, 18.0), 0.76],
-			[Vector3(0.09, 0.18, -0.04), Vector3(-10.0, 0.0, -17.0), 0.74],
-			[Vector3(0.02, 0.20, 0.09), Vector3(16.0, 0.0, -6.0), 0.70],
-			[Vector3(-0.02, 0.19, -0.09), Vector3(-18.0, 0.0, 7.0), 0.72],
-		]:
-			var tg := MeshInstance3D.new()
-			tg.mesh = mc_m
-			tg.material_override = flame_outer_mat
-			tg.position = tongue_spec[0]
-			tg.rotation_degrees = tongue_spec[1]
-			var tsc: float = float(tongue_spec[2])
-			tg.scale = Vector3(tsc, tsc, tsc)
-			tg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			flame_holder.add_child(tg)
+			for v_rot in [0.0, 90.0]:
+				var v_mull := MeshInstance3D.new()
+				var vm_b := BoxMesh.new()
+				vm_b.size = Vector3(0.024, 0.34, 0.325)
+				v_mull.mesh = vm_b
+				v_mull.material_override = pagoda_wood_mat
+				v_mull.position = Vector3(0, 0.31, 0)
+				v_mull.rotation_degrees.y = float(v_rot)
+				lantern_root.add_child(v_mull)
 
-		var core_cone := MeshInstance3D.new()
-		var cc_m := CylinderMesh.new()
-		cc_m.top_radius = 0.012
-		cc_m.bottom_radius = 0.125
-		cc_m.height = 0.38
-		cc_m.radial_segments = 10
-		core_cone.mesh = cc_m
-		core_cone.material_override = flame_core_mat
-		core_cone.position = Vector3(0, 0.19, 0)
-		core_cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		flame_holder.add_child(core_cone)
+			# Tiered sweeping Japanese Pagoda Roof (Kasa) + Houju Finial
+			var roof_eave := MeshInstance3D.new()
+			roof_eave.mesh = _build_beveled_box_mesh(Vector3(0.56, 0.065, 0.56), 0.024)
+			roof_eave.material_override = pagoda_roof_mat
+			roof_eave.position = Vector3(0, 0.51, 0)
+			lantern_root.add_child(roof_eave)
 
-		# 3 tiny warm rising fire sparks above each brazier bowl
-		var spark_m := SphereMesh.new()
-		spark_m.radius = 0.024
-		spark_m.height = 0.048
-		for sp_off in [Vector3(-0.07, 0.44, -0.03), Vector3(0.06, 0.52, 0.02), Vector3(0.0, 0.58, -0.04)]:
-			var spk := MeshInstance3D.new()
-			spk.mesh = spark_m
-			spk.material_override = flame_core_mat
-			spk.position = sp_off
-			spk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			flame_holder.add_child(spk)
+			var roof_mid := MeshInstance3D.new()
+			roof_mid.mesh = _build_beveled_box_mesh(Vector3(0.42, 0.075, 0.42), 0.024)
+			roof_mid.material_override = pagoda_roof_mat
+			roof_mid.position = Vector3(0, 0.575, 0)
+			lantern_root.add_child(roof_mid)
+
+			var roof_top := MeshInstance3D.new()
+			roof_top.mesh = _build_beveled_box_mesh(Vector3(0.26, 0.075, 0.26), 0.022)
+			roof_top.material_override = pagoda_roof_mat
+			roof_top.position = Vector3(0, 0.64, 0)
+			lantern_root.add_child(roof_top)
+
+			var finial := MeshInstance3D.new()
+			var fin_m := CylinderMesh.new()
+			fin_m.top_radius = 0.012
+			fin_m.bottom_radius = 0.068
+			fin_m.height = 0.13
+			fin_m.radial_segments = 12
+			finial.mesh = fin_m
+			finial.material_override = pillar_mat
+			finial.position = Vector3(0, 0.72, 0)
+			lantern_root.add_child(finial)
+		else:
+			# 3B. Sculpted Antique-Bronze Brazier Bowl + Ember Bed + Visible Multi-Tongue Contained Warm Fire
+			var b_foot := MeshInstance3D.new()
+			var b_foot_m := CylinderMesh.new()
+			b_foot_m.top_radius = 0.16
+			b_foot_m.bottom_radius = 0.21
+			b_foot_m.height = 0.09
+			b_foot_m.radial_segments = 16
+			b_foot.mesh = b_foot_m
+			b_foot.material_override = bronze_mat
+			b_foot.position = cpos + Vector3(0, 0.69, 0)
+			board_root.add_child(b_foot)
+
+			var b_bowl := MeshInstance3D.new()
+			var b_bowl_m := CylinderMesh.new()
+			b_bowl_m.top_radius = 0.30
+			b_bowl_m.bottom_radius = 0.16
+			b_bowl_m.height = 0.18
+			b_bowl_m.radial_segments = 18
+			b_bowl.mesh = b_bowl_m
+			b_bowl.material_override = bronze_mat
+			b_bowl.position = cpos + Vector3(0, 0.81, 0)
+			board_root.add_child(b_bowl)
+
+			var b_rim := MeshInstance3D.new()
+			var b_rim_m := TorusMesh.new()
+			b_rim_m.inner_radius = 0.24
+			b_rim_m.outer_radius = 0.315
+			b_rim_m.rings = 18
+			b_rim_m.ring_segments = 10
+			b_rim.mesh = b_rim_m
+			b_rim.material_override = bronze_mat
+			b_rim.position = cpos + Vector3(0, 0.90, 0)
+			b_rim.scale = Vector3(1.0, 0.44, 1.0)
+			board_root.add_child(b_rim)
+
+			var embers := MeshInstance3D.new()
+			var emb_m := CylinderMesh.new()
+			emb_m.top_radius = 0.24
+			emb_m.bottom_radius = 0.21
+			emb_m.height = 0.04
+			emb_m.radial_segments = 14
+			embers.mesh = emb_m
+			embers.material_override = ember_mat
+			embers.position = cpos + Vector3(0, 0.89, 0)
+			embers.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			board_root.add_child(embers)
+
+			var flame_holder := Node3D.new()
+			flame_holder.position = cpos + Vector3(0, 0.90, 0)
+			if cpos.z > 0.0:
+				flame_holder.rotation_degrees.x = -24.0
+			board_root.add_child(flame_holder)
+			torch_flames.append(flame_holder)
+
+			var halo_mi := MeshInstance3D.new()
+			var halo_m := SphereMesh.new()
+			halo_m.radius = 0.30
+			halo_m.height = 0.56
+			halo_m.radial_segments = 12
+			halo_m.rings = 8
+			halo_mi.mesh = halo_m
+			halo_mi.material_override = flame_halo_mat
+			halo_mi.position = Vector3(0, 0.22, 0)
+			halo_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			flame_holder.add_child(halo_mi)
+
+			var main_cone := MeshInstance3D.new()
+			var mc_m := CylinderMesh.new()
+			mc_m.top_radius = 0.014
+			mc_m.bottom_radius = 0.19
+			mc_m.height = 0.54
+			mc_m.radial_segments = 12
+			main_cone.mesh = mc_m
+			main_cone.material_override = flame_outer_mat
+			main_cone.position = Vector3(0, 0.26, 0)
+			main_cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			flame_holder.add_child(main_cone)
+
+			for tongue_spec in [
+				[Vector3(-0.09, 0.19, 0.04), Vector3(10.0, 0.0, 18.0), 0.76],
+				[Vector3(0.09, 0.18, -0.04), Vector3(-10.0, 0.0, -17.0), 0.74],
+				[Vector3(0.02, 0.20, 0.09), Vector3(16.0, 0.0, -6.0), 0.70],
+				[Vector3(-0.02, 0.19, -0.09), Vector3(-18.0, 0.0, 7.0), 0.72],
+			]:
+				var tg := MeshInstance3D.new()
+				tg.mesh = mc_m
+				tg.material_override = flame_outer_mat
+				tg.position = tongue_spec[0]
+				tg.rotation_degrees = tongue_spec[1]
+				var tsc: float = float(tongue_spec[2])
+				tg.scale = Vector3(tsc, tsc, tsc)
+				tg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				flame_holder.add_child(tg)
+
+			var core_cone := MeshInstance3D.new()
+			var cc_m := CylinderMesh.new()
+			cc_m.top_radius = 0.012
+			cc_m.bottom_radius = 0.125
+			cc_m.height = 0.38
+			cc_m.radial_segments = 10
+			core_cone.mesh = cc_m
+			core_cone.material_override = flame_core_mat
+			core_cone.position = Vector3(0, 0.19, 0)
+			core_cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			flame_holder.add_child(core_cone)
+
+			var spark_m := SphereMesh.new()
+			spark_m.radius = 0.024
+			spark_m.height = 0.048
+			for sp_off in [Vector3(-0.07, 0.44, -0.03), Vector3(0.06, 0.52, 0.02), Vector3(0.0, 0.58, -0.04)]:
+				var spk := MeshInstance3D.new()
+				spk.mesh = spark_m
+				spk.material_override = flame_core_mat
+				spk.position = sp_off
+				spk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				flame_holder.add_child(spk)
 
 		var light := OmniLight3D.new()
 		light.light_color = arena["corner_light_color"]
@@ -969,6 +1144,8 @@ func _build_sky_backdrop_3d() -> void:
 	mat.set_shader_parameter("blur_radius", 0.00035)
 	mat.set_shader_parameter("vignette_strength", 0.07)
 	mat.set_shader_parameter("sat_boost", float(_active_arena.get("backdrop_sat", 0.98)))
+	mat.set_shader_parameter("uv_scale", _active_arena.get("backdrop_uv_scale", Vector2.ONE))
+	mat.set_shader_parameter("uv_offset", _active_arena.get("backdrop_uv_offset", Vector2.ZERO))
 
 	_sky_backdrop_quad = MeshInstance3D.new()
 	_sky_backdrop_quad.name = "SkyBackdropQuad"
@@ -1026,6 +1203,9 @@ func _add_goal_edge_strips() -> void:
 
 	var bronze_mat := _make_antique_bronze_mat(Color(0.76, 0.58, 0.25), 0.44, 0.68)
 	var dark_bronze_mat := _make_antique_bronze_mat(Color(0.22, 0.18, 0.13), 0.62, 0.42)
+	var rim_col: Color = _active_arena["rim_color"]
+	var neutral_curb_mat := _make_board_pbr_mat(rim_col, 0.74, 0.0, 0.0, 0.0, 20.0, 0.0, rim_col.darkened(0.24))
+	var use_uniform_curbs: bool = bool(_active_arena.get("uniform_curbs", false))
 
 	for pl in logic.players:
 		var pid: int = int(pl["id"])
@@ -1058,16 +1238,16 @@ func _add_goal_edge_strips() -> void:
 			_goal_camp_pulse_mats[pid] = built_sides[side_key]
 			continue
 
-		# 1. Matte Pigmented Architectural Stone Materials (ZERO plastic gloss, ZERO permanent tile emission!)
-		var curb_stone_mat := _make_board_pbr_mat(stone_col.darkened(0.06), 0.75, 0.0, 0.0, 0.0, 22.0, 0.0, stone_col.darkened(0.28))
+		# 1. Matte Pigmented Architectural Stone Materials (or Uniform Civic Marble / Redwood Curbs when uniform_curbs is true!)
+		var curb_stone_mat: ShaderMaterial = neutral_curb_mat if use_uniform_curbs else _make_board_pbr_mat(stone_col.darkened(0.06), 0.75, 0.0, 0.0, 0.0, 22.0, 0.0, stone_col.darkened(0.28))
 		var tile_camp_a := _make_board_pbr_mat(stone_col.lightened(0.03), 0.74, 0.0, tile_w * 0.5, 0.36, 20.0, 0.0, stone_col.darkened(0.22))
 		var tile_camp_b := _make_board_pbr_mat(stone_col.darkened(0.05), 0.76, 0.0, tile_w * 0.5, 0.38, 22.0, 0.0, stone_col.lightened(0.18))
 
-		var mats_entry := [curb_stone_mat, tile_camp_a, tile_camp_b]
+		var mats_entry := [tile_camp_a if use_uniform_curbs else curb_stone_mat, tile_camp_a, tile_camp_b]
 		_goal_camp_pulse_mats[pid] = mats_entry
 		built_sides[side_key] = mats_entry
 
-		# 2. 3 Segmented Matte Painted-Stone Curb Slabs + Antique-Bronze Center Handle & Clasp
+		# 2. 3 Segmented Matte Stone/Timber Curb Slabs + Antique-Bronze Center Handle & Clasp
 		_build_curb_side_with_bronze_handle(_goal_camps_root, curb_stone_mat, bronze_mat, dark_bronze_mat, is_y_goal, dir_sign, half_span, strip_len)
 
 		# 3. Color the 7 Goal-Row Stone Slabs (1..7 in 4-side mode -> 4 corner tiles stay neutral travertine!)
@@ -1125,7 +1305,6 @@ func _add_goal_edge_strips() -> void:
 			chev.add_child(wr)
 
 	# 5. Build neutral carved stone 3-segment curbs + antique-bronze handles on any non-goal sides (1v1 / 2v2 Même Camp)
-	var neutral_curb_mat := _make_board_pbr_mat((_active_arena["rim_color"] as Color), 0.76, 0.0, 0.0, 0.0, 20.0)
 	for side_def in [
 		["y_0", true, -1.0],
 		["y_8", true, 1.0],
@@ -1134,6 +1313,93 @@ func _add_goal_edge_strips() -> void:
 	]:
 		if not built_sides.has(str(side_def[0])):
 			_build_curb_side_with_bronze_handle(_goal_camps_root, neutral_curb_mat, bronze_mat, dark_bronze_mat, bool(side_def[1]), float(side_def[2]), half_span, strip_len)
+
+	# 6. Inlaid Carved Corner Tile Medallions on the 4 neutral corner slabs (La Concorde 8-pointed Star & Sanctuaire Sakura 5-petal Crest!)
+	var med_kind: String = str(_active_arena.get("corner_medallion", ""))
+	if has_four_sides and not med_kind.is_empty():
+		_build_corner_tile_medallions(med_kind, bronze_mat)
+
+func _build_corner_tile_medallions(med_kind: String, bronze_mat: Material) -> void:
+	var corner_coords: Array[Vector2i] = [
+		Vector2i(0, 0), Vector2i(8, 0), Vector2i(0, 8), Vector2i(8, 8)
+	]
+	var ring_m := TorusMesh.new()
+	ring_m.inner_radius = 0.31
+	ring_m.outer_radius = 0.355
+	ring_m.rings = 24
+	ring_m.ring_segments = 8
+
+	var sakura_stone_mat := _make_antique_bronze_mat(Color(0.54, 0.48, 0.40), 0.62, 0.34)
+	var use_mat: Material = sakura_stone_mat if med_kind == "sakura_crest" else bronze_mat
+
+	for cc in corner_coords:
+		var holder := Node3D.new()
+		holder.position = grid_to_world(cc) + Vector3(0.0, 0.011, 0.0)
+		_goal_camps_root.add_child(holder)
+
+		var rmi := MeshInstance3D.new()
+		rmi.mesh = ring_m
+		rmi.material_override = use_mat
+		rmi.scale = Vector3(1.0, 0.18, 1.0)
+		rmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		holder.add_child(rmi)
+
+		if med_kind == "star_rosette":
+			# 8-pointed Presidential Compass Star Rosette (La Concorde reference!)
+			var ray_long := _build_beveled_box_mesh(Vector3(0.56, 0.018, 0.085), 0.008)
+			var ray_diag := _build_beveled_box_mesh(Vector3(0.42, 0.016, 0.070), 0.008)
+			for r_ang in [0.0, 90.0]:
+				var rl := MeshInstance3D.new()
+				rl.mesh = ray_long
+				rl.material_override = use_mat
+				rl.rotation_degrees.y = float(r_ang)
+				rl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				holder.add_child(rl)
+			for d_ang in [45.0, 135.0]:
+				var rd := MeshInstance3D.new()
+				rd.mesh = ray_diag
+				rd.material_override = use_mat
+				rd.rotation_degrees.y = float(d_ang)
+				rd.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				holder.add_child(rd)
+			var boss := MeshInstance3D.new()
+			var bm := CylinderMesh.new()
+			bm.top_radius = 0.085
+			bm.bottom_radius = 0.105
+			bm.height = 0.024
+			bm.radial_segments = 16
+			boss.mesh = bm
+			boss.material_override = use_mat
+			boss.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			holder.add_child(boss)
+		elif med_kind == "sakura_crest":
+			# 5-Petal Carved Japanese Sakura Cherry-Blossom Mon Crest (Sanctuaire Sakura reference!)
+			var petal_m := CylinderMesh.new()
+			petal_m.top_radius = 0.088
+			petal_m.bottom_radius = 0.095
+			petal_m.height = 0.018
+			petal_m.radial_segments = 12
+			for pi in range(5):
+				var ang := float(pi) * TAU / 5.0 - PI * 0.5
+				var pet := MeshInstance3D.new()
+				pet.mesh = petal_m
+				pet.material_override = use_mat
+				pet.position = Vector3(cos(ang) * 0.165, 0.0, sin(ang) * 0.165)
+				pet.rotation.y = -ang
+				pet.scale = Vector3(1.22, 1.0, 0.78)
+				pet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				holder.add_child(pet)
+			var stamen := MeshInstance3D.new()
+			var stm := TorusMesh.new()
+			stm.inner_radius = 0.036
+			stm.outer_radius = 0.062
+			stm.rings = 14
+			stm.ring_segments = 6
+			stamen.mesh = stm
+			stamen.material_override = use_mat
+			stamen.scale = Vector3(1.0, 0.25, 1.0)
+			stamen.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			holder.add_child(stamen)
 
 func _start_match() -> void:
 	var is_online := (OnlineMultiplayer != null and OnlineMultiplayer.is_online_match)
@@ -1309,6 +1575,10 @@ func _spawn_arena_special_visuals() -> void:
 				col = Color(0.22, 0.96, 0.34)
 			"star_portal":
 				col = Color(0.76, 0.26, 1.0)
+			"concorde_decree":
+				col = Color(0.96, 0.80, 0.24)
+			"sakura_breeze":
+				col = Color(1.0, 0.56, 0.76)
 
 		# High-contrast dark obsidian backing collar so bright glowing specials POP on every tile!
 		var backing_m := CylinderMesh.new()
@@ -1345,7 +1615,7 @@ func _spawn_arena_special_visuals() -> void:
 		root.set_meta("ring_mat", rmat)
 
 		var core := MeshInstance3D.new()
-		if stype == "star_portal" or stype == "wind_boost":
+		if stype in ["star_portal", "wind_boost", "sakura_breeze"]:
 			var cm := TorusMesh.new()
 			cm.inner_radius = 0.14
 			cm.outer_radius = 0.22
@@ -1797,7 +2067,7 @@ func _process(delta: float) -> void:
 					if stype == "magma_geyser":
 						var p := 1.0 + 0.18 * sin(anim_time * 7.5)
 						cn.scale = Vector3(p, 0.8 + 0.4 * sin(anim_time * 7.5), p)
-					elif stype == "star_portal" or stype == "wind_boost":
+					elif stype in ["star_portal", "wind_boost", "sakura_breeze"]:
 						cn.position.y = 0.14 + 0.06 * sin(anim_time * 4.5)
 
 	# Animate Final Stretch Match-Point Stadium Beacon Ring!

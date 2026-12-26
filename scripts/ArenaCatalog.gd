@@ -5,7 +5,7 @@ const RANDOM_ID: String = "random"
 const DEFAULT_ARENA_ID: String = "ciel_eternel"
 
 # ==============================================================================
-# MAWA RIVALS — 6 HARMONIZED AAA ARENA PALETTES (MATTE NATURAL STONE & BALANCED GRADING)
+# MAWA RIVALS — 8 HARMONIZED AAA ARENA PALETTES (MATTE NATURAL STONE & BALANCED GRADING)
 # Calibrated for crisp cast shadows, visible organic stone veining, warm natural
 # lighting, and ZERO abusive specular glare or radioactive neon bloom.
 # ==============================================================================
@@ -221,11 +221,95 @@ const ARENAS: Array[Dictionary] = [
 		"mote_count": 12,
 		"bgm_path": "res://assets/audio/bgm_arene_galactique.ogg",
 	},
+	{
+		"id": "la_concorde",
+		"name": "La Concorde",
+		"short_name": "Concorde",
+		"badge": "🏛",
+		"tagline": "Marbre présidentiel blanc & noir, bordures ivoire & esplanade marine",
+		"backdrop_path": "res://assets/ui/arenas/bg_la_concorde.jpg",
+		"backdrop_tint": Color(1.00, 0.99, 0.97, 1.0),
+		"backdrop_sat": 1.00,
+		"backdrop_uv_scale": Vector2(0.86, 0.86),
+		"backdrop_uv_offset": Vector2(0.0, 0.010),
+		"ui_color": Color(0.16, 0.58, 0.42),
+		"ui_accent": Color(0.96, 0.80, 0.26),
+		"bg_color": Color(0.56, 0.67, 0.76, 1.0),
+		"ambient_color": Color(0.95, 0.93, 0.89, 1.0),
+		"ambient_energy": 0.45,
+		"dir_light_color": Color(1.0, 0.96, 0.88, 1.0),
+		"dir_light_energy": 1.38,
+		"tile_a": Color(0.87, 0.84, 0.78),
+		"tile_b": Color(0.28, 0.30, 0.33),
+		"grout_color": Color(0.18, 0.17, 0.16),
+		"island_top_color": Color(0.76, 0.73, 0.67),
+		"island_bottom_color": Color(0.56, 0.53, 0.48),
+		"rim_color": Color(0.82, 0.79, 0.73),
+		"uniform_curbs": true,
+		"corner_medallion": "star_rosette",
+		"under_style": "colonnade",
+		"border_glow_color": Color(0.88, 0.72, 0.32),
+		"border_glow_energy": 0.0,
+		"pillar_color": Color(0.80, 0.77, 0.71),
+		"corner_prop_type": "brazier",
+		"corner_glow_color": Color(1.0, 0.68, 0.20),
+		"corner_light_color": Color(1.0, 0.82, 0.46),
+		"corner_light_energy": 0.44,
+		"mote_color": Color(1.0, 0.93, 0.70, 0.60),
+		"mote_emission": Color(0.95, 0.82, 0.44),
+		"mote_motion": "drift",
+		"mote_count": 12,
+		"bgm_path": "res://assets/audio/bgm_ciel_eternel.ogg",
+	},
+	{
+		"id": "sanctuaire_sakura",
+		"name": "Sanctuaire Sakura",
+		"short_name": "Sakura",
+		"badge": "🌸",
+		"tagline": "Bois laqué vermillon, lanternes de pierre & cerisiers en fleurs",
+		"backdrop_path": "res://assets/ui/arenas/bg_sanctuaire_sakura.jpg",
+		"backdrop_tint": Color(1.00, 0.99, 0.98, 1.0),
+		"backdrop_sat": 1.00,
+		"backdrop_uv_scale": Vector2(1.0, 1.0),
+		"backdrop_uv_offset": Vector2(0.0, 0.0),
+		"ui_color": Color(0.82, 0.38, 0.52),
+		"ui_accent": Color(0.98, 0.82, 0.44),
+		"bg_color": Color(0.34, 0.37, 0.39, 1.0),
+		"ambient_color": Color(0.94, 0.90, 0.88, 1.0),
+		"ambient_energy": 0.44,
+		"dir_light_color": Color(1.0, 0.94, 0.85, 1.0),
+		"dir_light_energy": 1.38,
+		"tile_a": Color(0.84, 0.80, 0.73),
+		"tile_b": Color(0.47, 0.46, 0.44),
+		"grout_color": Color(0.18, 0.16, 0.15),
+		"island_top_color": Color(0.44, 0.22, 0.16),
+		"island_bottom_color": Color(0.33, 0.32, 0.31),
+		"rim_color": Color(0.49, 0.24, 0.17),
+		"uniform_curbs": true,
+		"corner_medallion": "sakura_crest",
+		"under_style": "temple_beams",
+		"border_glow_color": Color(0.88, 0.68, 0.34),
+		"border_glow_energy": 0.0,
+		"pillar_color": Color(0.61, 0.58, 0.54),
+		"corner_prop_type": "pagoda_lantern",
+		"corner_glow_color": Color(1.0, 0.78, 0.34),
+		"corner_light_color": Color(1.0, 0.82, 0.46),
+		"corner_light_energy": 0.42,
+		"mote_color": Color(1.0, 0.74, 0.84, 0.76),
+		"mote_emission": Color(0.96, 0.68, 0.78),
+		"mote_motion": "fall",
+		"mote_count": 16,
+		"bgm_path": "res://assets/audio/bgm_jungle_royale.ogg",
+	},
 ]
 
 static func normalize_arena_id(arena_id: String) -> String:
 	if arena_id == "neo_city" or arena_id == "neo_metropolis":
 		return "neo_metropolis"
+	if arena_id == "concorde":
+		return "la_concorde"
+	if arena_id == "jardin_sakura" or arena_id == "sakura":
+		return "sanctuaire_sakura"
 	return arena_id
 
 static func get_all_arenas() -> Array[Dictionary]:

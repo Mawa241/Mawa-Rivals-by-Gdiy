@@ -431,9 +431,9 @@ static func choose_action(logic: BoardLogic, bot_id: int) -> Dictionary:
 			var stype: String = str(sp.get("type", ""))
 			if stype == "magma_geyser" and bool(sp.get("active", false)):
 				score -= 20.0 if use_depth2 else 9.0
-			elif stype == "cyber_charge" and not (sp["used_by"] as Dictionary).has(bot_id):
+			elif stype in ["cyber_charge", "concorde_decree"] and not (sp["used_by"] as Dictionary).has(bot_id):
 				score += 13.5 if use_depth2 else 7.0
-			elif stype == "wind_boost" or stype == "spring_vine":
+			elif stype in ["wind_boost", "spring_vine", "sakura_breeze"]:
 				score += 9.0 if use_depth2 else 4.5
 		if use_depth2:
 			score -= float(absi(m.x - 4) + absi(m.y - 4)) * 0.16
