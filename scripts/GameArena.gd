@@ -422,7 +422,7 @@ func _get_board_theme_index() -> int:
 			return 4
 		"arene_galactique":
 			return 5
-		"la_concorde":
+		"taj_mahal":
 			return 6
 		"sanctuaire_sakura":
 			return 7
@@ -434,8 +434,6 @@ func _get_board_theme_index() -> int:
 			return 10
 		"observatoire_celeste":
 			return 11
-		"taj_mahal":
-			return 6
 		_:
 			return 0
 
@@ -1685,8 +1683,6 @@ func _spawn_arena_special_visuals() -> void:
 				col = Color(0.22, 0.96, 0.34)
 			"star_portal":
 				col = Color(0.76, 0.26, 1.0)
-			"concorde_decree":
-				col = Color(0.96, 0.80, 0.24)
 			"sakura_breeze":
 				col = Color(1.0, 0.56, 0.76)
 			"inca_terrace":

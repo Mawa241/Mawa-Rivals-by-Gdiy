@@ -10,7 +10,7 @@ render_mode blend_mix, depth_draw_opaque, cull_back;
 //   3 = Faceted Glacial Sapphire Ice (Royaume Glacé — Mur Glace)
 //   4 = Weathered Vertical Timber Planks (Jungle Royale — Mur Jungle)
 //   5 = Translucent Hexagonal Forcefield (Arène Galactique — Mur Force)
-//   6 = Honed Carrara Veined Marble (La Concorde / Taj Mahal — Mur Marbre)
+//   6 = Honed Carrara Veined Marble (Taj Mahal — Mur Marbre)
 //   7 = Natural Segmented Bamboo Grain (Sanctuaire Sakura — Mur Bambou)
 //   8 = Weathered Mossy Ancient Dry-Stone Masonry (Machu Picchu — Mur Pierre)
 //   9 = Carved Desert Sandstone & Geometric Relief (Gizeh / Pétra — Mur Antique / Désert)
@@ -217,7 +217,7 @@ void fragment() {
 		ao = 1.0 - seam * 0.35;
 		rough = clamp(0.78 + seam * 0.10 + (grain - 0.5) * 0.08, 0.68, 0.92);
 	} else if (wall_style == 6) {
-		// MUR MARBRE — Honed Carrara Presidential Marble with Organic Veining (Sheet 1 — La Concorde)
+		// MUR MARBRE — Honed Carrara Marble with Organic Veining (Sheet 1 — Taj Mahal)
 		float macro_n = vnoise2(p * 2.2) * 0.65 + vnoise2(p * 4.4 + vec2(3.7, 9.1)) * 0.35;
 		vec2 wp = p * 2.4 + vec2(macro_n * 1.45, -macro_n * 1.10);
 		float ridge_a = abs(vnoise2(wp) - 0.5);

@@ -5,7 +5,7 @@ const RANDOM_ID: String = "random"
 const DEFAULT_ARENA_ID: String = "ciel_eternel"
 
 # ==============================================================================
-# MAWA RIVALS — 17 HARMONIZED AAA ARENA PALETTES (MATTE NATURAL STONE & BALANCED GRADING)
+# MAWA RIVALS — 16 HARMONIZED AAA ARENA PALETTES (MATTE NATURAL STONE & BALANCED GRADING)
 # Calibrated for crisp cast shadows, visible organic stone veining, warm natural
 # lighting, subtle optical DoF backdrop separation, and ZERO abusive glare.
 # ==============================================================================
@@ -224,46 +224,6 @@ const ARENAS: Array[Dictionary] = [
 		"mote_motion": "orbit",
 		"mote_count": 12,
 		"bgm_path": "res://assets/audio/bgm_arene_galactique.ogg",
-	},
-	{
-		"id": "la_concorde",
-		"name": "La Concorde",
-		"short_name": "Concorde",
-		"badge": "🏛",
-		"tagline": "Marbre présidentiel blanc & noir, océan turquoise & Monument de la Concorde",
-		"backdrop_path": "res://assets/ui/arenas/bg_la_concorde.jpg",
-		"backdrop_tint": Color(1.00, 0.99, 0.97, 1.0),
-		"backdrop_sat": 1.05,
-		"backdrop_blur": 0.0017,
-		"backdrop_uv_scale": Vector2(1.0, 1.0),
-		"backdrop_uv_offset": Vector2(0.0, 0.0),
-		"ui_color": Color(0.10, 0.62, 0.46),
-		"ui_accent": Color(0.98, 0.82, 0.24),
-		"bg_color": Color(0.14, 0.44, 0.72, 1.0),
-		"ambient_color": Color(0.96, 0.93, 0.87, 1.0),
-		"ambient_energy": 0.45,
-		"dir_light_color": Color(1.0, 0.95, 0.85, 1.0),
-		"dir_light_energy": 1.42,
-		"tile_a": Color(0.90, 0.86, 0.78),
-		"tile_b": Color(0.25, 0.28, 0.33),
-		"grout_color": Color(0.17, 0.16, 0.15),
-		"island_top_color": Color(0.79, 0.74, 0.66),
-		"island_bottom_color": Color(0.56, 0.52, 0.46),
-		"rim_color": Color(0.85, 0.80, 0.71),
-		"uniform_curbs": true,
-		"corner_medallion": "star_rosette",
-		"border_glow_color": Color(0.92, 0.76, 0.30),
-		"border_glow_energy": 0.0,
-		"pillar_color": Color(0.83, 0.78, 0.69),
-		"corner_prop_type": "brazier",
-		"corner_glow_color": Color(1.0, 0.70, 0.22),
-		"corner_light_color": Color(1.0, 0.82, 0.46),
-		"corner_light_energy": 0.46,
-		"mote_color": Color(1.0, 0.93, 0.70, 0.60),
-		"mote_emission": Color(0.95, 0.82, 0.44),
-		"mote_motion": "drift",
-		"mote_count": 12,
-		"bgm_path": "res://assets/audio/bgm_ciel_eternel.ogg",
 	},
 	{
 		"id": "sanctuaire_sakura",
@@ -647,8 +607,8 @@ const ARENAS: Array[Dictionary] = [
 static func normalize_arena_id(arena_id: String) -> String:
 	if arena_id == "neo_city" or arena_id == "neo_metropolis":
 		return "neo_metropolis"
-	if arena_id == "concorde":
-		return "la_concorde"
+	if arena_id == "la_concorde" or arena_id == "concorde":
+		return DEFAULT_ARENA_ID
 	if arena_id == "jardin_sakura" or arena_id == "sakura":
 		return "sanctuaire_sakura"
 	if arena_id == "gizeh" or arena_id == "pyramides" or arena_id == "egypte":

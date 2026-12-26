@@ -43,8 +43,6 @@ func setup(arena_id: String, corner_lights: Array[OmniLight3D] = [], rim_glow_ma
 			_build_jungle_royale()
 		"arene_galactique":
 			_build_arene_galactique()
-		"la_concorde":
-			_build_la_concorde()
 		"sanctuaire_sakura":
 			_build_sanctuaire_sakura()
 		"machu_picchu", "canyon_petra":
@@ -250,31 +248,7 @@ func _build_arene_galactique() -> void:
 		})
 
 # ==============================================================================
-# 7. LA CONCORDE: Sunlit coastal golden breeze motes around seaside esplanade
-# ==============================================================================
-func _build_la_concorde() -> void:
-	var mote_mesh := SphereMesh.new()
-	mote_mesh.radius = 0.035
-	mote_mesh.height = 0.070
-	mote_mesh.radial_segments = 8
-	mote_mesh.rings = 5
-	var gold_mote := _make_unshaded_mat(Color(1.0, 0.94, 0.70, 0.54), 1.0, false)
-	var sea_mote := _make_unshaded_mat(Color(0.86, 0.96, 1.0, 0.48), 1.0, false)
-
-	for i in range(14):
-		var ang := float(i) * TAU / 14.0
-		var rad := randf_range(6.4, 9.0)
-		var p := Vector3(cos(ang) * rad, randf_range(0.4, 4.6), sin(ang) * rad)
-		var n := _spawn_mesh(mote_mesh, gold_mote if i % 2 == 0 else sea_mote, p)
-		_particles.append({
-			"node": n, "kind": "rise_sway",
-			"base_x": p.x, "base_y": p.y, "base_z": p.z,
-			"speed": randf_range(0.24, 0.52), "phase": float(i) * 0.85,
-			"y_min": 0.2, "y_max": 5.2, "sway": 0.38,
-		})
-
-# ==============================================================================
-# 8. SANCTUAIRE SAKURA: Delicate fluttering pink cherry-blossom petals & lantern motes
+# 7. SANCTUAIRE SAKURA: Delicate fluttering pink cherry-blossom petals & lantern motes
 # ==============================================================================
 func _build_sanctuaire_sakura() -> void:
 	var petal_mesh := CylinderMesh.new()

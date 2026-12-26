@@ -177,9 +177,6 @@ func _init_arena_specials() -> void:
 		"arene_galactique":
 			arena_specials[Vector2i(1, 4)] = {"type": "star_portal", "pair": Vector2i(7, 4), "active": true, "used_by": {}, "max_uses": 3, "uses_left": 3}
 			arena_specials[Vector2i(7, 4)] = {"type": "star_portal", "pair": Vector2i(1, 4), "active": true, "used_by": {}, "max_uses": 3, "uses_left": 3}
-		"la_concorde":
-			for p in [Vector2i(3, 3), Vector2i(5, 5)]:
-				arena_specials[p] = {"type": "concorde_decree", "pair": Vector2i(-1, -1), "active": true, "used_by": {}, "max_uses": 2, "uses_left": 2}
 		"sanctuaire_sakura":
 			for p in [Vector2i(2, 3), Vector2i(6, 5)]:
 				arena_specials[p] = {"type": "sakura_breeze", "pair": Vector2i(-1, -1), "active": true, "used_by": {}, "max_uses": 3, "uses_left": 3}
@@ -382,17 +379,6 @@ func resolve_arena_special(player_id: int, tile: Vector2i, move_dir: Vector2i) -
 			var pair: Vector2i = sp.get("pair", Vector2i(-1, -1))
 			if is_in_bounds(pair) and not is_tile_occupied(pair, player_id):
 				res = {"triggered": true, "type": stype, "new_pos": pair, "wall_bonus": 0, "spawn_gift": false, "color": Color(0.76, 0.30, 1.0), "toast": "🪐 Portail Stellaire ! %s se téléporte de l'autre côté !"}
-		"concorde_decree":
-			var used_c: Dictionary = sp["used_by"]
-			var w_gain := 0
-			if not used_c.has(player_id):
-				used_c[player_id] = true
-				pl["walls_left"] = int(pl["walls_left"]) + 1
-				w_gain = 1
-			var nxt_c := tile + goal_dir
-			var dest_c := nxt_c if (is_in_bounds(nxt_c) and not is_blocked_between(tile, nxt_c) and not is_tile_occupied(nxt_c, player_id)) else tile
-			if w_gain > 0 or dest_c != tile:
-				res = {"triggered": true, "type": stype, "new_pos": dest_c, "wall_bonus": w_gain, "spawn_gift": false, "color": Color(0.96, 0.80, 0.24), "toast": "🏛 Sceau de la Concorde ! %s avance et reçoit un renfort !"}
 		"sakura_breeze":
 			var nxt_s := tile + goal_dir
 			var dest_s := nxt_s if (is_in_bounds(nxt_s) and not is_blocked_between(tile, nxt_s) and not is_tile_occupied(nxt_s, player_id)) else tile

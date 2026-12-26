@@ -4126,7 +4126,6 @@ func _refresh_play_mode_modal() -> void:
 		"royaume_glace": "Plateau Marbre polaire givré • Cascades glacées & pics alpins",
 		"jungle_royale": "Plateau Calcaire maya & mousse naturelle • Temples & cascades",
 		"arene_galactique": "Plateau Pierre météorite & filets stellaires • Sanctuaire astral",
-		"la_concorde": "Plateau Marbre présidentiel blanc & noir • Esplanade marine La Concorde",
 		"sanctuaire_sakura": "Plateau Bois laqué & lanternes pagodes • Cerisiers en fleurs & bassin zen",
 		"machu_picchu": "Plateau Travertin inca & ardoise andine • Sommets brumeux du Machu Picchu",
 		"pyramides_gizeh": "Plateau Grès doré & basalte sombre • Grandes Pyramides & Sphinx de Gizeh",

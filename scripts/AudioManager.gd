@@ -25,7 +25,6 @@ const ARENA_BGM_PATHS: Dictionary = {
 	"royaume_glace": "res://assets/audio/bgm_royaume_glace.ogg",
 	"jungle_royale": "res://assets/audio/bgm_jungle_royale.ogg",
 	"arene_galactique": "res://assets/audio/bgm_arene_galactique.ogg",
-	"la_concorde": "res://assets/audio/bgm_ciel_eternel.ogg",
 	"sanctuaire_sakura": "res://assets/audio/bgm_jungle_royale.ogg",
 	"machu_picchu": "res://assets/audio/bgm_jungle_royale.ogg",
 	"pyramides_gizeh": "res://assets/audio/bgm_ciel_eternel.ogg",

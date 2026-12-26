@@ -10,7 +10,6 @@ class_name WallVisualBuilder
 #   royaume_glace     -> Mur Glace (Faceted Sapphire Ice + Thick Sculpted Snow Cap)
 #   jungle_royale     -> Mur Jungle (Framed Timber Planks + Lush 3D Tropical Fronds)
 #   arene_galactique  -> Mur Force (Hexagonal Plasma Forcefield + Emitter Pillars)
-#   la_concorde       -> Mur Marbre (Honed Carrara Veined Marble + Presidential Crest)
 #   sanctuaire_sakura -> Mur Bambou & Fleuri (3D Bamboo Stalks + Leaves + Sakura)
 #   [Power]           -> Mur Laser (Twin Metal Emitter Posts + 4 LEDs + 5 Laser Beams)
 # ==============================================================================
@@ -36,8 +35,6 @@ static func get_wall_style_for_arena(arena_id: String) -> String:
 			return "jungle"
 		"arene_galactique":
 			return "force"
-		"la_concorde":
-			return "marble"
 		"sanctuaire_sakura":
 			return "bamboo"
 		"machu_picchu":
@@ -183,8 +180,6 @@ static func build_themed_wall(arena_id: String, wall_len: float, horizontal: boo
 			_build_mur_jungle(root, wall_len, owner_col, seed_v)
 		"force":
 			_build_mur_force(root, wall_len, owner_col, owner_accent)
-		"marble":
-			_build_mur_marbre(root, wall_len, owner_col, seed_v)
 		"bamboo":
 			_build_mur_bambou_sakura(root, wall_len, owner_col, seed_v)
 		"stone_moss":
@@ -482,23 +477,7 @@ static func _build_mur_force(root: Node3D, wall_len: float, owner_col: Color, ow
 	_add_mesh(root, shield_m, shield_mat, Vector3(0.0, 0.025, 0.0), Vector3.ZERO, Vector3.ONE, false)
 
 # ==============================================================================
-# 7. LA CONCORDE — MUR MARBRE (Honed Presidential Carrara Marble + Bronze Crest)
-# ==============================================================================
-static func _build_mur_marbre(root: Node3D, wall_len: float, owner_col: Color, seed_v: float) -> void:
-	_add_plinth_with_owner_trim(root, wall_len, Color(0.24, 0.25, 0.28), owner_col, true)
-
-	var marble_mat := _make_wall_shader_mat(6, Color(0.90, 0.89, 0.86), Color(0.46, 0.45, 0.44), Color(0.84, 0.68, 0.30), 0.60, 0.0, 0.0, seed_v)
-	var bronze_mat := _make_bronze_mat(Color(0.80, 0.62, 0.26), 0.42, 0.72)
-
-	# Monolithic honed Carrara marble slab with crisp chamfer bevel (exact Sheet 1 Mur Marbre!)
-	_add_mesh(root, _get_beveled_box(Vector3(wall_len - 0.02, 0.58, 0.21), 0.032), marble_mat, Vector3(0.0, 0.03, 0.0))
-
-	# Subtle antique-bronze plinth collar & small central presidential crest bar on top edge
-	_add_mesh(root, _get_beveled_box(Vector3(wall_len + 0.01, 0.024, 0.23), 0.008), bronze_mat, Vector3(0.0, -0.245, 0.0), Vector3.ZERO, Vector3.ONE, false)
-	_add_mesh(root, _get_beveled_box(Vector3(0.32, 0.045, 0.225), 0.012), bronze_mat, Vector3(0.0, 0.32, 0.0), Vector3.ZERO, Vector3.ONE, false)
-
-# ==============================================================================
-# 8. SANCTUAIRE SAKURA — MUR BAMBOU & FLEURI (3D Bamboo Stalks + Leaves + Sakura)
+# 7. SANCTUAIRE SAKURA — MUR BAMBOU & FLEURI (3D Bamboo Stalks + Leaves + Sakura)
 # ==============================================================================
 static func _build_mur_bambou_sakura(root: Node3D, wall_len: float, owner_col: Color, seed_v: float) -> void:
 	_add_plinth_with_owner_trim(root, wall_len, Color(0.34, 0.32, 0.31), owner_col, true)

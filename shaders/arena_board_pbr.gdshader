@@ -196,7 +196,7 @@ void fragment() {
 			metal = 0.14;
 			rough = clamp(0.58 + (macro_n - 0.5) * 0.10, 0.54, 0.78);
 		} else if (board_theme == 6) {
-			// LA CONCORDE: Honed Carrara & Nero Marquina Presidential Marble (crisp calcite veins, civic luxury, zero glare!)
+			// PALAIS TAJ MAHAL: Honed Carrara & Nero Marquina Mughal Marble (crisp calcite veins, zero glare!)
 			col = mix(col, vein_color.rgb, hairline_crack * 0.34 * is_top);
 			col = mix(col, min(col * 1.10 + vec3(0.03), vec3(0.97)), corner_wear * 0.30);
 			rough = clamp(rough - 0.04, 0.58, 0.82);
