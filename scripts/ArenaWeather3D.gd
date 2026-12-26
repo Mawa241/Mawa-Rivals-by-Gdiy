@@ -479,8 +479,6 @@ func _process(delta: float) -> void:
 				n.position.x = cos(ang) * rad
 				n.position.z = sin(ang) * rad
 				n.position.y = float(p["base_y"]) + sin(_time * 1.5 + ph) * 0.45
-				var tw := 0.65 + 0.48 * sin(_time * 4.2 + ph * 2.0)
-				n.scale = Vector3.ONE * tw
 
 	# Animate drifting clouds / icy mist
 	for c in _clouds:
