@@ -207,6 +207,44 @@ def bake_all_9slices():
         border_w=2.6, lip_h=3.5, lip_col=(36, 8, 120), gloss_strength=0.12, shadow_alpha=110, shadow_y=3.0, shadow_blur=5.0,
     )
 
+    # 2B. Compact AAA Glossy Pill Buttons (for 36px-62px UI buttons with zero corner pinching!)
+    bake_glossy_9slice(
+        "btn_gold_sm_norm.png", 140, 56, radius=18, pad=5,
+        top_col=(255, 240, 72, 255), mid_col=(255, 198, 12, 255), bot_col=(244, 144, 4, 255),
+        border_top_col=(255, 253, 190, 255), border_bot_col=(218, 104, 0, 255),
+        border_w=2.4, lip_h=5.0, lip_col=(208, 92, 0), gloss_strength=0.25, shadow_alpha=150, shadow_y=4.0, shadow_blur=5.0,
+    )
+    bake_glossy_9slice(
+        "btn_gold_sm_hover.png", 140, 56, radius=18, pad=5,
+        top_col=(255, 248, 118, 255), mid_col=(255, 214, 34, 255), bot_col=(255, 162, 16, 255),
+        border_top_col=(255, 255, 228, 255), border_bot_col=(238, 124, 10, 255),
+        border_w=2.6, lip_h=5.5, lip_col=(220, 104, 4), gloss_strength=0.32, shadow_alpha=175, shadow_y=4.5, shadow_blur=5.5,
+    )
+    bake_glossy_9slice(
+        "btn_gold_sm_press.png", 140, 56, radius=18, pad=5,
+        top_col=(240, 192, 20, 255), mid_col=(234, 164, 6, 255), bot_col=(212, 114, 0, 255),
+        border_top_col=(255, 238, 130, 255), border_bot_col=(186, 84, 0, 255),
+        border_w=2.2, lip_h=2.5, lip_col=(176, 76, 0), gloss_strength=0.14, shadow_alpha=95, shadow_y=2.0, shadow_blur=3.0,
+    )
+    bake_glossy_9slice(
+        "btn_purple_sm_norm.png", 140, 56, radius=18, pad=5,
+        top_col=(152, 86, 255, 255), mid_col=(102, 40, 242, 255), bot_col=(66, 18, 190, 255),
+        border_top_col=(212, 178, 255, 255), border_bot_col=(92, 42, 215, 255),
+        border_w=2.2, lip_h=5.0, lip_col=(44, 10, 142), gloss_strength=0.20, shadow_alpha=145, shadow_y=4.0, shadow_blur=5.0,
+    )
+    bake_glossy_9slice(
+        "btn_purple_sm_hover.png", 140, 56, radius=18, pad=5,
+        top_col=(172, 110, 255, 255), mid_col=(122, 60, 255, 255), bot_col=(82, 32, 218, 255),
+        border_top_col=(232, 208, 255, 255), border_bot_col=(120, 68, 245, 255),
+        border_w=2.4, lip_h=5.5, lip_col=(56, 16, 166), gloss_strength=0.28, shadow_alpha=170, shadow_y=4.5, shadow_blur=5.5,
+    )
+    bake_glossy_9slice(
+        "btn_purple_sm_press.png", 140, 56, radius=18, pad=5,
+        top_col=(120, 60, 228, 255), mid_col=(82, 28, 208, 255), bot_col=(52, 14, 162, 255),
+        border_top_col=(186, 152, 255, 255), border_bot_col=(72, 28, 185, 255),
+        border_w=2.0, lip_h=2.5, lip_col=(36, 8, 120), gloss_strength=0.12, shadow_alpha=90, shadow_y=2.0, shadow_blur=3.0,
+    )
+
     # 3. Left Sidebar Quick Cards (Dark Glossy Indigo + Gold/Violet Rim) - Normal & Hover
     bake_glossy_9slice(
         "card_side_norm.png", 148, 86, radius=16, pad=8,

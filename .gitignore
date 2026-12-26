@@ -1,11 +1,56 @@
-.godot/
-*.tmp
-*.log
-_tmp_qa*
-.import/
+# ==============================================================================
+# MAWA RIVALS — .gitignore (Godot 4.5 + Supabase + Admin Secrets + Windows/Tools)
+# ==============================================================================
+
+# --- 1. SECRETS, CLÉS & ENVIRONNEMENTS PRIVÉS (JAMAIS SUR GITHUB !) ---
 .env
 .env.*
 !.env.example
 config/supabase_config.json
+*.key
+*.pem
+*.p12
+*.keystore
+*.jks
+supabase/.temp/
+supabase/.branches/
+POUSSER_GITHUB.bat
 
+# --- 2. GODOT 4 CACHES, IMPORTS LOCAUX & EXPORTS / BUILDS ---
+.godot/
+.import/
+export_presets.cfg
+exports/
+builds/
+dist/
+*.translation
+*.apk
+*.aab
+*.ipa
+*.exe
+*.pck
+*.wasm
+*.dmg
+*.AppImage
 
+# --- 3. FICHIERS TEMPORAIRES, QA & LOGS ---
+_tmp_qa*
+*.tmp
+*.temp
+*.log
+*.bak
+*.orig
+*.swp
+*~
+
+# --- 4. PYTHON / OUTILS / OS / IDE ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.sublime-*

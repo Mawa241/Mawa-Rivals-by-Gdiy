@@ -1,9 +1,15 @@
 extends Node3D
 
 const TILE_SPACING: float = 1.12
+const TILE_BASE_Y: float = -0.055
+const TILE_HEIGHT: float = 0.34
+const TILE_OCCUPIED_SINK: float = 0.165
+const TILE_IMPACT_OVERSHOOT: float = 0.225
 const PAWN_SCENE: PackedScene = preload("res://scenes/Pawn3D.tscn")
 const ARENA_BOARD_SHADER: Shader = preload("res://shaders/arena_board_pbr.gdshader")
+const ARENA_WORLD_BLUR_SHADER: Shader = preload("res://shaders/arena_world_blur.gdshader")
 const ACCESSORY_PBR_SHADER: Shader = preload("res://shaders/accessory_pbr.gdshader")
+const CIRCLE_AVATAR_SHADER: Shader = preload("res://shaders/circle_avatar.gdshader")
 const LIVING_WORLD_SCRIPT: Script = preload("res://scripts/ArenaLivingWorld3D.gd")
 const VFX_LAB: Script = preload("res://scripts/MawaVFXLab.gd")
 
@@ -84,6 +90,8 @@ var _goal_camps_root: Node3D
 var _goal_camp_pulse_mats: Dictionary = {} # player_id -> Array[ShaderMaterial]
 var _tile_meshes: Dictionary = {} # Vector2i -> MeshInstance3D
 var _tile_base_mats: Array[ShaderMaterial] = []
+var _tile_depressed_state: Dictionary = {} # Vector2i -> bool
+var _tile_tweens: Dictionary = {} # Vector2i -> Tween
 var _last_emotes_char_id: String = ""
 var _panic_announced: Dictionary = {}
 var _match_point_spotlight: SpotLight3D
@@ -222,6 +230,12 @@ func _exit_tree() -> void:
 			OnlineMultiplayer.slot_bot_takeover.disconnect(_on_online_slot_takeover)
 		if OnlineMultiplayer.slot_connection_changed.is_connected(_on_online_slot_conn_changed):
 			OnlineMultiplayer.slot_connection_changed.disconnect(_on_online_slot_conn_changed)
+	for tw_k in _tile_tweens:
+		var tw_v: Tween = _tile_tweens[tw_k]
+		if tw_v != null and tw_v.is_valid():
+			tw_v.kill()
+	_tile_tweens.clear()
+	_tile_depressed_state.clear()
 	_colorblind_badges_3d.clear()
 	_special_nodes.clear()
 	_goal_camp_pulse_mats.clear()
@@ -337,7 +351,7 @@ func _apply_arena_environment() -> void:
 		var beam_r_col := Color(1.0, 0.84, 0.42)
 		match aid_v:
 			"mont_volcanique":
-				beam_l_col = Color(1.0, 0.42, 0.12); beam_r_col = Color(1.0, 0.68, 0.20)
+				beam_l_col = Color(0.76, 0.86, 1.0); beam_r_col = Color(1.0, 0.80, 0.44)
 			"neo_metropolis":
 				beam_l_col = Color(0.14, 0.92, 1.0); beam_r_col = Color(1.0, 0.22, 0.88)
 			"royaume_glace":
@@ -363,10 +377,14 @@ func _apply_arena_environment() -> void:
 			add_child(sp)
 			sp.look_at_from_position(bspec[1], bspec[2], Vector3.UP)
 
-	# Keep Depth-of-Field OFF so the full board, pawns & arena world backdrop render at razor-sharp native clarity!
+	# Selective Far-Only Depth-of-Field: starts at 35m (well behind the 9x9 board which ends at ~27.5m)
+	# so the playable arena, walls & pawns remain 100% 4K tack-sharp while the distant world softly detaches!
 	if camera != null:
 		var cam_attr := CameraAttributesPractical.new()
-		cam_attr.dof_blur_far_enabled = false
+		cam_attr.dof_blur_far_enabled = not use_low
+		cam_attr.dof_blur_far_distance = 35.0
+		cam_attr.dof_blur_far_transition = 24.0
+		cam_attr.dof_blur_amount = 0.075
 		cam_attr.dof_blur_near_enabled = false
 		camera.attributes = cam_attr
 
@@ -423,7 +441,7 @@ func _make_board_pbr_mat(col: Color, rough: float = 0.46, metal: float = 0.04, h
 	sm.set_shader_parameter("tile_half_size", half_sz)
 	sm.set_shader_parameter("bevel_ao_strength", bevel_ao)
 	sm.set_shader_parameter("grain_scale", grain)
-	sm.set_shader_parameter("relief_strength", 0.036)
+	sm.set_shader_parameter("relief_strength", 0.062)
 	sm.set_shader_parameter("emission_strength", emit)
 	return sm
 
@@ -525,6 +543,10 @@ func _init_containers() -> void:
 func grid_to_world(g: Vector2i) -> Vector3:
 	return Vector3((float(g.x) - 4.0) * TILE_SPACING, 0.11, (float(g.y) - 4.0) * TILE_SPACING)
 
+func grid_to_world_seated(g: Vector2i) -> Vector3:
+	# Grounded resting Y directly on top of a visibly depressed occupied stone tile!
+	return Vector3((float(g.x) - 4.0) * TILE_SPACING, 0.11 - TILE_OCCUPIED_SINK, (float(g.y) - 4.0) * TILE_SPACING)
+
 func wall_to_world(wx: int, wy: int) -> Vector3:
 	return Vector3((float(wx) - 3.5) * TILE_SPACING, 0.44, (float(wy) - 3.5) * TILE_SPACING)
 
@@ -534,21 +556,21 @@ func _build_board_3d() -> void:
 	_decor_orbiters.clear()
 	_corner_lights.clear()
 
-	# Base slab under tiles (grout channels)
+	# Base slab under tiles (deep recessed grout channels so sunken tiles reveal rich 3D wall depth!)
 	var base_mesh := BoxMesh.new()
 	base_mesh.size = Vector3(TILE_SPACING * 9.0 + 0.35, 0.34, TILE_SPACING * 9.0 + 0.35)
 	var base_mat := StandardMaterial3D.new()
 	base_mat.albedo_color = arena["grout_color"]
-	base_mat.roughness = 0.55
+	base_mat.roughness = 0.62
 	if str(arena["id"]) == "mont_volcanique":
 		base_mat.emission_enabled = true
-		base_mat.emission = Color(0.95, 0.28, 0.04)
-		base_mat.emission_energy_multiplier = 0.42
+		base_mat.emission = Color(0.95, 0.44, 0.08)
+		base_mat.emission_energy_multiplier = 0.16
 	_grout_mat = base_mat
 	var base_mi := MeshInstance3D.new()
 	base_mi.mesh = base_mesh
 	base_mi.material_override = base_mat
-	base_mi.position = Vector3(0, -0.14, 0)
+	base_mi.position = Vector3(0, -0.32, 0)
 	board_root.add_child(base_mi)
 
 	# Tapered floating island underside themed per arena
@@ -580,12 +602,13 @@ func _build_board_3d() -> void:
 	under_mi_2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	board_root.add_child(under_mi_2)
 
-	# 9x9 AAA Chamfered Beveled Stone/Ceramic Tiles — vivid rich checker contrast!
+	# 9x9 AAA Thick Chamfered Beveled Stone/Ceramic Tiles — deep physical depression travel & crisp checker contrast!
 	var tile_w := TILE_SPACING - 0.11
-	var tile_mesh := _build_beveled_box_mesh(Vector3(tile_w, 0.17, tile_w), 0.052)
-	var mat_a := _make_board_pbr_mat((arena["tile_a"] as Color).lightened(0.06), 0.36, 0.06, tile_w * 0.5, 0.30, 24.0)
-	var mat_b := _make_board_pbr_mat((arena["tile_b"] as Color), 0.42, 0.05, tile_w * 0.5, 0.32, 28.0)
+	var tile_mesh := _build_beveled_box_mesh(Vector3(tile_w, TILE_HEIGHT, tile_w), 0.056)
+	var mat_a := _make_board_pbr_mat((arena["tile_a"] as Color).lightened(0.05), 0.36, 0.06, tile_w * 0.5, 0.38, 24.0)
+	var mat_b := _make_board_pbr_mat((arena["tile_b"] as Color), 0.42, 0.05, tile_w * 0.5, 0.40, 28.0)
 	_tile_meshes.clear()
+	_tile_depressed_state.clear()
 	_tile_base_mats = [mat_a, mat_b]
 
 	for gx in range(BoardLogic.GRID_SIZE):
@@ -593,7 +616,7 @@ func _build_board_3d() -> void:
 			var tm := MeshInstance3D.new()
 			tm.mesh = tile_mesh
 			tm.material_override = mat_a if (gx + gy) % 2 == 0 else mat_b
-			tm.position = Vector3((float(gx) - 4.0) * TILE_SPACING, 0.03, (float(gy) - 4.0) * TILE_SPACING)
+			tm.position = Vector3((float(gx) - 4.0) * TILE_SPACING, TILE_BASE_Y, (float(gy) - 4.0) * TILE_SPACING)
 			tm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			board_root.add_child(tm)
 			_tile_meshes[Vector2i(gx, gy)] = tm
@@ -780,13 +803,14 @@ func _build_sky_backdrop_3d() -> void:
 		return
 	var quad := QuadMesh.new()
 	quad.size = Vector2(1.0, 1.0)
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_texture = tex
-	mat.albedo_color = _active_arena.get("backdrop_tint", Color(0.95, 0.93, 1.0, 1.0))
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	mat.disable_fog = true
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var mat := ShaderMaterial.new()
+	mat.shader = ARENA_WORLD_BLUR_SHADER
+	mat.set_shader_parameter("backdrop_tex", tex)
+	mat.set_shader_parameter("tint_color", _active_arena.get("backdrop_tint", Color(0.95, 0.93, 1.0, 1.0)))
+	# Subtle optical bokeh blur detaching the distant world cleanly from the tack-sharp 9x9 arena!
+	mat.set_shader_parameter("blur_radius", 0.0044)
+	mat.set_shader_parameter("vignette_strength", 0.12)
+	mat.set_shader_parameter("sat_boost", 0.95)
 
 	_sky_backdrop_quad = MeshInstance3D.new()
 	_sky_backdrop_quad.name = "SkyBackdropQuad"
@@ -1086,7 +1110,7 @@ func _start_match() -> void:
 		pawns_root.add_child(pawn)
 		var cosmetics: Dictionary = pl.get("cosmetics", GameState.get_cosmetics_for_slot_index(int(pl["id"])))
 		pawn.setup(pl["id"], pl["char_id"], pl["color"], pl["accent"], float(pl.get("anim_tempo", 1.0)), cosmetics)
-		pawn.position = grid_to_world(pl["pos"])
+		pawn.position = grid_to_world_seated(pl["pos"])
 		var goal_center := Vector2i(4, int(pl["goal_val"])) if str(pl["goal_axis"]) == "y" else Vector2i(int(pl["goal_val"]), 4)
 		pawn.set_initial_facing(grid_to_world(goal_center))
 		pawn.expression_changed.connect(_on_pawn_expression_changed)
@@ -1136,6 +1160,7 @@ func _start_match() -> void:
 
 	_sync_gift_visuals()
 	_sync_colorblind_visuals()
+	_sync_tile_depressions(Vector2i(-1, -1), true)
 	_rebuild_player_cards()
 	if _tutorial_overlay != null:
 		_tutorial_overlay.visible = GameState.tutorial_match_active
@@ -2484,16 +2509,19 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 	pl["pos"] = final_target
 
 	if hidden_from_viewer:
-		# TRUE INVISIBILITY: rivals NEVER see the stealthed pawn move, hop, shake tiles, or drop dust!
+		# TRUE INVISIBILITY: rivals NEVER see the stealthed pawn move, hop, depress tiles, or drop dust!
 		if pawn_nodes.has(player_id):
 			pawn_nodes[player_id].position = grid_to_world(final_target)
+		_sync_tile_depressions()
 		await get_tree().create_timer(0.22).timeout
 		if not is_inside_tree():
 			return
 	else:
 		AudioManager.play_sfx("move")
-		var from_w := grid_to_world(old_pos)
-		var to_w := grid_to_world(final_target)
+		# Immediately release the tile the pawn just jumped OFF so it springs back up naturally!
+		_release_tile_if_vacated(old_pos, player_id)
+		var from_w := grid_to_world_seated(old_pos)
+		var to_w := grid_to_world_seated(final_target)
 		var pl_cos: Dictionary = CustomizationCatalog.normalize_loadout(pl.get("cosmetics", {}))
 		var pvars: Dictionary = pl_cos.get("variants", {}) if pl_cos.get("variants") is Dictionary else {}
 		var trail_id: String = str(pl_cos.get("trail", "none"))
@@ -2505,15 +2533,15 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 		await pawn_nodes[player_id].animate_hop_to(to_w)
 		if not is_inside_tree():
 			return
-		# Tactile Mario-grade touchdown juice: stone tile spring recoil + soft radial landing dust ring!
-		_pulse_tile_impact(final_target)
-		_spawn_landing_dust_vfx(to_w, pl["color"])
+		# Tactile weighted touchdown: tile slams deeply (-0.175) then settles firmly under pawn weight (-0.115)!
+		_sync_tile_depressions(final_target)
+		_spawn_landing_dust_vfx(grid_to_world(final_target), pl["color"])
 		var imp_id: String = str(pl_cos.get("impact_fx", "none"))
 		if imp_id != "none" and not imp_id.is_empty() and absi(final_target.x - old_pos.x) + absi(final_target.y - old_pos.y) >= 2 and not is_stealthed_mover:
 			var imp_item := CustomizationCatalog.get_item(imp_id)
 			var imp_v := CustomizationCatalog.get_variant(imp_item, str(pvars.get("impact_fx", ""))) if not imp_item.is_empty() else {}
 			var imp_style: String = "impact_" + str(imp_v.get("id", "fire"))
-			VFX_LAB.call("spawn_custom_impact_fx", vfx_root, to_w, imp_style, imp_v.get("color", pl["accent"]), imp_v.get("color2", pl["color"]))
+			VFX_LAB.call("spawn_custom_impact_fx", vfx_root, grid_to_world(final_target), imp_style, imp_v.get("color", pl["accent"]), imp_v.get("color2", pl["color"]))
 
 	# Check if player jumped over a rival -> contextual reaction (only if visible!)
 	if jumped_rival_id >= 0 and jumped_rival_id != player_id and not hidden_from_viewer:
@@ -2545,7 +2573,9 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 				_trigger_rivalry_exchange("banana_slip", trap_owner, player_id, "happy", "dizzy", true)
 				var slip_target := logic.compute_banana_slip_target(player_id, 3)
 				pl["pos"] = slip_target
-				await pawn_nodes[player_id].animate_slip_to(grid_to_world(slip_target))
+				_release_tile_if_vacated(final_target, player_id)
+				await pawn_nodes[player_id].animate_slip_to(grid_to_world_seated(slip_target))
+				_sync_tile_depressions(slip_target)
 			elif ttype == "blackhole":
 				AudioManager.play_sfx("blackhole")
 				_trigger_camera_shake(0.24, 0.28)
@@ -2557,7 +2587,9 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 				_trigger_rivalry_exchange("black_hole", trap_owner, player_id, "smug", "surprised", true)
 				var warp_target := logic.compute_blackhole_target(player_id)
 				pl["pos"] = warp_target
-				await pawn_nodes[player_id].animate_warp_to(grid_to_world(warp_target))
+				_release_tile_if_vacated(final_target, player_id)
+				await pawn_nodes[player_id].animate_warp_to(grid_to_world_seated(warp_target))
+				_sync_tile_depressions(warp_target)
 
 	# 2. Check Auto-Turrets (Mitrailleuses) within 1-tile radius! (Stealthed ninjas sneak silently past turrets!)
 	if int(pl.get("stealth_turns", 0)) <= 0:
@@ -2606,18 +2638,22 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 				_spawn_burst_vfx(grid_to_world(pl["pos"]), sp_col)
 				_show_toast(str(sp_res.get("toast", "%s active l'arène !")) % pl["display_name"], sp_col)
 			if sp_dest != pl["pos"]:
+				var prev_sp_pos: Vector2i = pl["pos"]
 				pl["pos"] = sp_dest
 				if hidden_from_viewer:
 					if pawn_nodes.has(player_id):
 						pawn_nodes[player_id].position = grid_to_world(sp_dest)
+					_sync_tile_depressions()
 				else:
+					_release_tile_if_vacated(prev_sp_pos, player_id)
 					if sp_type == "star_portal":
 						VFX_LAB.call("spawn_explosion_energy", vfx_root, grid_to_world(sp_dest), sp_col, Color(0.24, 0.94, 1.0), 0.78)
-						await pawn_nodes[player_id].animate_warp_to(grid_to_world(sp_dest))
+						await pawn_nodes[player_id].animate_warp_to(grid_to_world_seated(sp_dest))
 					else:
-						await pawn_nodes[player_id].animate_hop_to(grid_to_world(sp_dest), 0.22)
+						await pawn_nodes[player_id].animate_hop_to(grid_to_world_seated(sp_dest), 0.22)
 					if not is_inside_tree():
 						return
+					_sync_tile_depressions(sp_dest)
 			if bool(sp_res.get("spawn_gift", false)):
 				var spawned_g := logic.maybe_respawn_gift()
 				if spawned_g != Vector2i(-1, -1):
@@ -3216,8 +3252,9 @@ func _execute_power_swap(player_id: int, power_index: int, rival_id: int) -> voi
 	VFX_LAB.call("spawn_explosion_energy", vfx_root, rw, Color(1.0, 0.84, 0.22), Color(0.22, 0.90, 1.0), 0.85)
 	_trigger_rivalry_exchange("swap_used", player_id, rival_id, "smug", "surprised", false)
 
-	pawn_nodes[player_id].animate_warp_to(grid_to_world(r_pos))
-	await pawn_nodes[rival_id].animate_warp_to(grid_to_world(p_pos))
+	pawn_nodes[player_id].animate_warp_to(grid_to_world_seated(r_pos))
+	await pawn_nodes[rival_id].animate_warp_to(grid_to_world_seated(p_pos))
+	_sync_tile_depressions()
 	ReplayRecorder.capture_beat()
 
 	if logic.is_goal_tile(player_id, pl["pos"]):
@@ -3838,16 +3875,87 @@ func _spawn_wall_visual(wx: int, wy: int, horizontal: bool, col: Color, accent: 
 	)
 	tw.tween_property(root, "scale", Vector3.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
-func _pulse_tile_impact(coord: Vector2i) -> void:
+func _kill_tile_tween(coord: Vector2i) -> void:
+	if _tile_tweens.has(coord):
+		var old_tw: Tween = _tile_tweens[coord]
+		if old_tw != null and old_tw.is_valid():
+			old_tw.kill()
+		_tile_tweens.erase(coord)
+
+func _release_tile_if_vacated(coord: Vector2i, leaving_player_id: int) -> void:
 	if not _tile_meshes.has(coord):
 		return
+	# Keep depressed if another visible active player still stands on this tile
+	for pl in logic.players:
+		var pid: int = int(pl["id"])
+		if pid == leaving_player_id or bool(pl.get("finished", false)):
+			continue
+		if pl["pos"] == coord and _is_pawn_visible_to_viewer(pid):
+			return
 	var tm: MeshInstance3D = _tile_meshes[coord]
 	if not is_instance_valid(tm):
 		return
-	var base_y := 0.03
+	_tile_depressed_state[coord] = false
+	_kill_tile_tween(coord)
 	var tw := create_tween()
-	tw.tween_property(tm, "position:y", base_y - 0.048, 0.055).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.tween_property(tm, "position:y", base_y, 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(tm, "position:y", TILE_BASE_Y, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_tile_tweens[coord] = tw
+
+func _sync_tile_depressions(impact_coord: Vector2i = Vector2i(-1, -1), instant: bool = false) -> void:
+	# Compute all tiles currently carrying a visible active player (anti-cheat: hidden ninjas NEVER sink tiles!)
+	var occupied: Dictionary = {}
+	for pl in logic.players:
+		var pid: int = int(pl["id"])
+		if bool(pl.get("finished", false)):
+			continue
+		if not _is_pawn_visible_to_viewer(pid):
+			continue
+		var c: Vector2i = pl["pos"]
+		occupied[c] = pid
+		# Keep visible pawn smoothly seated right on its depressed tile surface
+		if pawn_nodes.has(pid) and is_instance_valid(pawn_nodes[pid]):
+			var pn: Pawn3D = pawn_nodes[pid]
+			var seated_y := 0.11 - TILE_OCCUPIED_SINK
+			if instant:
+				pn.position.y = seated_y
+			elif c == impact_coord:
+				var ptw := create_tween()
+				ptw.tween_property(pn, "position:y", 0.11 - TILE_IMPACT_OVERSHOOT, 0.065).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+				ptw.tween_property(pn, "position:y", seated_y, 0.17).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			elif absf(pn.position.y - seated_y) > 0.015:
+				var ptw2 := create_tween()
+				ptw2.tween_property(pn, "position:y", seated_y, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+	for gkey in _tile_meshes:
+		var coord: Vector2i = gkey
+		var tm: MeshInstance3D = _tile_meshes[coord]
+		if not is_instance_valid(tm):
+			continue
+		var should_sink := occupied.has(coord)
+		var was_sunk := bool(_tile_depressed_state.get(coord, false))
+		var target_y := (TILE_BASE_Y - TILE_OCCUPIED_SINK) if should_sink else TILE_BASE_Y
+
+		if instant:
+			_kill_tile_tween(coord)
+			tm.position.y = target_y
+			_tile_depressed_state[coord] = should_sink
+		elif should_sink and coord == impact_coord:
+			# Dramatic physical weight impact slam + elastic settle!
+			_kill_tile_tween(coord)
+			var tw := create_tween()
+			tw.tween_property(tm, "position:y", TILE_BASE_Y - TILE_IMPACT_OVERSHOOT, 0.065).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			tw.tween_property(tm, "position:y", target_y, 0.17).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			_tile_tweens[coord] = tw
+			_tile_depressed_state[coord] = true
+		elif should_sink != was_sunk or absf(tm.position.y - target_y) > 0.01:
+			_kill_tile_tween(coord)
+			var tw2 := create_tween()
+			tw2.tween_property(tm, "position:y", target_y, 0.22 if not should_sink else 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			_tile_tweens[coord] = tw2
+			_tile_depressed_state[coord] = should_sink
+
+func _pulse_tile_impact(coord: Vector2i) -> void:
+	_sync_tile_depressions(coord, false)
 
 func _spawn_landing_dust_vfx(world_pos: Vector3, tint: Color, radius_mult: float = 1.0) -> void:
 	var puff_m := SphereMesh.new()
@@ -4264,6 +4372,7 @@ func _sync_stealth_visibility() -> void:
 		var is_st := int(pl.get("stealth_turns", 0)) > 0
 		var vis_to_viewer := (not is_st) or (pid == viewer_id)
 		pawn_nodes[pid].set_stealth_visibility(is_st, vis_to_viewer)
+	_sync_tile_depressions()
 
 func _reveal_stealth_pawn(player_id: int, unmasked: bool = false) -> void:
 	if player_id < 0 or player_id >= logic.players.size():
@@ -4478,20 +4587,16 @@ func _build_hud() -> void:
 	))
 	top_bar.add_child(_online_badge_panel)
 	_online_badge_lbl = Label.new()
-	_online_badge_lbl.text = "🟢 EN LIGNE"
+	_online_badge_lbl.text = "✓ EN LIGNE"
 	_online_badge_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UITheme.apply_label_style(_online_badge_lbl, 12, Color(0.70, 1.0, 0.82), true, 2)
+	UITheme.apply_label_style(_online_badge_lbl, 12, Color(0.54, 1.0, 0.74), true, 2)
 	_online_badge_panel.add_child(_online_badge_lbl)
 
-	# Turn & 12s Timer Pill
+	# AAA Glossy Turn & Timer Pill
 	var timer_panel := PanelContainer.new()
 	timer_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	timer_panel.custom_minimum_size = Vector2(204, 0)
-	timer_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(
-		UITheme.COL_PANEL_BG,
-		UITheme.COL_BORDER_GOLD,
-		18, 2, 14, 6, 8
-	))
+	timer_panel.custom_minimum_size = Vector2(214, 0)
+	timer_panel.add_theme_stylebox_override("panel", UITheme.make_aaa_9slice("card_side_gold.png", 26.0, 22.0, 14.0, 7.0, 14.0, 9.0))
 	top_bar.add_child(timer_panel)
 
 	var tv := VBoxContainer.new()
@@ -4506,12 +4611,12 @@ func _build_hud() -> void:
 	turn_label = Label.new()
 	turn_label.text = "Tour de Bleu"
 	turn_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UITheme.apply_label_style(turn_label, 16, Color.WHITE, true, 3)
+	UITheme.apply_label_style(turn_label, 15, Color.WHITE, true, 3)
 	tr_top.add_child(turn_label)
 
 	timer_label = Label.new()
 	timer_label.text = "%ds" % int(GameState.get_turn_duration())
-	UITheme.apply_label_style(timer_label, 19, Color(0.45, 0.96, 1.0), true, 3)
+	UITheme.apply_label_style(timer_label, 18, Color(0.45, 0.96, 1.0), true, 3)
 	tr_top.add_child(timer_label)
 
 	timer_bar = ProgressBar.new()
@@ -4521,30 +4626,27 @@ func _build_hud() -> void:
 	timer_bar.show_percentage = false
 	timer_bar.custom_minimum_size = Vector2(0, 10)
 	timer_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var t_bg := StyleBoxFlat.new()
+	t_bg.bg_color = Color(0.08, 0.04, 0.24, 0.95)
+	t_bg.set_corner_radius_all(5)
+	var t_fill := StyleBoxFlat.new()
+	t_fill.bg_color = Color(0.18, 0.88, 1.0, 1.0)
+	t_fill.set_corner_radius_all(5)
+	timer_bar.add_theme_stylebox_override("background", t_bg)
+	timer_bar.add_theme_stylebox_override("fill", t_fill)
 	tv.add_child(timer_bar)
 
-	# Quick Chat / Emotes Circle Button (Stadium D.A.)
-	var chat_btn := Button.new()
-	chat_btn.text = "💬"
-	UITheme.style_circle_button(chat_btn, 52)
-	chat_btn.pressed.connect(func():
+	# AAA Circular Action Buttons matching Home Screen top-right design language!
+	var chat_btn := _make_hud_circle_btn("💬", 50, func():
 		AudioManager.play_sfx("click")
 		emotes_popup.visible = not emotes_popup.visible
 	)
 	top_bar.add_child(chat_btn)
 
-	# Circular Pause (||) Button (Stadium D.A.)
-	var pause_btn := Button.new()
-	pause_btn.text = "||"
-	UITheme.style_circle_button(pause_btn, 52)
-	pause_btn.pressed.connect(_toggle_pause)
+	var pause_btn := _make_hud_circle_btn("||", 50, _toggle_pause)
 	top_bar.add_child(pause_btn)
 
-	# Circular Back / Quit Button (←) -> opens Confirmation de Quitter modal directly
-	var exit_btn := Button.new()
-	exit_btn.text = "←"
-	UITheme.style_circle_button(exit_btn, 52)
-	exit_btn.pressed.connect(_open_quit_confirmation)
+	var exit_btn := _make_hud_circle_btn("←", 50, _open_quit_confirmation)
 	top_bar.add_child(exit_btn)
 
 	# Interactive 3-Step Tutorial Coach Overlay (visible ONLY during tutorial matches!)
@@ -4599,13 +4701,9 @@ func _build_hud() -> void:
 	emotes_row.add_theme_constant_override("separation", 8)
 	emotes_popup.add_child(emotes_row)
 
-	# --- MOBILE-FIRST BOTTOM ACTION DOCK ---
+	# --- AAA GLOSSY BOTTOM ACTION DOCK ---
 	var bottom_dock := PanelContainer.new()
-	bottom_dock.add_theme_stylebox_override("panel", UITheme.make_panel_style(
-		Color(0.10, 0.05, 0.26, 0.93),
-		Color(0.50, 0.32, 0.96, 0.90),
-		20, 2, 12, 8, 8
-	))
+	bottom_dock.add_theme_stylebox_override("panel", UITheme.make_aaa_9slice("card_profile.png", 30.0, 24.0, 14.0, 8.0, 14.0, 10.0))
 	outer_vbox.add_child(bottom_dock)
 
 	var dock_stack := VBoxContainer.new()
@@ -4670,16 +4768,44 @@ func _build_hud() -> void:
 	power_slots_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	dock_row.add_child(power_slots_box)
 
-	# 4. Emotes Button (large thumb target)
+	# 4. Emotes Button (AAA Glossy Gold Bevel Pill)
 	var emote_btn := Button.new()
 	emote_btn.text = "Emotes"
-	emote_btn.custom_minimum_size = Vector2(110, 54)
-	UITheme.style_button(emote_btn, Color(0.92, 0.54, 0.10), Color(1.0, 0.86, 0.36), 14, 18)
+	emote_btn.custom_minimum_size = Vector2(118, 54)
+	UITheme.style_gold_button(emote_btn, 17, 18)
 	emote_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		emotes_popup.visible = not emotes_popup.visible
 	)
 	dock_row.add_child(emote_btn)
+
+func _make_hud_circle_btn(label_txt: String, diameter: int, on_press: Callable) -> Button:
+	var btn := Button.new()
+	btn.text = label_txt
+	btn.custom_minimum_size = Vector2(diameter, diameter)
+	var sb_n := StyleBoxFlat.new()
+	sb_n.bg_color = Color(0.14, 0.08, 0.42, 0.94)
+	sb_n.border_color = Color(0.64, 0.52, 0.98, 0.94)
+	sb_n.set_border_width_all(2)
+	sb_n.set_corner_radius_all(diameter / 2)
+	sb_n.shadow_color = Color(0.03, 0.01, 0.14, 0.65)
+	sb_n.shadow_size = 5
+	sb_n.shadow_offset = Vector2(0, 3)
+	var sb_h := sb_n.duplicate()
+	sb_h.bg_color = Color(0.28, 0.15, 0.68, 0.98)
+	sb_h.border_color = UITheme.COL_BORDER_GOLD
+	btn.add_theme_stylebox_override("normal", sb_n)
+	btn.add_theme_stylebox_override("hover", sb_h)
+	btn.add_theme_stylebox_override("pressed", sb_n)
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	btn.add_theme_font_override("font", UITheme.get_display_font())
+	btn.add_theme_font_size_override("font_size", 19)
+	btn.add_theme_color_override("font_color", Color.WHITE)
+	btn.add_theme_constant_override("outline_size", 2)
+	btn.add_theme_color_override("font_outline_color", Color(0.05, 0.02, 0.16, 0.90))
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.pressed.connect(on_press)
+	return btn
 
 func _on_wall_mode_pressed() -> void:
 	if is_busy or match_over:
@@ -4733,7 +4859,7 @@ func _rebuild_player_cards() -> void:
 	for pl in logic.players:
 		var card := PanelContainer.new()
 		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		card.custom_minimum_size = Vector2(168, 64)
+		card.custom_minimum_size = Vector2(182, 64)
 		cards_holder.add_child(card)
 		player_cards.append(card)
 
@@ -4742,12 +4868,34 @@ func _rebuild_player_cards() -> void:
 		hbox.add_theme_constant_override("separation", 6)
 		card.add_child(hbox)
 
-		# Unified LIVE 3D MAWA Portrait matching the exact in-game character model + equipped cosmetics + live expressions!
+		# AAA Circular Ringed LIVE 3D MAWA Portrait (matching the Home Screen circular gold-ring avatar!)
+		var av_ring_holder := Control.new()
+		av_ring_holder.custom_minimum_size = Vector2(52, 52)
+		av_ring_holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		av_ring_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hbox.add_child(av_ring_holder)
+
+		var av_ring_bg := PanelContainer.new()
+		av_ring_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		av_ring_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var av_col: Color = pl.get("team_color", pl["color"]) if logic.team_mode == "2v2_camp" else pl["color"]
+		var av_sb := StyleBoxFlat.new()
+		av_sb.bg_color = av_col.darkened(0.32)
+		av_sb.border_color = av_col.lightened(0.35)
+		av_sb.set_border_width_all(3)
+		av_sb.set_corner_radius_all(26)
+		av_ring_bg.add_theme_stylebox_override("panel", av_sb)
+		av_ring_holder.add_child(av_ring_bg)
+
 		var av := PawnPreview3D.new()
 		av.configure_preview(144, false, false)
-		av.custom_minimum_size = Vector2(48, 48)
+		av.position = Vector2(3, 3)
+		av.size = Vector2(46, 46)
 		av.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		hbox.add_child(av)
+		var av_sh := ShaderMaterial.new()
+		av_sh.shader = CIRCLE_AVATAR_SHADER
+		av.material = av_sh
+		av_ring_holder.add_child(av)
 		var pl_cos: Dictionary = pl.get("cosmetics", GameState.get_cosmetics_for_slot_index(int(pl["id"])))
 		av.set_preview_character(str(pl["char_id"]), CustomizationCatalog.normalize_loadout(pl_cos), false, false)
 		av.set_portrait_mode()
@@ -4886,11 +5034,14 @@ func _update_hud() -> void:
 		var is_active := (i == current_player_id and not is_fin)
 		var card_col: Color = pl.get("team_color", pl["color"]) if logic.team_mode == "2v2_camp" else pl["color"]
 		var card_acc: Color = card_col.lightened(0.22) if logic.team_mode == "2v2_camp" else pl["accent"]
-		var bg_col := Color(0.18, 0.10, 0.42, 0.96) if is_active else (Color(0.12, 0.22, 0.26, 0.88) if is_fin else Color(0.10, 0.05, 0.24, 0.84))
-		var b_col: Color = UITheme.COL_BORDER_GOLD if (is_fin and fin_rank == 1) else (card_acc if is_active else Color(card_col.r, card_col.g, card_col.b, 0.72 if logic.team_mode == "2v2_camp" else 0.45))
-		player_cards[i].add_theme_stylebox_override("panel", UITheme.make_panel_style(
-			bg_col, b_col, 14, 3 if (is_active or (is_fin and fin_rank == 1)) else 2, 8, 5, 8 if is_active else 2
-		))
+		if is_active or (is_fin and fin_rank == 1):
+			player_cards[i].add_theme_stylebox_override("panel", UITheme.make_aaa_9slice("card_side_gold.png", 24.0, 20.0, 9.0, 6.0, 10.0, 7.0))
+		else:
+			var bg_col := Color(0.11, 0.18, 0.30, 0.90) if is_fin else Color(0.11, 0.06, 0.32, 0.90)
+			var b_col: Color = Color(card_acc.r, card_acc.g, card_acc.b, 0.78 if logic.team_mode == "2v2_camp" else 0.58)
+			player_cards[i].add_theme_stylebox_override("panel", UITheme.make_panel_style(
+				bg_col, b_col, 16, 2, 9, 6, 4
+			))
 
 	var is_human: bool = _is_current_turn_local_human()
 	var own_walls := logic.get_player_walls(current_player_id)
@@ -4920,18 +5071,18 @@ func _update_hud() -> void:
 		btn_mode_cancel.visible = is_human and action_mode != ActionMode.MOVE
 
 	if action_mode == ActionMode.MOVE:
-		UITheme.style_button(btn_move_mode, Color(0.12, 0.58, 1.0), Color(0.68, 0.94, 1.0), 14, 18)
+		UITheme.style_cyan_button(btn_move_mode, 17, 16)
 	else:
-		UITheme.style_button(btn_move_mode, Color(0.22, 0.14, 0.46), Color(0.50, 0.36, 0.88), 14, 18)
+		UITheme.style_purple_button(btn_move_mode, 17, 16)
 
 	if action_mode == ActionMode.WALL:
-		UITheme.style_button(btn_wall_mode, Color(1.0, 0.56, 0.10), Color(1.0, 0.90, 0.45), 14, 18)
+		UITheme.style_gold_button(btn_wall_mode, 17, 16)
 	elif action_mode == ActionMode.WALL_REMOVE:
-		UITheme.style_button(btn_wall_mode, Color(0.12, 0.72, 0.88), Color(0.72, 0.98, 1.0), 14, 17)
+		UITheme.style_cyan_button(btn_wall_mode, 16, 16)
 	elif can_retrieve:
-		UITheme.style_button(btn_wall_mode, Color(0.16, 0.44, 0.68), Color(0.42, 0.92, 1.0), 14, 17)
+		UITheme.style_cyan_button(btn_wall_mode, 16, 16)
 	else:
-		UITheme.style_button(btn_wall_mode, Color(0.22, 0.14, 0.46), Color(0.50, 0.36, 0.88), 14, 18)
+		UITheme.style_purple_button(btn_wall_mode, 17, 16)
 
 	# Rebuild Power Buttons (In online matches, ALWAYS display local player's own powers — never leak rivals' hands!)
 	for c in power_slots_box.get_children():

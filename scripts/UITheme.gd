@@ -237,10 +237,39 @@ static func style_button(
 	btn.focus_mode = Control.FOCUS_NONE
 
 static func style_gold_button(btn: Button, font_size: int = 24, radius: int = 24) -> void:
-	style_button(btn, COL_GOLD_BTN, COL_GOLD_TOP, radius, font_size, true, true)
+	var pad_h := clampf(float(font_size) * 0.72, 12.0, 22.0)
+	var pad_v := clampf(float(font_size) * 0.30, 5.0, 10.0)
+	btn.add_theme_stylebox_override("normal", make_aaa_9slice("btn_gold_sm_norm.png", 26.0, 18.0, pad_h, pad_v, pad_h, pad_v + 3.0))
+	btn.add_theme_stylebox_override("hover", make_aaa_9slice("btn_gold_sm_hover.png", 26.0, 18.0, pad_h, pad_v, pad_h, pad_v + 3.0))
+	btn.add_theme_stylebox_override("pressed", make_aaa_9slice("btn_gold_sm_press.png", 26.0, 18.0, pad_h, pad_v + 2.0, pad_h, pad_v + 1.0))
+	btn.add_theme_stylebox_override("disabled", make_pill_style(Color(0.24, 0.20, 0.36, 0.72), Color(0.45, 0.40, 0.60, 0.45), radius, int(pad_h), int(pad_v), 2, 0))
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	btn.add_theme_font_override("font", get_display_font())
+	btn.add_theme_font_size_override("font_size", font_size)
+	btn.add_theme_color_override("font_color", COL_NAVY_TEXT)
+	btn.add_theme_color_override("font_hover_color", Color(0.06, 0.02, 0.18))
+	btn.add_theme_color_override("font_pressed_color", Color(0.14, 0.06, 0.30))
+	btn.add_theme_color_override("font_disabled_color", Color(0.66, 0.62, 0.78, 0.75))
+	btn.add_theme_constant_override("outline_size", 0)
+	btn.focus_mode = Control.FOCUS_NONE
 
 static func style_purple_button(btn: Button, font_size: int = 20, radius: int = 24) -> void:
-	style_button(btn, COL_PURPLE_BTN, COL_PURPLE_TOP, radius, font_size, true, false)
+	var pad_h := clampf(float(font_size) * 0.72, 12.0, 20.0)
+	var pad_v := clampf(float(font_size) * 0.30, 5.0, 10.0)
+	btn.add_theme_stylebox_override("normal", make_aaa_9slice("btn_purple_sm_norm.png", 26.0, 18.0, pad_h, pad_v, pad_h, pad_v + 3.0))
+	btn.add_theme_stylebox_override("hover", make_aaa_9slice("btn_purple_sm_hover.png", 26.0, 18.0, pad_h, pad_v, pad_h, pad_v + 3.0))
+	btn.add_theme_stylebox_override("pressed", make_aaa_9slice("btn_purple_sm_press.png", 26.0, 18.0, pad_h, pad_v + 2.0, pad_h, pad_v + 1.0))
+	btn.add_theme_stylebox_override("disabled", make_pill_style(Color(0.20, 0.17, 0.34, 0.72), Color(0.40, 0.35, 0.58, 0.45), radius, int(pad_h), int(pad_v), 2, 0))
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	btn.add_theme_font_override("font", get_display_font())
+	btn.add_theme_font_size_override("font_size", font_size)
+	btn.add_theme_color_override("font_color", Color.WHITE)
+	btn.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 0.96))
+	btn.add_theme_color_override("font_pressed_color", Color(0.92, 0.92, 0.98))
+	btn.add_theme_color_override("font_disabled_color", Color(0.65, 0.62, 0.78, 0.75))
+	btn.add_theme_constant_override("outline_size", 3)
+	btn.add_theme_color_override("font_outline_color", Color(0.06, 0.02, 0.14, 0.88))
+	btn.focus_mode = Control.FOCUS_NONE
 
 static func style_red_button(btn: Button, font_size: int = 20, radius: int = 24) -> void:
 	style_button(btn, COL_RED_BTN, COL_RED_TOP, radius, font_size, true, false)
@@ -264,7 +293,27 @@ static func get_scaled_font_size(base_size: int) -> int:
 
 static func style_circle_button(btn: Button, diameter: int = 52) -> void:
 	btn.custom_minimum_size = Vector2(diameter, diameter)
-	style_button(btn, Color(0.28, 0.14, 0.66, 0.96), COL_BORDER_LAVENDER, diameter / 2, 22, true, false)
+	var sb_n := StyleBoxFlat.new()
+	sb_n.bg_color = Color(0.14, 0.08, 0.42, 0.95)
+	sb_n.border_color = Color(0.64, 0.52, 0.98, 0.94)
+	sb_n.set_border_width_all(2)
+	sb_n.set_corner_radius_all(diameter / 2)
+	sb_n.shadow_color = Color(0.03, 0.01, 0.14, 0.65)
+	sb_n.shadow_size = 5
+	sb_n.shadow_offset = Vector2(0, 3)
+	var sb_h := sb_n.duplicate()
+	sb_h.bg_color = Color(0.28, 0.15, 0.68, 0.98)
+	sb_h.border_color = COL_BORDER_GOLD
+	btn.add_theme_stylebox_override("normal", sb_n)
+	btn.add_theme_stylebox_override("hover", sb_h)
+	btn.add_theme_stylebox_override("pressed", sb_n)
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	btn.add_theme_font_override("font", get_display_font())
+	btn.add_theme_font_size_override("font_size", 21)
+	btn.add_theme_color_override("font_color", Color.WHITE)
+	btn.add_theme_constant_override("outline_size", 3)
+	btn.add_theme_color_override("font_outline_color", Color(0.05, 0.02, 0.16, 0.90))
+	btn.focus_mode = Control.FOCUS_NONE
 
 static func style_toggle_button(btn: Button, is_on: bool, on_txt: String = "ACTIVÉ", off_txt: String = "DÉSACTIVÉ", font_size: int = 16) -> void:
 	if is_on:
@@ -309,11 +358,7 @@ static func apply_label_style(
 static func make_banner_header(white_part: String, gold_part: String = "", font_size: int = 30) -> PanelContainer:
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	panel.add_theme_stylebox_override("panel", make_panel_style(
-		Color(0.11, 0.05, 0.28, 0.96),
-		COL_BORDER_GOLD,
-		16, 3, 28, 8, 10
-	))
+	panel.add_theme_stylebox_override("panel", make_aaa_9slice("card_side_gold.png", 28.0, 22.0, 28.0, 8.0, 28.0, 10.0))
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 8)

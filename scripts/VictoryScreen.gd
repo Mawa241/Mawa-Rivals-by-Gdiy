@@ -228,14 +228,12 @@ func _build_ui() -> void:
 		_partner_preview.set_preview_character(partner_cid, CustomizationCatalog.normalize_loadout(p_cos_2v2), false, true)
 		_partner_preview.set_victory_celebrating(true)
 
-	# Right: Golden Rewards + Level-Up Unlocks + Player Ranking & Titles
+	# Right: Golden Rewards + Level-Up Unlocks + Player Ranking & Titles (AAA Glossy Card)
 	var rewards_outer := PanelContainer.new()
 	rewards_outer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rewards_outer.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	rewards_outer.custom_minimum_size = Vector2(580, 0)
-	rewards_outer.add_theme_stylebox_override("panel", UITheme.make_panel_style(
-		Color(0.15, 0.08, 0.38, 0.96), UITheme.COL_BORDER_GOLD, 22, 3, 16, 12, 12
-	))
+	rewards_outer.add_theme_stylebox_override("panel", UITheme.make_aaa_9slice("card_tournoi.png", 34.0, 34.0, 18.0, 14.0, 18.0, 16.0))
 	mid_row.add_child(rewards_outer)
 
 	var rv := VBoxContainer.new()
@@ -249,7 +247,7 @@ func _build_ui() -> void:
 
 	cards_row.add_child(_make_reward_card("res://assets/ui/icon_xp.png", "+%d XP" % xp_gained, "Niv. %d" % GameState.get_player_level()))
 	var coins_gained: int = int(stats.get("coins_gained", 140 if human_won else 70))
-	cards_row.add_child(_make_reward_card("res://assets/ui/icon_crown.png", "+%d Coins" % coins_gained, "Total : %d" % GameState.get_mawa_coins()))
+	cards_row.add_child(_make_reward_card("res://assets/ui/aaa/ico_aaa_gold_coin.png", "+%d Coins" % coins_gained, "Total : %s" % UITheme.format_number_spaced(GameState.get_mawa_coins())))
 
 	var tr_title := "Trophée Spécial"
 	var tr_sub := "Victoire de l'Arène !" if human_won else "Revanche prête !"
@@ -263,7 +261,7 @@ func _build_ui() -> void:
 	elif not m_res.is_empty():
 		tr_title = "+%d Maîtrise" % int(m_res.get("gained", 60))
 		tr_sub = "%s • %s" % [str(m_res.get("tier_name", "Recrue")), str(m_res.get("title", ""))]
-	cards_row.add_child(_make_reward_card("res://assets/ui/icon_trophy.png", tr_title, tr_sub))
+	cards_row.add_child(_make_reward_card("res://assets/ui/aaa/ico_aaa_laurel_trophy.png", tr_title, tr_sub))
 
 	# Compact Active Missions Progress Strip (retention loop!)
 	var missions := GameState.get_active_missions()

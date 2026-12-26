@@ -324,21 +324,20 @@ func _launch_ranked_mode_direct() -> void:
 func _launch_special_event_match(ev_cfg: Dictionary) -> void:
 	if OnlineMultiplayer != null and OnlineMultiplayer.is_in_room:
 		OnlineMultiplayer.leave_room("", false)
-	GameState.is_online_match = false
-	GameState.is_ranked_match = false
-	GameState.is_bot_spectator = false
+	GameState.game_mode = "local"
+	GameState.tutorial_match_active = false
 	GameState.player_count = int(ev_cfg.get("player_count", 4))
-	GameState.team_mode = str(ev_cfg.get("team_mode", "ffa"))
+	var tm: String = str(ev_cfg.get("team_mode", "ffa"))
+	GameState.set_team_mode(tm)
 	GameState.selected_arena_id = str(ev_cfg.get("arena_id", "random"))
-	GameState.turn_time_limit = float(ev_cfg.get("turn_time", 12))
-	GameState.walls_per_player = int(ev_cfg.get("walls", 5))
-	GameState.bot_difficulty = str(ev_cfg.get("difficulty", "normal"))
+	GameState.salon_turn_duration = float(ev_cfg.get("turn_time", 12))
+	GameState.salon_walls_override = int(ev_cfg.get("walls", 5))
+	GameState.bot_difficulty = str(ev_cfg.get("difficulty", "stratege"))
 	GameState.powers_enabled = true
 	GameState.arena_modifiers_enabled = true
 	GameState.sync_profile_to_slot0()
-	for i in range(1, 4):
-		GameState.player_slots[i]["is_bot"] = true
-	GameState.player_slots[0]["is_bot"] = false
+	for i in range(mini(4, GameState.slot_configs.size())):
+		GameState.slot_configs[i]["is_bot"] = (i > 0)
 	GameState.ensure_unique_slot_characters()
 	_start_loading_to_arena(str(ev_cfg.get("title", "DÉFI SPÉCIAL")).to_upper())
 
@@ -409,15 +408,7 @@ func _make_subscreen_topbar(on_back: Callable) -> HBoxContainer:
 	return row
 
 func _make_gear_button() -> Button:
-	var btn := Button.new()
-	UITheme.style_circle_button(btn, 50)
-	if ResourceLoader.exists("res://assets/ui/icon_gear.png"):
-		btn.icon = load("res://assets/ui/icon_gear.png")
-		btn.expand_icon = true
-		btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	else:
-		btn.text = "⚙"
-	btn.pressed.connect(func():
+	var btn := _make_aaa_circle_icon_btn("ico_gear.png", 50, func():
 		AudioManager.play_sfx("click")
 		_settings_modal.open_modal()
 	)
