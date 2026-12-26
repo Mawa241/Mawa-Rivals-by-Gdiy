@@ -446,41 +446,47 @@ func _build_home_view() -> Control:
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	# --------------------------------------------------------------------------
-	# LAYER 0: CENTRAL LIVE 3D HERO STANDING ON THE GLOWING STADIUM PODIUM
+	# LAYER 0: OFFICIAL AAA MAWA RIVALS COVER ART (FULL-BLEED HERO SQUAD + LOGO)
+	# Sits directly behind the Home HUD — zero duplicate logo or center hero!
 	# --------------------------------------------------------------------------
-	_home_hero_preview = PawnPreview3D.new()
-	_home_hero_preview.configure_preview(512, true, false)
-	_home_hero_preview.anchor_left = 0.5
-	_home_hero_preview.anchor_right = 0.5
-	_home_hero_preview.anchor_top = 0.172
-	_home_hero_preview.anchor_bottom = 0.702
-	_home_hero_preview.offset_left = -205.0
-	_home_hero_preview.offset_right = 205.0
-	_home_hero_preview.offset_top = 0.0
-	_home_hero_preview.offset_bottom = 0.0
-	_home_hero_preview.hero_clicked.connect(func():
-		AudioManager.play_sfx("click")
-	)
-	root.add_child(_home_hero_preview)
+	_home_hero_preview = null
+	var cover_rect := TextureRect.new()
+	cover_rect.name = "HomeCoverArt"
+	if ResourceLoader.exists("res://assets/ui/bg_home_cover.jpg"):
+		cover_rect.texture = load("res://assets/ui/bg_home_cover.jpg")
+	cover_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	cover_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	cover_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	cover_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(cover_rect)
 
-	# --------------------------------------------------------------------------
-	# LAYER 1: TOP-CENTER HEROIC MAWA RIVALS LOGO
-	# --------------------------------------------------------------------------
-	var logo := TextureRect.new()
-	if ResourceLoader.exists("res://assets/ui/logo_mawa_rivals.png"):
-		logo.texture = load("res://assets/ui/logo_mawa_rivals.png")
-	logo.anchor_left = 0.5
-	logo.anchor_right = 0.5
-	logo.anchor_top = 0.0
-	logo.anchor_bottom = 0.0
-	logo.offset_left = -132.0
-	logo.offset_right = 132.0
-	logo.offset_top = 4.0
-	logo.offset_bottom = 120.0
-	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(logo)
+	# Subtle dark bottom legibility scrim strictly behind bottom CTAs & nav bar
+	var bottom_scrim := TextureRect.new()
+	bottom_scrim.name = "HomeBottomScrim"
+	bottom_scrim.anchor_left = 0.0
+	bottom_scrim.anchor_right = 1.0
+	bottom_scrim.anchor_top = 1.0
+	bottom_scrim.anchor_bottom = 1.0
+	bottom_scrim.offset_left = 0.0
+	bottom_scrim.offset_right = 0.0
+	bottom_scrim.offset_top = -235.0
+	bottom_scrim.offset_bottom = 0.0
+	var grad := Gradient.new()
+	grad.set_offset(0, 0.0)
+	grad.set_color(0, Color(0.04, 0.02, 0.14, 0.0))
+	grad.set_offset(1, 1.0)
+	grad.set_color(1, Color(0.04, 0.02, 0.14, 0.72))
+	var gtex := GradientTexture2D.new()
+	gtex.gradient = grad
+	gtex.fill_from = Vector2(0.5, 0.0)
+	gtex.fill_to = Vector2(0.5, 1.0)
+	gtex.width = 16
+	gtex.height = 128
+	bottom_scrim.texture = gtex
+	bottom_scrim.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	bottom_scrim.stretch_mode = TextureRect.STRETCH_SCALE
+	bottom_scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(bottom_scrim)
 
 	# --------------------------------------------------------------------------
 	# LAYER 2: TOP-LEFT PLAYER PROFILE CARD (CIRCULAR 3D AVATAR + CROWN + XP BAR)

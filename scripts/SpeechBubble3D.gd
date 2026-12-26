@@ -2,14 +2,15 @@ extends Control
 class_name SpeechBubble3D
 
 # Compact comic-book/manga speech bubble anchored directly above the speaking 3D character's head
-const TAIL_HEIGHT: float = 14.0
+const TAIL_HEIGHT: float = 13.0
 const TOP_OVERHANG: float = 16.0
-const LEFT_OVERHANG: float = 6.0
+const LEFT_OVERHANG: float = 8.0
 const RIGHT_OVERHANG: float = 18.0
-const AVATAR_DIAM: float = 54.0
+const AVATAR_DIAM: float = 56.0
 const PAWN_SCENE: PackedScene = preload("res://scenes/Pawn3D.tscn")
+const STUDIO_IBL := preload("res://characters/core/MawaStudioIBL.gd")
 
-const BODY_TEXT_COLOR: Color = Color(0.06, 0.08, 0.16, 1.0)
+const BODY_TEXT_COLOR: Color = Color(0.05, 0.07, 0.16, 1.0)
 const SPARK_YELLOW: Color = Color(1.0, 0.87, 0.12, 1.0)
 const SPARK_ORANGE: Color = Color(1.0, 0.62, 0.04, 1.0)
 const SPARK_HIGHLIGHT: Color = Color(1.0, 0.97, 0.68, 0.95)
@@ -251,34 +252,27 @@ func _build_ui() -> void:
 	var p_we := WorldEnvironment.new()
 	var p_env := Environment.new()
 	p_env.background_mode = Environment.BG_CLEAR_COLOR
-	var p_sky := Sky.new()
-	var p_smat := ProceduralSkyMaterial.new()
-	p_smat.sky_top_color = Color(0.58, 0.62, 0.74)
-	p_smat.sky_horizon_color = Color(0.46, 0.50, 0.62)
-	p_smat.ground_horizon_color = Color(0.20, 0.18, 0.26)
-	p_smat.ground_bottom_color = Color(0.08, 0.07, 0.12)
-	p_sky.sky_material = p_smat
-	p_env.sky = p_sky
+	p_env.sky = STUDIO_IBL.get_studio_hdr_sky()
 	p_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	p_env.ambient_light_energy = 0.20
+	p_env.ambient_light_energy = 0.28
 	p_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	p_env.ssao_enabled = false
 	p_env.ssil_enabled = false
 	p_env.glow_enabled = false
-	p_env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	p_env.tonemap_exposure = 1.04
+	p_env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	p_env.tonemap_exposure = 0.94
 	p_we.environment = p_env
 	p_root.add_child(p_we)
 
 	var p_key := DirectionalLight3D.new()
-	p_key.light_color = Color(1.0, 0.985, 0.96)
-	p_key.light_energy = 1.25
+	p_key.light_color = Color(1.0, 0.975, 0.93)
+	p_key.light_energy = 1.28
 	p_key.rotation_degrees = Vector3(-28, 32, 0)
 	p_root.add_child(p_key)
 
 	var p_rim := DirectionalLight3D.new()
-	p_rim.light_color = Color(0.88, 0.94, 1.0)
-	p_rim.light_energy = 0.34
+	p_rim.light_color = Color(0.84, 0.93, 1.0)
+	p_rim.light_energy = 0.42
 	p_rim.rotation_degrees = Vector3(-16, -145, 0)
 	p_root.add_child(p_rim)
 
@@ -320,12 +314,12 @@ func _make_name_pill_style() -> StyleBoxFlat:
 	sb.border_width_right = 2
 	sb.border_width_bottom = 2
 	sb.set_corner_radius_all(11)
-	sb.content_margin_left = 10
-	sb.content_margin_right = 9
-	sb.content_margin_top = 1
-	sb.content_margin_bottom = 1
-	sb.shadow_color = Color(0.03, 0.06, 0.18, 0.36)
-	sb.shadow_size = 3
+	sb.content_margin_left = 11
+	sb.content_margin_right = 11
+	sb.content_margin_top = 2
+	sb.content_margin_bottom = 2
+	sb.shadow_color = Color(0.02, 0.04, 0.14, 0.45)
+	sb.shadow_size = 4
 	sb.shadow_offset = Vector2(0, 2)
 	return sb
 
@@ -336,13 +330,16 @@ func _make_avatar_clip_style() -> StyleBoxFlat:
 	return sb
 
 func _compact_dialogue_text(raw: String) -> String:
-	var s := raw.strip_edges()
-	if s.length() <= 52:
+	# STRICT 1-LINE MAX GUARANTEE: crisp, punchy single-line comic phrasing (<= 34 chars!)
+	var s := raw.replace("\n", " ").strip_edges()
+	while s.find("  ") >= 0:
+		s = s.replace("  ", " ")
+	if s.length() <= 34:
 		return s
-	var cut := s.rfind(" ", 48)
-	if cut < 22:
-		cut = 48
-	return s.substr(0, cut).strip_edges().trim_suffix(",") + "…"
+	var cut := s.rfind(" ", 32)
+	if cut < 18:
+		cut = 32
+	return s.substr(0, cut).strip_edges().trim_suffix(",").trim_suffix(";") + "…"
 
 func _mood_glyph_for_expr(expr: String) -> String:
 	match expr:
@@ -434,18 +431,15 @@ func show_message(
 			_mood_badge.position = Vector2(AVATAR_DIAM - 18.0, AVATAR_DIAM - 18.0)
 			_mood_badge.queue_redraw()
 
-	# Punchy 1-4 word comic text
+	# Strictly 1-line punchy comic text (NEVER wraps onto 2 lines!)
 	var display_text := _compact_dialogue_text(body_text)
 	_text_lbl.text = display_text
 	var char_len := display_text.length()
-	var font_sz := 18 if char_len <= 13 else (16 if char_len <= 22 else 14)
+	var font_sz := 16 if char_len <= 18 else (14 if char_len <= 27 else 13)
 	_text_lbl.add_theme_font_size_override("font_size", font_sz)
-	if char_len > 22:
-		_text_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		_text_lbl.custom_minimum_size = Vector2(158.0, 0.0)
-	else:
-		_text_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
-		_text_lbl.custom_minimum_size = Vector2(0.0, 0.0)
+	_text_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_text_lbl.max_lines_visible = 1
+	_text_lbl.custom_minimum_size = Vector2(0.0, 0.0)
 	_text_lbl.reset_size()
 
 	# Timer bar colors
@@ -472,25 +466,25 @@ func show_message(
 func _recompute_layout() -> void:
 	if _content_box == null:
 		return
-	var content_left := (LEFT_OVERHANG + AVATAR_DIAM + 5.0) if _has_portrait else (LEFT_OVERHANG + 14.0)
-	var right_pad := 15.0
-	var top_pad := 12.0
-	var bot_pad := 7.0
+	var content_left := (LEFT_OVERHANG + AVATAR_DIAM + 8.0) if _has_portrait else (LEFT_OVERHANG + 16.0)
+	var right_pad := 18.0
+	var top_pad := 13.0
+	var bot_pad := 8.0
 
 	var text_min := _text_lbl.get_combined_minimum_size()
-	var content_w := clampf(text_min.x, 76.0, 178.0)
+	var content_w := clampf(text_min.x + 4.0, 88.0, 290.0)
 	_content_box.size = Vector2(content_w, 0.0)
 	var content_min := _content_box.get_combined_minimum_size()
 	content_w = maxf(content_w, content_min.x)
 	var content_h := content_min.y
 
 	var name_min := _name_pill.get_combined_minimum_size()
-	var badge_left := (LEFT_OVERHANG + AVATAR_DIAM - 8.0) if _has_portrait else (LEFT_OVERHANG + 12.0)
-	var min_right_for_badge := badge_left + name_min.x + 16.0
+	var badge_left := (LEFT_OVERHANG + AVATAR_DIAM - 6.0) if _has_portrait else (LEFT_OVERHANG + 14.0)
+	var min_right_for_badge := badge_left + name_min.x + 20.0
 
 	var card_left := LEFT_OVERHANG + (10.0 if _has_portrait else 0.0)
 	var card_right := maxf(content_left + content_w + right_pad, min_right_for_badge)
-	var card_h := maxf(44.0, content_h + top_pad + bot_pad)
+	var card_h := maxf(46.0, content_h + top_pad + bot_pad)
 	_card_rect = Rect2(card_left, TOP_OVERHANG, card_right - card_left, card_h)
 
 	var content_y := _card_rect.position.y + top_pad + maxf(0.0, (card_h - top_pad - bot_pad - content_h) * 0.5)
@@ -644,43 +638,50 @@ func _draw() -> void:
 	var closed := PackedVector2Array(pts)
 	closed.append(pts[0])
 
-	# 1. Soft drop shadow
-	var shadow_pts := PackedVector2Array()
-	shadow_pts.resize(pts.size())
+	# 1. Dual-layer soft floating drop shadow (crisp Pixar UI depth)
+	var shadow_far := PackedVector2Array()
+	shadow_far.resize(pts.size())
+	var shadow_near := PackedVector2Array()
+	shadow_near.resize(pts.size())
 	for i in range(pts.size()):
-		shadow_pts[i] = pts[i] + Vector2(0.0, 4.0)
-	draw_colored_polygon(shadow_pts, Color(0.04, 0.06, 0.18, 0.34))
+		shadow_far[i] = pts[i] + Vector2(0.0, 7.0)
+		shadow_near[i] = pts[i] + Vector2(0.0, 3.5)
+	draw_colored_polygon(shadow_far, Color(0.02, 0.03, 0.12, 0.18))
+	draw_colored_polygon(shadow_near, Color(0.02, 0.04, 0.14, 0.34))
 
-	# 2. Compact luminous outer glow
-	draw_polyline(closed, Color(glow_col.r, glow_col.g, glow_col.b, 0.18), 9.5, true)
-	draw_polyline(closed, Color(glow_col.r, glow_col.g, glow_col.b, 0.34), 6.2, true)
+	# 2. Refined luminous rim glow + 3D portrait shadow pedestal
+	draw_polyline(closed, Color(glow_col.r, glow_col.g, glow_col.b, 0.16), 11.0, true)
+	draw_polyline(closed, Color(glow_col.r, glow_col.g, glow_col.b, 0.30), 7.2, true)
 	if _has_portrait:
 		var av_r := AVATAR_DIAM * 0.5
-		draw_circle(_avatar_center + Vector2(0.0, 3.0), av_r + 2.0, Color(0.04, 0.06, 0.18, 0.28))
-		draw_circle(_avatar_center, av_r + 5.5, Color(glow_col.r, glow_col.g, glow_col.b, 0.24))
+		draw_circle(_avatar_center + Vector2(0.0, 5.5), av_r + 3.0, Color(0.02, 0.04, 0.14, 0.24))
+		draw_circle(_avatar_center + Vector2(0.0, 2.5), av_r + 2.0, Color(0.02, 0.04, 0.14, 0.34))
+		draw_circle(_avatar_center, av_r + 6.0, Color(glow_col.r, glow_col.g, glow_col.b, 0.22))
 
-	# 3. Crisp colored comic border
-	draw_polyline(closed, border_col, 4.2, true)
-	draw_polyline(closed, Color(glow_col.r, glow_col.g, glow_col.b, 0.55), 1.8, true)
+	# 3. Crisp dark comic ink outer anchor + rich metallic-tinted colored border
+	draw_polyline(closed, Color(0.04, 0.05, 0.16, 0.85), 6.2, true)
+	draw_polyline(closed, border_col, 4.4, true)
+	draw_polyline(closed, Color(glow_col.r, glow_col.g, glow_col.b, 0.68), 1.8, true)
 
-	# 4. Glossy white-to-light-tinted gradient fill
+	# 4. Glossy ivory-white to cool-tinted studio pill fill
 	var y_min := _card_rect.position.y
 	var y_max := _card_rect.end.y + TAIL_HEIGHT
 	var span := maxf(1.0, y_max - y_min)
 	var fill_cols := PackedColorArray()
 	fill_cols.resize(pts.size())
-	var top_white := Color(1.0, 1.0, 1.0, 0.99)
+	var top_white := Color(1.0, 1.0, 1.0, 0.995)
 	for i in range(pts.size()):
 		var t := clampf((pts[i].y - y_min) / span, 0.0, 1.0)
-		fill_cols[i] = top_white.lerp(card_bot, t * t)
+		fill_cols[i] = top_white.lerp(card_bot, t * t * 0.92)
 	draw_polygon(pts, fill_cols)
 
-	# 5. Specular sheen along top curve
+	# 5. Subtle AAA top glass specular highlight band + clean inner white bevel stroke
 	var r := _get_card_radius()
-	var sheen_start := Vector2(_card_rect.position.x + r * 0.8, _card_rect.position.y + 3.0)
-	var sheen_end := Vector2(_card_rect.end.x - r * 0.72, _card_rect.position.y + 3.0)
-	if sheen_end.x > sheen_start.x + 10.0:
-		draw_line(sheen_start, sheen_end, Color(1.0, 1.0, 1.0, 0.85), 2.0, true)
+	var sheen_start := Vector2(_card_rect.position.x + r * 0.72, _card_rect.position.y + 3.4)
+	var sheen_end := Vector2(_card_rect.end.x - r * 0.65, _card_rect.position.y + 3.4)
+	if sheen_end.x > sheen_start.x + 12.0:
+		draw_line(sheen_start, sheen_end, Color(1.0, 1.0, 1.0, 0.92), 2.4, true)
+		draw_line(sheen_start + Vector2(6.0, 3.0), sheen_end + Vector2(-6.0, 3.0), Color(1.0, 1.0, 1.0, 0.32), 4.0, true)
 
 
 class _GlowingTimerBar extends Control:

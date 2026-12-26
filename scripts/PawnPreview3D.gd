@@ -10,6 +10,7 @@ var _viewport: SubViewport
 var _world_root: Node3D
 var _camera: Camera3D
 var _pawn: Pawn3D
+var _podium_3d: Node3D
 var _shadow_disc: MeshInstance3D
 var _studio_env: Environment
 var _studio_sky_mat: ProceduralSkyMaterial
@@ -179,6 +180,139 @@ func _build_stage() -> void:
 	_shadow_disc.visible = false
 	_world_root.add_child(_shadow_disc)
 
+	# True 3D Luxury Royal Gold & Indigo Podium (top surface strictly at Y = 0.000 -> feet NEVER float or drift!)
+	_podium_3d = _build_3d_podium()
+	_podium_3d.visible = false
+	_world_root.add_child(_podium_3d)
+
+func _build_3d_podium() -> Node3D:
+	var pod := Node3D.new()
+	pod.name = "LuxuryGoldPodium3D"
+
+	var gold_mat := StandardMaterial3D.new()
+	gold_mat.albedo_color = Color("FFC700")
+	gold_mat.metallic = 0.78
+	gold_mat.roughness = 0.28
+
+	var dark_gold_mat := StandardMaterial3D.new()
+	dark_gold_mat.albedo_color = Color("C48A10")
+	dark_gold_mat.metallic = 0.82
+	dark_gold_mat.roughness = 0.34
+
+	var deck_mat := StandardMaterial3D.new()
+	deck_mat.albedo_color = Color(0.18, 0.12, 0.36)
+	deck_mat.metallic = 0.16
+	deck_mat.roughness = 0.52
+
+	var base_mat := StandardMaterial3D.new()
+	base_mat.albedo_color = Color(0.12, 0.09, 0.26)
+	base_mat.metallic = 0.28
+	base_mat.roughness = 0.44
+
+	var glow_mat := StandardMaterial3D.new()
+	glow_mat.albedo_color = Color(0.62, 0.34, 1.0)
+	glow_mat.emission_enabled = true
+	glow_mat.emission = Color(0.58, 0.28, 1.0)
+	glow_mat.emission_energy_multiplier = 1.25
+	glow_mat.roughness = 0.20
+
+	# 1. Upper Golden Pedestal Slab (top surface at EXACTLY Y = 0.000!)
+	var top_cyl := MeshInstance3D.new()
+	var tcm := CylinderMesh.new()
+	tcm.top_radius = 0.56
+	tcm.bottom_radius = 0.59
+	tcm.height = 0.085
+	tcm.radial_segments = 48
+	top_cyl.mesh = tcm
+	top_cyl.material_override = gold_mat
+	top_cyl.position = Vector3(0.0, -0.0425, 0.0)
+	top_cyl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pod.add_child(top_cyl)
+
+	# 2. Inner Deep-Violet Satin Center Medallion (flush at Y = 0.000 for crisp sneaker contrast & shadow reception!)
+	var disc := MeshInstance3D.new()
+	var dcm := CylinderMesh.new()
+	dcm.top_radius = 0.47
+	dcm.bottom_radius = 0.47
+	dcm.height = 0.008
+	dcm.radial_segments = 48
+	disc.mesh = dcm
+	disc.material_override = deck_mat
+	disc.position = Vector3(0.0, -0.003, 0.0)
+	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pod.add_child(disc)
+
+	# 3. Beveled Gold Upper Rim Molding
+	var rim_top := MeshInstance3D.new()
+	var rtm := TorusMesh.new()
+	rtm.inner_radius = 0.525
+	rtm.outer_radius = 0.578
+	rtm.rings = 48
+	rtm.ring_segments = 16
+	rim_top.mesh = rtm
+	rim_top.material_override = gold_mat
+	rim_top.position = Vector3(0.0, -0.008, 0.0)
+	rim_top.scale = Vector3(1.0, 0.42, 1.0)
+	rim_top.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pod.add_child(rim_top)
+
+	# 4. Mid Glowing Violet-Gold Accent Strip
+	var mid_glow := MeshInstance3D.new()
+	var mgm := TorusMesh.new()
+	mgm.inner_radius = 0.58
+	mgm.outer_radius = 0.625
+	mgm.rings = 48
+	mgm.ring_segments = 14
+	mid_glow.mesh = mgm
+	mid_glow.material_override = glow_mat
+	mid_glow.position = Vector3(0.0, -0.090, 0.0)
+	mid_glow.scale = Vector3(1.0, 0.55, 1.0)
+	mid_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pod.add_child(mid_glow)
+
+	# 5. Lower Broad Stepped Royal Plinth + Gold Base Trim
+	var low_cyl := MeshInstance3D.new()
+	var lcm := CylinderMesh.new()
+	lcm.top_radius = 0.66
+	lcm.bottom_radius = 0.73
+	lcm.height = 0.13
+	lcm.radial_segments = 48
+	low_cyl.mesh = lcm
+	low_cyl.material_override = base_mat
+	low_cyl.position = Vector3(0.0, -0.155, 0.0)
+	low_cyl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pod.add_child(low_cyl)
+
+	var bot_trim := MeshInstance3D.new()
+	var btm := TorusMesh.new()
+	btm.inner_radius = 0.695
+	btm.outer_radius = 0.745
+	btm.rings = 48
+	btm.ring_segments = 14
+	bot_trim.mesh = btm
+	bot_trim.material_override = dark_gold_mat
+	bot_trim.position = Vector3(0.0, -0.212, 0.0)
+	bot_trim.scale = Vector3(1.0, 0.45, 1.0)
+	bot_trim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pod.add_child(bot_trim)
+
+	return pod
+
+func set_3d_podium_enabled(enabled: bool) -> void:
+	if _podium_3d != null:
+		_podium_3d.visible = enabled
+	if _shadow_disc != null:
+		_shadow_disc.visible = enabled
+	if enabled:
+		_cam_dist = 3.56
+		_cam_target_dist = 3.56
+		_cam_y = 0.68
+		_cam_target_y = 0.68
+		_cam_look_y = 0.44
+		_cam_target_look_y = 0.44
+		_apply_camera_transform()
+		_sync_viewport_update_mode(true)
+
 func _apply_camera_transform() -> void:
 	if _camera == null:
 		return
@@ -245,25 +379,27 @@ func set_camera_preset(preset: String) -> void:
 			if _pawn != null:
 				_pawn.rotation.y = 0.0
 		_:
-			_cam_target_dist = 3.24
-			_cam_target_y = 0.60
-			_cam_target_look_y = 0.52
+			var has_pod: bool = (_podium_3d != null and _podium_3d.visible)
+			_cam_target_dist = 3.56 if has_pod else 3.24
+			_cam_target_y = 0.68 if has_pod else 0.60
+			_cam_target_look_y = 0.44 if has_pod else 0.52
 			_has_user_rotated = false
 			_user_yaw = 0.0
 			if _pawn != null:
 				_pawn.rotation.y = -0.18
 
 func set_victory_celebrating(active: bool) -> void:
+	var has_pod: bool = (_podium_3d != null and _podium_3d.visible)
 	if active:
-		_cam_dist = 3.68
-		_cam_target_dist = 3.68
+		_cam_dist = 3.74 if has_pod else 3.68
+		_cam_target_dist = _cam_dist
 		_cam_y = 0.72
 		_cam_target_y = 0.72
-		_cam_look_y = 0.64
-		_cam_target_look_y = 0.64
+		_cam_look_y = 0.46 if has_pod else 0.64
+		_cam_target_look_y = _cam_look_y
 		_apply_camera_transform()
 	if _pawn != null and active:
-		_pawn.animate_victory_dance()
+		_pawn.animate_victory_dance(has_pod)
 
 func rotate_by_degrees(deg: float) -> void:
 	if _pawn == null:

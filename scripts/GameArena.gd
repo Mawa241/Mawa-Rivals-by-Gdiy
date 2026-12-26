@@ -6,9 +6,13 @@ const TILE_HEIGHT: float = 0.34
 const TILE_OCCUPIED_SINK: float = 0.165
 const TILE_IMPACT_OVERSHOOT: float = 0.225
 const PAWN_SCENE: PackedScene = preload("res://scenes/Pawn3D.tscn")
+const MYSTERY_GIFT_SCENE: PackedScene = preload("res://assets/props/mystery_gift_box.glb")
+const AUTO_TURRET_SCENE: PackedScene = preload("res://assets/props/auto_sentry_turret.glb")
 const ARENA_BOARD_SHADER: Shader = preload("res://shaders/arena_board_pbr.gdshader")
 const ARENA_WORLD_BLUR_SHADER: Shader = preload("res://shaders/arena_world_blur.gdshader")
 const ACCESSORY_PBR_SHADER: Shader = preload("res://shaders/accessory_pbr.gdshader")
+const PROP_PBR_SHADER: Shader = preload("res://shaders/mawa_prop_pbr.gdshader")
+const SOFT_SHADOW_SHADER: Shader = preload("res://shaders/soft_ground_shadow.gdshader")
 const CIRCLE_AVATAR_SHADER: Shader = preload("res://shaders/circle_avatar.gdshader")
 const VFX_LAB: Script = preload("res://scripts/MawaVFXLab.gd")
 
@@ -305,7 +309,7 @@ func _apply_arena_environment() -> void:
 		sky.sky_material = sky_mat
 		env.sky = sky
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-		env.ambient_light_energy = clampf(float(_active_arena["ambient_energy"]) * 0.74, 0.30, 0.36)
+		env.ambient_light_energy = clampf(float(_active_arena["ambient_energy"]) * 0.66, 0.26, 0.32)
 		env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
 		# Grounded Contact Occlusion under pawns, stone chamfers, walls & braziers
@@ -389,7 +393,8 @@ func _apply_arena_environment() -> void:
 		dir_light.look_at_from_position(Vector3(-11.2, 11.4, -9.6), Vector3.ZERO, Vector3.UP)
 		dir_light.shadow_enabled = bool(qprof["shadow_enabled"])
 		dir_light.shadow_blur = maxf(float(qprof["shadow_blur"]), 1.55)
-		dir_light.shadow_opacity = float(qprof["shadow_opacity"])
+		# Slightly richer, deeper cast shadow readability across tiles, props & characters (zero shadow acne!)
+		dir_light.shadow_opacity = clampf(float(qprof["shadow_opacity"]) + 0.12, 0.74, 0.88)
 		# Calibrated Vulkan Forward+ shadow biases -> ZERO shadow-acne stripes on the floating stone plateau!
 		dir_light.shadow_bias = 0.065
 		dir_light.shadow_normal_bias = 1.35
@@ -2177,7 +2182,7 @@ func _apply_time_of_day_lighting() -> void:
 		_arena_sky_mat.sky_top_color = tod["sky_top"]
 		_arena_sky_mat.sky_horizon_color = tod["sky_horizon"]
 	if _arena_env != null:
-		_arena_env.ambient_light_energy = float(tod["ambient_energy"])
+		_arena_env.ambient_light_energy = float(tod["ambient_energy"]) * 0.88
 		_arena_env.tonemap_exposure = float(tod["exposure"])
 	if _arena_rim_light != null:
 		_arena_rim_light.light_color = tod["rim_color"]
@@ -2303,11 +2308,19 @@ func _process(delta: float) -> void:
 			if _match_point_spotlight != null:
 				_match_point_spotlight.visible = false
 
-	# Animate gifts & revealed power-ups (restrained float so crates stay grounded over their shadows)
+	# Animate gifts & revealed power-ups (restrained float while floor contact shadow stays glued to tile!)
 	for gpos in gift_nodes:
 		var gn: Node3D = gift_nodes[gpos]
-		gn.rotation.y += delta * 1.4
-		gn.position.y = 0.36 + 0.045 * sin(anim_time * 2.8 + float(gpos.x + gpos.y))
+		var bob_y: float = 0.075 + 0.036 * sin(anim_time * 2.6 + float(gpos.x + gpos.y))
+		gn.rotation.y += delta * 1.15
+		if bool(gn.get_meta("is_orb", false)):
+			gn.position.y = 0.34 + 0.040 * sin(anim_time * 2.8 + float(gpos.x + gpos.y))
+		else:
+			gn.position.y = bob_y
+			if gn.has_meta("shadow_disc"):
+				var gsh_v: Variant = gn.get_meta("shadow_disc")
+				if is_instance_valid(gsh_v) and gsh_v is Node3D:
+					(gsh_v as Node3D).position.y = -bob_y + 0.006
 
 	# Animate blackhole traps (swirl)
 	for tpos in trap_nodes:
@@ -2315,12 +2328,17 @@ func _process(delta: float) -> void:
 		if tn.has_meta("trap_type") and tn.get_meta("trap_type") == "blackhole":
 			tn.rotation.y += delta * 3.2
 
-	# Animate auto-turrets (scanning head sweep)
+	# Animate auto-turrets (scanning head sweep + rotary 6-barrel minigun spin!)
 	for tpos in turret_nodes:
 		var tur: Node3D = turret_nodes[tpos]
-		if tur.has_meta("head") and not bool(tur.get_meta("firing", false)):
+		var is_firing_tur: bool = bool(tur.get_meta("firing", false))
+		if tur.has_meta("head") and not is_firing_tur:
 			var head: Node3D = tur.get_meta("head")
-			head.rotation.y = sin(anim_time * 2.2 + float(tpos.x + tpos.y)) * 1.25
+			head.rotation.y = sin(anim_time * 2.0 + float(tpos.x + tpos.y)) * 1.15
+		if tur.has_meta("barrel"):
+			var bar_v: Variant = tur.get_meta("barrel")
+			if is_instance_valid(bar_v) and bar_v is Node3D:
+				(bar_v as Node3D).rotation.z += delta * (24.0 if is_firing_tur else 1.4)
 
 	for d in _decor_orbiters:
 		var dn: Node3D = d["node"]
@@ -3625,10 +3643,21 @@ func _fire_single_turret(turret_tile: Vector2i, target_player_id: int) -> void:
 	var turret_world := grid_to_world(turret_tile) + Vector3(0, 0.42, 0)
 	var target_world := grid_to_world(target_pl["pos"]) + Vector3(0, 0.45, 0)
 
-	# Aim turret head toward target
+	# Aim turret head toward target & switch Targeting Visor + Base LED ring to ALERT RED!
+	var turret_glow_mat: ShaderMaterial = null
+	var scan_glow_col := Color("#00E5FF")
+	var alert_glow_col := Color("#FF2A3B")
 	if turret_nodes.has(turret_tile):
 		var tnode: Node3D = turret_nodes[turret_tile]
 		tnode.set_meta("firing", true)
+		if tnode.has_meta("glow_mat"):
+			turret_glow_mat = tnode.get_meta("glow_mat") as ShaderMaterial
+			scan_glow_col = tnode.get_meta("scan_glow", scan_glow_col) as Color
+			alert_glow_col = tnode.get_meta("alert_glow", alert_glow_col) as Color
+			if turret_glow_mat != null:
+				turret_glow_mat.set_shader_parameter("albedo_color", alert_glow_col)
+				turret_glow_mat.set_shader_parameter("emission_color", alert_glow_col)
+				turret_glow_mat.set_shader_parameter("emission_strength", 3.4)
 		if tnode.has_meta("head"):
 			var head: Node3D = tnode.get_meta("head")
 			var dir := target_world - turret_world
@@ -3638,7 +3667,8 @@ func _fire_single_turret(turret_tile: Vector2i, target_player_id: int) -> void:
 
 	AudioManager.play_sfx("turret_fire")
 	_trigger_camera_shake(0.20, 0.26)
-	VFX_LAB.call("spawn_plasma_projectile", vfx_root, turret_world, target_world, Color(0.18, 0.94, 1.0), 0.22)
+	_spawn_turret_tracers(turret_world, target_world)
+	VFX_LAB.call("spawn_plasma_projectile", vfx_root, turret_world, target_world, alert_glow_col.lerp(Color(1.0, 0.85, 0.25), 0.45), 0.22)
 	await get_tree().create_timer(0.24).timeout
 	if not is_inside_tree():
 		return
@@ -3666,11 +3696,15 @@ func _fire_single_turret(turret_tile: Vector2i, target_player_id: int) -> void:
 		await pawn_nodes[target_player_id].animate_turret_hit(grid_to_world_seated(old_pos))
 		_sync_tile_depressions(old_pos)
 
-	# Consume 1 ammo; remove turret when empty
+	# Consume 1 ammo; remove turret when empty (or return visor back to Scan Cyan)
 	if logic.turrets.has(turret_tile):
 		tinfo["ammo"] = int(tinfo["ammo"]) - 1
 		if turret_nodes.has(turret_tile):
 			turret_nodes[turret_tile].set_meta("firing", false)
+			if turret_glow_mat != null:
+				turret_glow_mat.set_shader_parameter("albedo_color", scan_glow_col)
+				turret_glow_mat.set_shader_parameter("emission_color", scan_glow_col)
+				turret_glow_mat.set_shader_parameter("emission_strength", 2.2)
 		if int(tinfo["ammo"]) <= 0:
 			logic.turrets.erase(turret_tile)
 			_remove_turret_visual(turret_tile)
@@ -4032,13 +4066,13 @@ func _generate_tactical_tip(recipient_id: int) -> String:
 	var powers: Array = pl.get("powers", [])
 	if not powers.is_empty():
 		var pname: String = str(GameState.get_power_info(str(powers[0])).get("name", "pouvoir"))
-		return "Balance ton %s maintenant !" % pname
+		return "Utilise %s vite !" % pname
 
 	# Check nearby mystery gift crate (<= 2 Manhattan distance)
 	for gtile in logic.gifts:
 		var gt: Vector2i = gtile
 		if absi(gt.x - ppos.x) + absi(gt.y - ppos.y) <= 2:
-			return "Chope le cadeau (?) juste à côté !"
+			return "Prends le cadeau à côté !"
 
 	# Check if a racing rival is ahead and player still has walls
 	var closest_rival := -1
@@ -4055,7 +4089,7 @@ func _generate_tactical_tip(recipient_id: int) -> String:
 			return "Saute par-dessus %s !" % str(other["name"])
 
 	if closest_rival >= 0 and closest_rd <= my_d and int(pl.get("walls_left", 0)) > 0:
-		return "Bloque %s avec un mur (%d cases) !" % [str(logic.players[closest_rival]["name"]), closest_rd]
+		return "Bloque %s (%dc) !" % [str(logic.players[closest_rival]["name"]), closest_rd]
 
 	var camp_dir := "SUD"
 	if str(pl.get("goal_axis", "y")) == "y":
@@ -4063,14 +4097,14 @@ func _generate_tactical_tip(recipient_id: int) -> String:
 	else:
 		camp_dir = "EST" if int(pl.get("goal_val", 8)) == 8 else "OUEST"
 	if my_d <= 2:
-		return "Plus que %d cases vers le %s, fonce !" % [my_d, camp_dir]
-	return "Fonce tout droit vers le %s !" % camp_dir
+		return "Plus que %dc vers %s !" % [my_d, camp_dir]
+	return "Fonce vers le %s !" % camp_dir
 
 func _assign_bot_finisher_stance(finisher_id: int, unfinished: Array[int]) -> void:
-	# Finished bots stay QUIET after their arrival celebration so they never pollute active match dialogue!
+	# Finished bots pick a playful bleacher stance (tease/mock OR cheer) for occasional tasteful commentary!
 	var fpl := logic.players[finisher_id]
 	var cid: String = str(fpl.get("char_id", "bleu"))
-	var laugh_chance := 0.65 if cid in ["jaune", "bleu"] else 0.38
+	var laugh_chance := 0.65 if cid in ["jaune", "bleu"] else 0.42
 	if randf() < laugh_chance or unfinished.is_empty():
 		_cheer_stances[finisher_id] = {"mode": "laugh", "target_id": -1}
 	else:
@@ -4086,18 +4120,23 @@ func _emit_finisher_line(finisher_id: int, mode: String, target_id: int, is_tip:
 	var col := Color(1.0, 0.86, 0.24)
 	if mode == "laugh" or target_id < 0 or logic.is_player_finished(target_id):
 		var roasts := [
-			"Battez-vous pour la 2e place ! 😂",
-			"Popcorn prêt, continuez ! 🍿",
-			"Vous êtes encore là-bas ?! 😂",
-			"Je bronze sur le podium moi !",
-			"Allez les tortues, plus vite !",
+			"Battez-vous pour la 2e !",
+			"Popcorn prêt, continuez !",
+			"Toujours en retard ? 😂",
+			"Le podium est si doux !",
+			"Allez les tortues ! 😂",
+			"Quel beau spectacle ! 😏",
+			"Vous prenez votre temps ?",
 		]
 		line = roasts[randi() % roasts.size()]
 		expr = "smug"
-		tag = "Moquerie"
+		tag = "Gradins"
 		col = Color(1.0, 0.62, 0.18)
 		if pawn_nodes.has(finisher_id):
-			pawn_nodes[finisher_id].animate_laugh()
+			if randf() < 0.55:
+				pawn_nodes[finisher_id].animate_laugh()
+			else:
+				pawn_nodes[finisher_id].animate_dance()
 	elif is_tip:
 		var tname: String = str(logic.players[target_id]["name"])
 		line = "%s : %s" % [tname, _generate_tactical_tip(target_id)]
@@ -4107,17 +4146,18 @@ func _emit_finisher_line(finisher_id: int, mode: String, target_id: int, is_tip:
 	else:
 		var tname: String = str(logic.players[target_id]["name"])
 		var cheers := [
-			"Allez %s, écrase-les !" % tname,
-			"Je suis avec toi %s ! 💪" % tname,
-			"Montre-leur %s, tu vas gérer !" % tname,
-			"Go %s ! Fais-les rager !" % tname,
+			"Allez %s, lâche rien !" % tname,
+			"Je suis avec toi %s !" % tname,
+			"Go %s, tu vas gérer !" % tname,
+			"Fonce %s, écrase-les !" % tname,
+			"Courage %s, tu y es !" % tname,
 		]
 		line = cheers[randi() % cheers.size()]
 		expr = "happy"
-		tag = "Supporter"
+		tag = "Gradins"
 		col = Color(0.26, 0.94, 0.44)
 		if pawn_nodes.has(finisher_id):
-			pawn_nodes[finisher_id].animate_celebrate()
+			pawn_nodes[finisher_id].animate_dance()
 
 	dialogue_director.propose_direct_line(
 		finisher_id, line, expr, tag, col,
@@ -4128,8 +4168,39 @@ func _emit_finisher_line(finisher_id: int, mode: String, target_id: int, is_tip:
 		pawn_nodes[target_id].set_expression("happy" if not is_tip else "smug", 2.0)
 
 func _maybe_trigger_finished_spectator_banter() -> void:
-	# Intentionally silent: finished players must NEVER spam or interrupt active racers' dialogue!
-	return
+	# Balanced bleacher banter: winners can occasionally tease, mock, or cheer without EVER spamming!
+	if match_over or dialogue_director == null:
+		return
+	if dialogue_director.has_active_bubble():
+		return
+	if (total_turns - _last_finish_banter_turn) < 4:
+		return
+	var finishers: Array[int] = []
+	var unfinished: Array[int] = logic.get_unfinished_player_ids()
+	if unfinished.is_empty():
+		return
+	for pl in logic.players:
+		if bool(pl.get("finished", false)):
+			var fid: int = int(pl["id"])
+			# Only AI finishers auto-speak; human finisher speaks via their Cheer Bar buttons!
+			if bool(pl.get("is_bot", false)):
+				finishers.append(fid)
+	if finishers.is_empty():
+		return
+	# Tasteful ~34% trigger chance once every >= 4 turns -> lively, never intrusive!
+	if randf() > 0.34:
+		return
+	_last_finish_banter_turn = total_turns
+	var speaker_id: int = finishers[randi() % finishers.size()]
+	var st: Dictionary = _cheer_stances.get(speaker_id, {"mode": "laugh", "target_id": -1})
+	var mode: String = str(st.get("mode", "laugh"))
+	var tid: int = int(st.get("target_id", -1))
+	if mode == "cheer" and not (tid in unfinished):
+		tid = unfinished[randi() % unfinished.size()]
+		st["target_id"] = tid
+		_cheer_stances[speaker_id] = st
+	var do_tip: bool = (mode == "cheer" and randf() < 0.30)
+	_emit_finisher_line(speaker_id, mode, tid, do_tip)
 
 func _show_human_cheer_bar() -> void:
 	if _dock_play_row == null or _human_cheer_bar == null:
@@ -4561,21 +4632,67 @@ func _spawn_wall_shatter_vfx(world_pos: Vector3, col: Color) -> void:
 		tw.tween_property(c, "scale", Vector3(0.02, 0.02, 0.02), 0.45)
 		tw.chain().tween_callback(c.queue_free)
 
+func _make_prop_pbr_mat(albedo: Color, shadow: Color, rough: float, metal: float, ao_str: float = 0.68, emit_col: Color = Color.BLACK, emit_str: float = 0.0) -> ShaderMaterial:
+	var sm := ShaderMaterial.new()
+	sm.shader = PROP_PBR_SHADER
+	sm.set_shader_parameter("albedo_color", albedo)
+	sm.set_shader_parameter("shadow_tint", shadow)
+	sm.set_shader_parameter("roughness_val", rough)
+	sm.set_shader_parameter("metallic_val", metal)
+	sm.set_shader_parameter("ao_strength", ao_str)
+	sm.set_shader_parameter("fresnel_strength", 0.14 if metal > 0.5 else 0.08)
+	sm.set_shader_parameter("emission_color", emit_col)
+	sm.set_shader_parameter("emission_strength", emit_str)
+	return sm
+
+func _apply_arena_prop_materials(root_node: Node, mat_map: Dictionary) -> void:
+	if root_node is MeshInstance3D:
+		var mi := root_node as MeshInstance3D
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		if mi.mesh != null:
+			for s_idx in range(mi.mesh.get_surface_count()):
+				var surf_mat: Material = mi.mesh.surface_get_material(s_idx)
+				var mname: String = surf_mat.resource_name if surf_mat != null else ""
+				for key in mat_map:
+					if mname.begins_with(str(key)):
+						mi.set_surface_override_material(s_idx, mat_map[key] as Material)
+						break
+	for ch in root_node.get_children():
+		_apply_arena_prop_materials(ch, mat_map)
+
+func _make_prop_contact_shadow(sz: Vector2, alpha: float = 0.46) -> MeshInstance3D:
+	var sh := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = sz
+	sh.mesh = qm
+	sh.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var sm := ShaderMaterial.new()
+	sm.shader = SOFT_SHADOW_SHADER
+	sm.set_shader_parameter("shadow_color", Color(0.02, 0.02, 0.07, alpha))
+	sm.set_shader_parameter("softness", 3.8)
+	sh.material_override = sm
+	return sh
+
 func _sync_gift_visuals() -> void:
 	for existing in gift_nodes.keys():
 		if not logic.gifts.has(existing):
 			gift_nodes[existing].queue_free()
 			gift_nodes.erase(existing)
+	var aid: String = str(_active_arena.get("id", "ciel_eternel"))
+	var pal: Dictionary = ArenaCatalog.get_arena_prop_palette(aid)
 	for gpos in logic.gifts:
 		if gift_nodes.has(gpos):
 			continue
 		var preset_power: String = str(logic.gifts[gpos])
 		var gn := Node3D.new()
-		gn.position = grid_to_world(gpos) + Vector3(0, 0.32, 0)
+		gn.position = grid_to_world(gpos) + Vector3(0.0, 0.075, 0.0)
 		gifts_root.add_child(gn)
 		gift_nodes[gpos] = gn
 
 		if preset_power != "":
+			gn.set_meta("is_orb", true)
+			gn.position.y = 0.34
 			# Directly revealed power-up tile (crisp 3D crystal orb + cast shadow, ZERO ugly floating 2D Sprite3D!)
 			var pinfo := GameState.get_power_info(preset_power)
 			var pcol: Color = pinfo.get("color", Color(0.20, 0.92, 0.90))
@@ -4606,149 +4723,102 @@ func _sync_gift_visuals() -> void:
 			orb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			gn.add_child(orb)
 		else:
-			# Satin Royal-Purple Gift Box with Warm Satin-Gold Ribbons & Real Cast Shadows (matching Image 2, zero neon glare!)
-			var box_mat := StandardMaterial3D.new()
-			box_mat.albedo_color = Color(0.55, 0.24, 0.84)
-			box_mat.roughness = 0.56
-			box_mat.metallic = 0.04
-			box_mat.emission_enabled = true
-			box_mat.emission = Color(0.52, 0.20, 0.82)
-			box_mat.emission_energy_multiplier = 0.04
+			gn.set_meta("is_orb", false)
+			# Pixar 3D Mystery Gift Box (Blender 5.2 GLB: beveled chest, 8 corner brackets, Crown Latch + Keyhole, Top Bow & Mini Crown!)
+			# Dynamically re-skinned to match the active arena's color & material world!
+			var gift_inst := MYSTERY_GIFT_SCENE.instantiate() as Node3D
+			gift_inst.name = "PixarMysteryGift"
+			var c_scl: Vector3 = pal.get("crown_scale", Vector3.ONE) as Vector3
+			gift_inst.scale = Vector3(0.98 * c_scl.x, 0.98 * lerpf(1.0, c_scl.y, 0.45), 0.98 * c_scl.z)
+			gn.add_child(gift_inst)
 
-			var ribbon_mat := _make_antique_bronze_mat(Color(0.94, 0.75, 0.24), 0.38, 0.68)
+			var g_body: Color = pal["gift_body"]
+			var g_shad: Color = pal["gift_shadow"]
+			var g_trim: Color = pal["gift_trim"]
+			var g_glow: Color = pal["gift_glow"]
+			var g_metal: float = float(pal.get("gift_trim_metal", 0.90))
+			var mat_map := {
+				"Mat_PropBody": _make_prop_pbr_mat(g_body, g_shad, 0.42, 0.06, 0.72),
+				"Mat_PropTrim": _make_prop_pbr_mat(g_trim, g_trim.darkened(0.45), 0.24, g_metal, 0.65),
+				"Mat_PropGlow": _make_prop_pbr_mat(g_glow, g_glow.darkened(0.25), 0.14, 0.0, 0.10, g_glow, 2.2),
+				"Mat_PropDark": _make_prop_pbr_mat(Color(0.08, 0.06, 0.12), Color(0.02, 0.02, 0.05), 0.55, 0.25, 0.40),
+			}
+			_apply_arena_prop_materials(gift_inst, mat_map)
 
-			var cube := MeshInstance3D.new()
-			cube.mesh = _build_beveled_box_mesh(Vector3(0.45, 0.45, 0.45), 0.048)
-			cube.material_override = box_mat
-			cube.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-			gn.add_child(cube)
-
-			var r1 := MeshInstance3D.new()
-			r1.mesh = _build_beveled_box_mesh(Vector3(0.48, 0.48, 0.10), 0.016)
-			r1.material_override = ribbon_mat
-			r1.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-			gn.add_child(r1)
-
-			var r2 := MeshInstance3D.new()
-			r2.mesh = _build_beveled_box_mesh(Vector3(0.10, 0.48, 0.48), 0.016)
-			r2.material_override = ribbon_mat
-			r2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-			gn.add_child(r2)
-
-			var bow := MeshInstance3D.new()
-			var bow_m := TorusMesh.new()
-			bow_m.inner_radius = 0.050
-			bow_m.outer_radius = 0.115
-			bow.mesh = bow_m
-			bow.material_override = ribbon_mat
-			bow.position = Vector3(0, 0.25, 0)
-			bow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-			gn.add_child(bow)
-
-			# Soft grounded contact shadow directly beneath the hovering gift crate
-			var gsh := MeshInstance3D.new()
-			var gsh_m := CylinderMesh.new()
-			gsh_m.top_radius = 0.30
-			gsh_m.bottom_radius = 0.30
-			gsh_m.height = 0.010
-			gsh_m.radial_segments = 20
-			var gsh_mat := StandardMaterial3D.new()
-			gsh_mat.albedo_color = Color(0.05, 0.04, 0.08, 0.26)
-			gsh_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			gsh_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			gsh.mesh = gsh_m
-			gsh.material_override = gsh_mat
-			gsh.position = Vector3(0.0, -0.24, 0.0)
-			gsh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			# Grounded soft Gaussian contact shadow strictly pinned onto the stone tile below!
+			var gsh := _make_prop_contact_shadow(Vector2(0.76, 0.76), 0.46)
+			gsh.position = Vector3(0.0, -0.069, 0.0)
 			gn.add_child(gsh)
+			gn.set_meta("shadow_disc", gsh)
 
 func _spawn_turret_visual(tile: Vector2i, owner_col: Color, accent_col: Color) -> void:
 	_remove_turret_visual(tile)
 	var root := Node3D.new()
-	root.position = grid_to_world(tile) + Vector3(0, 0.04, 0)
+	# Turret rests on un-depressed stone top so all 4 articulated spider legs + gold feet plant flush on the tile!
+	root.position = grid_to_world(tile) + Vector3(0.0, 0.002, 0.0)
 	root.set_meta("firing", false)
 	turrets_root.add_child(root)
 	turret_nodes[tile] = root
 
-	var metal_mat := StandardMaterial3D.new()
-	metal_mat.albedo_color = Color(0.24, 0.28, 0.36)
-	metal_mat.metallic = 0.65
-	metal_mat.roughness = 0.26
+	var aid: String = str(_active_arena.get("id", "ciel_eternel"))
+	var pal: Dictionary = ArenaCatalog.get_arena_prop_palette(aid)
+	var t_body: Color = pal["turret_body"]
+	var t_shad: Color = pal["turret_shadow"]
+	var t_trim: Color = pal["turret_trim"]
+	var t_metal: Color = pal["turret_metal"]
+	var scan_col: Color = pal["turret_scan_glow"]
+	var alert_col: Color = pal["turret_alert_glow"]
+	var t_trim_metal: float = float(pal.get("gift_trim_metal", 0.88))
 
-	var team_mat := StandardMaterial3D.new()
-	team_mat.albedo_color = owner_col
-	team_mat.roughness = 0.24
-	team_mat.emission_enabled = true
-	team_mat.emission = accent_col
-	team_mat.emission_energy_multiplier = 0.35
-
-	var glow_mat := StandardMaterial3D.new()
-	glow_mat.albedo_color = Color(0.14, 0.96, 0.92)
-	glow_mat.emission_enabled = true
-	glow_mat.emission = Color(0.14, 0.96, 0.92)
-	glow_mat.emission_energy_multiplier = 1.4
-
-	# Subtle 1-tile range indicator ring on floor
+	# Subtle owner-tinted tactical range indicator ring flat on floor so owner identity is instant!
 	var range_ring := MeshInstance3D.new()
 	var rtm := TorusMesh.new()
-	rtm.inner_radius = 0.42
-	rtm.outer_radius = 0.47
+	rtm.inner_radius = 0.40
+	rtm.outer_radius = 0.46
 	var range_mat := StandardMaterial3D.new()
-	range_mat.albedo_color = Color(0.14, 0.94, 0.88, 0.55)
+	var ring_c: Color = owner_col.lerp(accent_col, 0.35)
+	range_mat.albedo_color = Color(ring_c.r, ring_c.g, ring_c.b, 0.62)
 	range_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	range_mat.emission_enabled = true
-	range_mat.emission = Color(0.14, 0.94, 0.88)
-	range_mat.emission_energy_multiplier = 0.9
+	range_mat.emission = ring_c
+	range_mat.emission_energy_multiplier = 0.78
 	range_ring.mesh = rtm
 	range_ring.material_override = range_mat
-	range_ring.scale = Vector3(1.0, 0.22, 1.0)
+	range_ring.position = Vector3(0.0, 0.012, 0.0)
+	range_ring.scale = Vector3(1.0, 0.20, 1.0)
 	range_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(range_ring)
 
-	# Tripod base
-	var base := MeshInstance3D.new()
-	var bcm := CylinderMesh.new()
-	bcm.top_radius = 0.14
-	bcm.bottom_radius = 0.28
-	bcm.height = 0.22
-	base.mesh = bcm
-	base.material_override = metal_mat
-	base.position = Vector3(0, 0.12, 0)
-	root.add_child(base)
+	# Soft grounded contact shadow right beneath the 4 armored spider feet!
+	var tsh := _make_prop_contact_shadow(Vector2(0.84, 0.84), 0.54)
+	tsh.position = Vector3(0.0, 0.004, 0.0)
+	root.add_child(tsh)
 
-	# Rotating turret head + twin barrels
-	var head := Node3D.new()
-	head.position = Vector3(0, 0.34, 0)
-	root.add_child(head)
-	root.set_meta("head", head)
+	# Pixar 3D Auto-Sentry Turret (Blender 5.2 GLB: 4 articulated spider legs + glowing LED ring + rotating Crowned Head + 6-barrel Rotary Minigun!)
+	var turret_inst := AUTO_TURRET_SCENE.instantiate() as Node3D
+	turret_inst.name = "PixarAutoSentry"
+	turret_inst.scale = Vector3.ONE * 0.96
+	root.add_child(turret_inst)
 
-	var body := MeshInstance3D.new()
-	var bbm := BoxMesh.new()
-	bbm.size = Vector3(0.32, 0.24, 0.36)
-	body.mesh = bbm
-	body.material_override = team_mat
-	head.add_child(body)
+	var glow_mat := _make_prop_pbr_mat(scan_col, scan_col.darkened(0.25), 0.12, 0.0, 0.08, scan_col, 2.2)
+	var mat_map := {
+		"Mat_PropBody": _make_prop_pbr_mat(t_body, t_shad, 0.38, 0.10, 0.72),
+		"Mat_PropTrim": _make_prop_pbr_mat(t_trim, t_trim.darkened(0.45), 0.22, t_trim_metal, 0.64),
+		"Mat_PropMetal": _make_prop_pbr_mat(t_metal, t_metal.darkened(0.55), 0.34, 0.74, 0.66),
+		"Mat_PropGlow": glow_mat,
+		"Mat_PropDark": _make_prop_pbr_mat(Color(0.06, 0.07, 0.12), Color(0.02, 0.02, 0.05), 0.42, 0.32, 0.35),
+	}
+	_apply_arena_prop_materials(turret_inst, mat_map)
 
-	var sensor := MeshInstance3D.new()
-	var ssm := SphereMesh.new()
-	ssm.radius = 0.08
-	ssm.height = 0.16
-	sensor.mesh = ssm
-	sensor.material_override = glow_mat
-	sensor.position = Vector3(0, 0.14, 0.04)
-	head.add_child(sensor)
-
-	var barrel_m := CylinderMesh.new()
-	barrel_m.top_radius = 0.042
-	barrel_m.bottom_radius = 0.048
-	barrel_m.height = 0.42
-	for bx in [-0.085, 0.085]:
-		var b := MeshInstance3D.new()
-		b.mesh = barrel_m
-		b.material_override = metal_mat
-		b.position = Vector3(bx, 0.0, 0.28)
-		b.rotation_degrees = Vector3(90, 0, 0)
-		head.add_child(b)
+	var head_node := turret_inst.find_child("TurretHead", true, false) as Node3D
+	var barrel_node := turret_inst.find_child("RotaryBarrel", true, false) as Node3D
+	if head_node != null:
+		root.set_meta("head", head_node)
+	if barrel_node != null:
+		root.set_meta("barrel", barrel_node)
+	root.set_meta("glow_mat", glow_mat)
+	root.set_meta("scan_glow", scan_col)
+	root.set_meta("alert_glow", alert_col)
 
 	root.scale = Vector3(0.1, 0.1, 0.1)
 	var tw := create_tween()

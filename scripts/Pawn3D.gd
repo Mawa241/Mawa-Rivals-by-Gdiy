@@ -851,13 +851,13 @@ func _build_character() -> void:
 	_mouth_dizzy = null
 	_mouth_frown = null
 
-	# Grounded soft contact shadow under planted sneaker soles (dynamically scaled on jumps & hidden on stealth!)
+	# Grounded soft contact shadow under planted sneaker soles (slightly more pronounced for crisp grounding!)
 	var sh_quad := QuadMesh.new()
-	sh_quad.size = Vector2(0.86, 0.78)
+	sh_quad.size = Vector2(0.92, 0.84)
 	_shadow_mat = ShaderMaterial.new()
 	_shadow_mat.shader = SOFT_SHADOW_SHADER
-	_shadow_mat.set_shader_parameter("shadow_color", Color(0.03, 0.02, 0.09, 0.42))
-	_shadow_mat.set_shader_parameter("softness", 3.8)
+	_shadow_mat.set_shader_parameter("shadow_color", Color(0.02, 0.02, 0.08, 0.56))
+	_shadow_mat.set_shader_parameter("softness", 3.5)
 	_shadow_disc = _add_mesh(self, sh_quad, _shadow_mat, Vector3(0, 0.004, 0.01), Vector3(-90, 0, 0), Vector3.ONE, false)
 	if _stealth_entries.size() > 0 and _stealth_entries[_stealth_entries.size() - 1]["mesh"] == _shadow_disc:
 		_stealth_entries.pop_back()
@@ -2864,23 +2864,37 @@ func _process(delta: float) -> void:
 			_left_foot.rotation_degrees = _left_foot.rotation_degrees.lerp(Vector3.ZERO, blend)
 			_right_foot.rotation_degrees = _right_foot.rotation_degrees.lerp(Vector3.ZERO, blend)
 
-			# Living randomized waiting animations (look around, warmup bounce, playful wave — arms along body!)
+			# Living randomized waiting animations (look around, warmup, wave, bored sigh, groove dance, cheeky laugh!)
 			if _mawa_char != null and _talk_timer <= 0.0 and current_expression in ["idle", "smug"]:
 				if _playing_idle_fidget:
 					if not _mawa_char.is_anim_playing():
 						_playing_idle_fidget = false
 						_mawa_char.play_anim(_default_mawa_pose, 0.24)
-						_idle_fidget_timer = randf_range(3.2, 6.8)
+						_idle_fidget_timer = randf_range(2.6, 5.8)
 				else:
 					_idle_fidget_timer -= delta
 					if _idle_fidget_timer <= 0.0:
-						var pool: Array[StringName] = [&"idle_look_around", &"idle_warmup", &"idle_taunt_wave"]
+						var pool: Array[StringName] = [
+							&"idle_look_around",
+							&"idle_warmup",
+							&"idle_taunt_wave",
+							&"idle_bored",
+							&"react_dance",
+							&"react_laugh",
+						]
 						var idx: int = randi() % pool.size()
 						if idx == _last_fidget_idx:
 							idx = (idx + 1) % pool.size()
 						_last_fidget_idx = idx
+						var chosen: StringName = pool[idx]
 						_playing_idle_fidget = true
-						_mawa_char.play_anim(pool[idx], 0.22)
+						if chosen == &"react_dance" or chosen == &"react_laugh":
+							set_expression("happy", 1.7)
+						elif chosen == &"idle_bored":
+							set_expression("pout", 1.8)
+						elif chosen == &"idle_taunt_wave":
+							set_expression("smug", 1.6)
+						_mawa_char.play_anim(chosen, 0.22)
 
 			var turn_boost: float = 1.45 if is_active_turn else 0.65
 			var sy: float = 1.0 + breath * 0.009 * turn_boost
@@ -3082,39 +3096,41 @@ func animate_taunt(target_world: Vector3 = Vector3.ZERO) -> void:
 	if target_world != Vector3.ZERO:
 		_face_toward(target_world)
 	set_expression("smug" if char_id in ["bleu", "vert"] else "happy", 2.2)
+	var taunt_anim: StringName = &"react_dance" if randf() < 0.45 else &"idle_taunt_wave"
+	_play_mawa_anim(taunt_anim)
 
 	var tw := _start_anim_tween()
 	match char_id:
 		"bleu":
-			tw.tween_property(_right_arm, "rotation_degrees", Vector3(-75, 0, 22), 0.11).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-			tw.parallel().tween_property(_body_pivot, "rotation_degrees:z", -10.0, 0.11)
-			tw.parallel().tween_property(_body_pivot, "scale", Vector3(0.95, 1.07, 0.95), 0.11)
-			tw.tween_interval(0.14)
-			tw.tween_property(_body_pivot, "rotation_degrees:z", 0.0, 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-			tw.parallel().tween_property(_body_pivot, "scale", Vector3.ONE, 0.14)
+			tw.tween_property(_body_pivot, "rotation_degrees:z", -8.0, 0.14).set_trans(Tween.TRANS_SINE)
+			tw.parallel().tween_property(_body_pivot, "scale", Vector3(0.96, 1.06, 0.96), 0.14)
+			tw.tween_interval(0.32)
+			tw.tween_property(_body_pivot, "rotation_degrees:z", 0.0, 0.16).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+			tw.parallel().tween_property(_body_pivot, "scale", Vector3.ONE, 0.16)
 		"rouge":
 			for _i in range(2):
-				tw.tween_property(_body_pivot, "scale", Vector3(1.14, 0.87, 1.14), 0.09).set_trans(Tween.TRANS_SINE)
-				tw.tween_property(_body_pivot, "scale", Vector3(0.95, 1.08, 0.95), 0.09).set_trans(Tween.TRANS_SINE)
-			tw.tween_property(_body_pivot, "scale", Vector3.ONE, 0.10)
+				tw.tween_property(_body_pivot, "scale", Vector3(1.12, 0.89, 1.12), 0.11).set_trans(Tween.TRANS_SINE)
+				tw.tween_property(_body_pivot, "scale", Vector3(0.96, 1.07, 0.96), 0.11).set_trans(Tween.TRANS_SINE)
+			tw.tween_property(_body_pivot, "scale", Vector3.ONE, 0.12)
 		"vert":
 			for _i in range(3):
-				tw.tween_property(_body_pivot, "rotation_degrees:z", 13.0, 0.07).set_trans(Tween.TRANS_SINE)
-				tw.tween_property(_body_pivot, "rotation_degrees:z", -13.0, 0.07).set_trans(Tween.TRANS_SINE)
-			tw.tween_property(_body_pivot, "rotation_degrees:z", 0.0, 0.08)
+				tw.tween_property(_body_pivot, "rotation_degrees:z", 10.0, 0.09).set_trans(Tween.TRANS_SINE)
+				tw.tween_property(_body_pivot, "rotation_degrees:z", -10.0, 0.09).set_trans(Tween.TRANS_SINE)
+			tw.tween_property(_body_pivot, "rotation_degrees:z", 0.0, 0.10)
 		_:
 			tw.tween_method(func(u: float) -> void:
-				_visual_root.position.y = 0.34 * (4.0 * u * (1.0 - u))
+				_visual_root.position.y = 0.28 * (4.0 * u * (1.0 - u))
 				_update_ground_shadow()
-			, 0.0, 1.0, 0.28)
-			tw.tween_property(_body_pivot, "scale", Vector3(1.14, 0.85, 1.14), 0.05)
-			tw.tween_property(_body_pivot, "scale", Vector3.ONE, 0.10).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			, 0.0, 1.0, 0.30)
+			tw.tween_property(_body_pivot, "scale", Vector3(1.12, 0.87, 1.12), 0.06)
+			tw.tween_property(_body_pivot, "scale", Vector3.ONE, 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 	await tw.finished
 	_visual_root.position = Vector3.ZERO
 	_body_pivot.scale = Vector3.ONE
 	_body_pivot.rotation_degrees = Vector3.ZERO
 	_update_ground_shadow()
+	_restore_mawa_idle_anim()
 	_is_animating = false
 
 func animate_turret_hit(target_world: Vector3) -> void:
@@ -3204,15 +3220,17 @@ func animate_angry_steam() -> void:
 		return
 	_is_animating = true
 	set_expression("angry", 2.6)
+	_play_mawa_anim(&"react_angry")
 	var tw := _start_anim_tween()
 	for _i in range(2):
-		tw.tween_property(_body_pivot, "scale", Vector3(1.18, 0.84, 1.18), 0.09).set_trans(Tween.TRANS_SINE)
-		tw.parallel().tween_property(_body_pivot, "rotation_degrees:z", 10.0, 0.09)
-		tw.tween_property(_body_pivot, "scale", Vector3(0.95, 1.08, 0.95), 0.09).set_trans(Tween.TRANS_SINE)
-		tw.parallel().tween_property(_body_pivot, "rotation_degrees:z", -10.0, 0.09)
-	tw.tween_property(_body_pivot, "scale", Vector3.ONE, 0.10)
-	tw.parallel().tween_property(_body_pivot, "rotation_degrees:z", 0.0, 0.10)
+		tw.tween_property(_body_pivot, "scale", Vector3(1.14, 0.87, 1.14), 0.12).set_trans(Tween.TRANS_SINE)
+		tw.parallel().tween_property(_body_pivot, "rotation_degrees:z", 8.0, 0.12)
+		tw.tween_property(_body_pivot, "scale", Vector3(0.96, 1.06, 0.96), 0.12).set_trans(Tween.TRANS_SINE)
+		tw.parallel().tween_property(_body_pivot, "rotation_degrees:z", -8.0, 0.12)
+	tw.tween_property(_body_pivot, "scale", Vector3.ONE, 0.14)
+	tw.parallel().tween_property(_body_pivot, "rotation_degrees:z", 0.0, 0.14)
 	await tw.finished
+	_restore_mawa_idle_anim()
 	_is_animating = false
 
 func animate_slip_to(target_world: Vector3) -> void:
@@ -3268,15 +3286,16 @@ func animate_pout() -> void:
 		return
 	_is_animating = true
 	set_expression("pout", 2.8)
+	_play_mawa_anim(&"react_pout")
 	var tw := _start_anim_tween()
 	tw.set_parallel(true)
-	tw.tween_property(_body_pivot, "scale", Vector3(1.10, 0.88, 1.10), 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.tween_property(_body_pivot, "rotation_degrees", Vector3(10.0, -20.0, -6.0), 0.20).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(_left_arm, "rotation_degrees", Vector3(-42, 34, 18), 0.18)
-	tw.tween_property(_right_arm, "rotation_degrees", Vector3(-42, -34, -18), 0.18)
-	tw.chain().tween_interval(0.32)
-	tw.tween_property(_body_pivot, "scale", Vector3(1.04, 0.94, 1.04), 0.16)
+	tw.tween_property(_body_pivot, "scale", Vector3(1.08, 0.91, 1.08), 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_body_pivot, "rotation_degrees", Vector3(6.0, -14.0, -4.0), 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.chain().tween_interval(0.45)
+	tw.tween_property(_body_pivot, "scale", Vector3.ONE, 0.18)
+	tw.parallel().tween_property(_body_pivot, "rotation_degrees", Vector3.ZERO, 0.18)
 	await tw.finished
+	_restore_mawa_idle_anim()
 	_is_animating = false
 
 func animate_cry() -> void:
@@ -3285,15 +3304,17 @@ func animate_cry() -> void:
 		return
 	_is_animating = true
 	set_expression("cry", 2.8)
+	_play_mawa_anim(&"react_pout")
 	var tw := _start_anim_tween()
 	for _i in range(3):
-		tw.tween_property(_body_pivot, "scale", Vector3(1.08, 0.90, 1.08), 0.11).set_trans(Tween.TRANS_SINE)
-		tw.parallel().tween_property(_body_pivot, "rotation_degrees:z", 6.0, 0.11)
-		tw.tween_property(_body_pivot, "scale", Vector3(0.96, 1.05, 0.96), 0.11).set_trans(Tween.TRANS_SINE)
-		tw.parallel().tween_property(_body_pivot, "rotation_degrees:z", -6.0, 0.11)
-	tw.tween_property(_body_pivot, "scale", Vector3.ONE, 0.12)
-	tw.parallel().tween_property(_body_pivot, "rotation_degrees:z", 0.0, 0.12)
+		tw.tween_property(_body_pivot, "scale", Vector3(1.07, 0.92, 1.07), 0.12).set_trans(Tween.TRANS_SINE)
+		tw.parallel().tween_property(_body_pivot, "rotation_degrees:z", 5.0, 0.12)
+		tw.tween_property(_body_pivot, "scale", Vector3(0.96, 1.04, 0.96), 0.12).set_trans(Tween.TRANS_SINE)
+		tw.parallel().tween_property(_body_pivot, "rotation_degrees:z", -5.0, 0.12)
+	tw.tween_property(_body_pivot, "scale", Vector3.ONE, 0.14)
+	tw.parallel().tween_property(_body_pivot, "rotation_degrees:z", 0.0, 0.14)
 	await tw.finished
+	_restore_mawa_idle_anim()
 	_is_animating = false
 
 func animate_laugh() -> void:
@@ -3302,17 +3323,36 @@ func animate_laugh() -> void:
 		return
 	_is_animating = true
 	set_expression("happy", 2.4)
+	_play_mawa_anim(&"react_laugh")
 	var tw := _start_anim_tween()
 	for _i in range(2):
 		tw.tween_method(func(u: float) -> void:
-			_visual_root.position.y = 0.20 * (4.0 * u * (1.0 - u))
+			_visual_root.position.y = 0.16 * (4.0 * u * (1.0 - u))
 			_update_ground_shadow()
-		, 0.0, 1.0, 0.18)
-		tw.tween_property(_body_pivot, "scale", Vector3(1.12, 0.88, 1.12), 0.05)
-	tw.tween_property(_body_pivot, "scale", Vector3.ONE, 0.10).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		, 0.0, 1.0, 0.22)
+		tw.tween_property(_body_pivot, "scale", Vector3(1.10, 0.90, 1.10), 0.06)
+	tw.tween_property(_body_pivot, "scale", Vector3.ONE, 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	await tw.finished
 	_visual_root.position = Vector3.ZERO
 	_update_ground_shadow()
+	_restore_mawa_idle_anim()
+	_is_animating = false
+
+func animate_dance() -> void:
+	if _is_animating:
+		set_expression("happy", 2.2)
+		return
+	_is_animating = true
+	set_expression("happy", 2.4)
+	_play_mawa_anim(&"react_dance")
+	var tw := _start_anim_tween()
+	tw.tween_interval(1.1)
+	await tw.finished
+	_visual_root.position = Vector3.ZERO
+	_body_pivot.scale = Vector3.ONE
+	_body_pivot.rotation_degrees = Vector3.ZERO
+	_update_ground_shadow()
+	_restore_mawa_idle_anim()
 	_is_animating = false
 
 func animate_panic_burst() -> void:
@@ -3348,11 +3388,16 @@ func play_emote_reaction(expr: String) -> void:
 	else:
 		set_expression(expr, 2.6)
 
-func animate_victory_dance() -> void:
+func animate_victory_dance(grounded_on_podium: bool = false) -> void:
 	_is_victory_dancing = true
 	is_panicking = false
 	set_expression("happy", 99.0)
 	_play_mawa_anim(&"victory")
+	if grounded_on_podium:
+		_visual_root.position = Vector3.ZERO
+		_body_pivot.position = Vector3.ZERO
+		_update_ground_shadow()
+		return
 	_play_signature_victory_dance()
 
 func _play_signature_victory_dance() -> void:

@@ -1113,13 +1113,13 @@ def create_animations(arm_obj):
     build_action("hurt", anim_hurt, 22)
 
     def anim_victory():
-        # Grounded joyous celebration — feet land solidly on podium at frames 1, 17, 33 with lively triumphant arm pumps!
+        # Grounded joyous celebration — sneaker soles stay 100% planted on podium (Hips Z = 0.000) with energetic torso bounce & triumphant arm pumps!
         for f, h_dz, b_dz, bz, z_arm in [
-            (1,  0.00, -0.02,  0.0, 0.58),
-            (9,  0.06,  0.02,  7.0, 0.92),
-            (17, 0.00, -0.02,  0.0, 0.56),
-            (25, 0.06,  0.02, -7.0, 0.92),
-            (33, 0.00, -0.02,  0.0, 0.58),
+            (1,  0.00, -0.024,  0.0, 0.56),
+            (9,  0.00,  0.026,  8.0, 0.94),
+            (17, 0.00, -0.022,  0.0, 0.54),
+            (25, 0.00,  0.026, -8.0, 0.94),
+            (33, 0.00, -0.024,  0.0, 0.56),
         ]:
             reset_pose()
             set_bone_world_offset("Hips", (0.0, 0.0, h_dz))
@@ -1131,6 +1131,138 @@ def create_animations(arm_obj):
             aim_bone_world("Forearm_R", (-0.28, -0.18, 0.94))
             kf_all(MAIN_BONES, f, include_loc=True)
     build_action("victory", anim_victory, 33)
+
+    def anim_idle_bored():
+        # Living Waiting Reaction — heavy impatient sigh & lazy shoulder slump, feet 100% grounded!
+        phases = [
+            (1,   0.000,  0.0,   0.0,   0.0,  0.00,  0.00),
+            (12, -0.032, 11.5,  -4.0, -14.0, -0.18, -0.18),
+            (22,  0.016, -2.5,   2.5, -10.0,  0.04,  0.04),  # Deep impatient inhale/sigh lift
+            (34, -0.036, 13.0,   4.5,  14.0, -0.22, -0.20),  # Heavy exhale droop other side
+            (46, -0.026,  9.5,   3.0,  10.0, -0.16, -0.16),
+            (56,  0.000,  0.0,   0.0,   0.0,  0.00,  0.00),
+        ]
+        for f, dz, bx, roll_y, yaw_z, sl, sr in phases:
+            reset_pose()
+            set_bone_world_offset("Body", (0.0, 0.0, dz))
+            set_bone_world_rot("Body", (bx, roll_y, yaw_z))
+            pose_arms_relaxed(sl, sr, -0.06)
+            kf_all(MAIN_BONES, f, include_loc=True)
+    build_action("idle_bored", anim_idle_bored, 56)
+
+    def anim_react_laugh():
+        # Living Reaction — hearty belly laugh leaning back with shaking shoulders & cheerful outward arms!
+        phases = [
+            (1,   0.000,   0.0,   0.0,  0.0,  0.0),
+            (8,   0.022, -13.0,   7.5,  0.42, 0.32),
+            (14, -0.014,  -6.5,  -7.5,  0.22, 0.44),
+            (20,  0.026, -15.0,   8.0,  0.48, 0.28),
+            (26, -0.014,  -7.0,  -8.0,  0.24, 0.46),
+            (33,  0.018, -11.0,   5.0,  0.34, 0.26),
+            (44,  0.000,   0.0,   0.0,  0.0,  0.0),
+        ]
+        for f, dz, bx, roll_y, zl, zr in phases:
+            reset_pose()
+            set_bone_world_offset("Body", (0.0, 0.0, dz))
+            set_bone_world_rot("Body", (bx, roll_y, roll_y * 0.7))
+            if zl > 0.01:
+                aim_bone_world("Arm_L",     ( 0.78, -0.22, zl))
+                aim_bone_world("Forearm_L", ( 0.46, -0.52, zl + 0.36))
+                aim_bone_world("Hand_L",    ( 0.34, -0.58, zl + 0.42))
+                aim_bone_world("Arm_R",     (-0.78, -0.22, zr))
+                aim_bone_world("Forearm_R", (-0.46, -0.52, zr + 0.36))
+                aim_bone_world("Hand_R",    (-0.34, -0.58, zr + 0.42))
+            else:
+                pose_arms_relaxed(0.0, 0.0, 0.0)
+            kf_all(MAIN_BONES, f, include_loc=True)
+    build_action("react_laugh", anim_react_laugh, 44)
+
+    def anim_react_angry():
+        # Living Reaction — fiery cartoon tantrum leaning forward + alternating rapid fist shakes!
+        phases = [
+            (1,   0.000,  0.0,   0.0,  0.0),
+            (7,  -0.028, 13.5, -14.0,  1.0),
+            (13,  0.014, 15.0,  14.0, -1.0),
+            (19, -0.028, 14.0, -15.0,  1.0),
+            (25,  0.014, 15.0,  15.0, -1.0),
+            (32, -0.020, 12.0, -10.0,  0.7),
+            (42,  0.000,  0.0,   0.0,  0.0),
+        ]
+        for f, dz, bx, yaw_z, side_p in phases:
+            reset_pose()
+            set_bone_world_offset("Body", (0.0, 0.0, dz))
+            set_bone_world_rot("Body", (bx, yaw_z * 0.35, yaw_z))
+            if abs(side_p) > 0.05:
+                zl = 0.62 if side_p > 0 else -0.45
+                zr = -0.45 if side_p > 0 else 0.62
+                aim_bone_world("Arm_L",     ( 0.56, -0.54, zl))
+                aim_bone_world("Forearm_L", ( 0.28, -0.78, zl + 0.48))
+                aim_bone_world("Hand_L",    ( 0.18, -0.82, zl + 0.52))
+                aim_bone_world("Arm_R",     (-0.56, -0.54, zr))
+                aim_bone_world("Forearm_R", (-0.28, -0.78, zr + 0.48))
+                aim_bone_world("Hand_R",    (-0.18, -0.82, zr + 0.52))
+            else:
+                pose_arms_relaxed(0.0, 0.0, 0.0)
+            kf_all(MAIN_BONES, f, include_loc=True)
+    build_action("react_angry", anim_react_angry, 42)
+
+    def anim_react_dance():
+        # Living Reaction — groovy funk shimmy dance with rhythmic beat bounce & alternating disco arm pumps!
+        phases = [
+            (1,   0.000,  0.0,   0.0,   0.0,  0),
+            (8,  -0.026,  4.0,  11.0,  16.0,  1),
+            (15,  0.022, -4.0,  -9.0, -12.0,  2),
+            (22, -0.026,  4.0, -11.0, -16.0, -1),
+            (29,  0.022, -4.0,   9.0,  12.0,  2),
+            (37, -0.022,  3.0,  10.0,  14.0,  3),
+            (44,  0.020, -4.5,  -8.0,  -8.0,  3),
+            (52,  0.000,  0.0,   0.0,   0.0,  0),
+        ]
+        for f, dz, bx, roll_y, yaw_z, beat_mode in phases:
+            reset_pose()
+            set_bone_world_offset("Body", (0.0, 0.0, dz))
+            set_bone_world_rot("Body", (bx, roll_y, yaw_z))
+            if beat_mode == 1:
+                aim_bone_world("Arm_L",     ( 0.64, -0.26,  0.76))
+                aim_bone_world("Forearm_L", ( 0.30, -0.24,  0.94))
+                aim_bone_world("Arm_R",     (-0.56, -0.34, -0.75))
+                aim_bone_world("Forearm_R", (-0.34, -0.64, -0.68))
+            elif beat_mode == -1:
+                aim_bone_world("Arm_L",     ( 0.56, -0.34, -0.75))
+                aim_bone_world("Forearm_L", ( 0.34, -0.64, -0.68))
+                aim_bone_world("Arm_R",     (-0.64, -0.26,  0.76))
+                aim_bone_world("Forearm_R", (-0.30, -0.24,  0.94))
+            elif beat_mode == 2:
+                aim_bone_world("Arm_L",     ( 0.78, -0.30,  0.22))
+                aim_bone_world("Forearm_L", ( 0.54, -0.58,  0.54))
+                aim_bone_world("Arm_R",     (-0.78, -0.30,  0.22))
+                aim_bone_world("Forearm_R", (-0.54, -0.58,  0.54))
+            elif beat_mode == 3:
+                aim_bone_world("Arm_L",     ( 0.68, -0.20,  0.80))
+                aim_bone_world("Forearm_L", ( 0.28, -0.22,  0.95))
+                aim_bone_world("Arm_R",     (-0.68, -0.20,  0.80))
+                aim_bone_world("Forearm_R", (-0.28, -0.22,  0.95))
+            else:
+                pose_arms_relaxed(0.0, 0.0, 0.0)
+            kf_all(MAIN_BONES, f, include_loc=True)
+    build_action("react_dance", anim_react_dance, 52)
+
+    def anim_react_pout():
+        # Living Reaction — stubborn sulky pout turning away with drooping shoulders (NEVER crossed arms!)
+        phases = [
+            (1,   0.000,  0.0,  0.0,   0.0),
+            (11, -0.028, 10.5, -6.5, -24.0),
+            (28, -0.032, 11.5, -7.5, -26.0),
+            (37, -0.020,  8.0, -4.5, -16.0),
+            (46,  0.000,  0.0,  0.0,   0.0),
+        ]
+        for f, dz, bx, roll_y, yaw_z in phases:
+            reset_pose()
+            set_bone_world_offset("Body", (0.0, 0.0, dz))
+            set_bone_world_rot("Body", (bx, roll_y, yaw_z))
+            pose_arms_relaxed(-0.18, -0.18, -0.08)
+            kf_all(MAIN_BONES, f, include_loc=True)
+    build_action("react_pout", anim_react_pout, 46)
     reset_pose()
 
 

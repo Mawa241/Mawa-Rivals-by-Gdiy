@@ -79,7 +79,7 @@ func _ensure_initialized() -> void:
 				var anim := _anim_player.get_animation(aname)
 				if anim != null:
 					anim.loop_mode = Animation.LOOP_LINEAR
-		for oneshot_name in [&"idle_look_around", &"idle_warmup", &"idle_taunt_wave", &"jump", &"attack", &"hurt"]:
+		for oneshot_name in [&"idle_look_around", &"idle_warmup", &"idle_taunt_wave", &"idle_bored", &"react_laugh", &"react_angry", &"react_dance", &"react_pout", &"jump", &"attack", &"hurt"]:
 			if _anim_player.has_animation(oneshot_name):
 				var oanim := _anim_player.get_animation(oneshot_name)
 				if oanim != null:

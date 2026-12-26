@@ -653,3 +653,253 @@ static func pick_random_arena(exclude_id: String = "") -> Dictionary:
 	if pool.is_empty():
 		pool = ARENAS
 	return pool[randi() % pool.size()]
+
+# ==============================================================================
+# PER-ARENA THEMED PROP PALETTES (MYSTERY GIFT BOX + AUTO-SENTRY TURRET)
+# Adapts body color, metallic trim, gunmetal chassis, glow color & style feel
+# to every single arena so props integrate seamlessly into each world!
+# ==============================================================================
+static func get_arena_prop_palette(arena_id: String) -> Dictionary:
+	var norm := normalize_arena_id(arena_id)
+	match norm:
+		"mont_volcanique":
+			return {
+				"gift_body": Color("#9E1B24"),
+				"gift_shadow": Color("#40080C"),
+				"gift_trim": Color("#F0A228"),
+				"gift_trim_metal": 0.86,
+				"gift_glow": Color("#FF5E14"),
+				"turret_body": Color("#7A1A22"),
+				"turret_shadow": Color("#2E080C"),
+				"turret_trim": Color("#E89624"),
+				"turret_metal": Color("#2A262A"),
+				"turret_scan_glow": Color("#FF8C1A"),
+				"turret_alert_glow": Color("#FF1E2D"),
+				"crown_scale": Vector3(1.06, 1.14, 1.06),
+			}
+		"neo_metropolis":
+			return {
+				"gift_body": Color("#0B68F5"),
+				"gift_shadow": Color("#052266"),
+				"gift_trim": Color("#D6E4F2"),
+				"gift_trim_metal": 0.92,
+				"gift_glow": Color("#00F0FF"),
+				"turret_body": Color("#144CD6"),
+				"turret_shadow": Color("#081C58"),
+				"turret_trim": Color("#DCE8F5"),
+				"turret_metal": Color("#242B3E"),
+				"turret_scan_glow": Color("#00F0FF"),
+				"turret_alert_glow": Color("#FF2268"),
+				"crown_scale": Vector3(1.00, 0.86, 1.00),
+			}
+		"royaume_glace":
+			return {
+				"gift_body": Color("#1A82E0"),
+				"gift_shadow": Color("#0A366A"),
+				"gift_trim": Color("#E4F0FA"),
+				"gift_trim_metal": 0.88,
+				"gift_glow": Color("#5EEBFF"),
+				"turret_body": Color("#2474BF"),
+				"turret_shadow": Color("#0D2F5A"),
+				"turret_trim": Color("#D8ECFA"),
+				"turret_metal": Color("#34445A"),
+				"turret_scan_glow": Color("#64F2FF"),
+				"turret_alert_glow": Color("#FF2A44"),
+				"crown_scale": Vector3(0.96, 1.18, 0.96),
+			}
+		"jungle_royale":
+			return {
+				"gift_body": Color("#1B8A42"),
+				"gift_shadow": Color("#0A3B1B"),
+				"gift_trim": Color("#F5BC1E"),
+				"gift_trim_metal": 0.88,
+				"gift_glow": Color("#7EFF38"),
+				"turret_body": Color("#1D783C"),
+				"turret_shadow": Color("#0A3318"),
+				"turret_trim": Color("#F2B822"),
+				"turret_metal": Color("#2D3B32"),
+				"turret_scan_glow": Color("#6BFF42"),
+				"turret_alert_glow": Color("#FF2D2D"),
+				"crown_scale": Vector3(1.08, 1.04, 1.08),
+			}
+		"arene_galactique":
+			return {
+				"gift_body": Color("#4122B8"),
+				"gift_shadow": Color("#180B4D"),
+				"gift_trim": Color("#D9C8FF"),
+				"gift_trim_metal": 0.92,
+				"gift_glow": Color("#3CE8FF"),
+				"turret_body": Color("#3A249E"),
+				"turret_shadow": Color("#140B42"),
+				"turret_trim": Color("#E0D2FF"),
+				"turret_metal": Color("#22263C"),
+				"turret_scan_glow": Color("#40E8FF"),
+				"turret_alert_glow": Color("#FF2E88"),
+				"crown_scale": Vector3(1.02, 1.12, 1.02),
+			}
+		"sanctuaire_sakura":
+			return {
+				"gift_body": Color("#D63874"),
+				"gift_shadow": Color("#5C1230"),
+				"gift_trim": Color("#FFD65E"),
+				"gift_trim_metal": 0.86,
+				"gift_glow": Color("#FF80CC"),
+				"turret_body": Color("#B8243E"),
+				"turret_shadow": Color("#4A0C18"),
+				"turret_trim": Color("#FFD25A"),
+				"turret_metal": Color("#2B2630"),
+				"turret_scan_glow": Color("#FFCC4A"),
+				"turret_alert_glow": Color("#FF1E38"),
+				"crown_scale": Vector3(0.98, 1.08, 0.98),
+			}
+		"machu_picchu":
+			return {
+				"gift_body": Color("#1B857C"),
+				"gift_shadow": Color("#0A3A36"),
+				"gift_trim": Color("#F5B81A"),
+				"gift_trim_metal": 0.88,
+				"gift_glow": Color("#FFE048"),
+				"turret_body": Color("#20756D"),
+				"turret_shadow": Color("#0C332F"),
+				"turret_trim": Color("#F0B41C"),
+				"turret_metal": Color("#333A38"),
+				"turret_scan_glow": Color("#38F0DC"),
+				"turret_alert_glow": Color("#FF3326"),
+				"crown_scale": Vector3(1.06, 1.00, 1.06),
+			}
+		"pyramides_gizeh":
+			return {
+				"gift_body": Color("#1A54AC"),
+				"gift_shadow": Color("#09224D"),
+				"gift_trim": Color("#FFC01C"),
+				"gift_trim_metal": 0.92,
+				"gift_glow": Color("#FFE24A"),
+				"turret_body": Color("#204F9E"),
+				"turret_shadow": Color("#0B204A"),
+				"turret_trim": Color("#FFC224"),
+				"turret_metal": Color("#3A322A"),
+				"turret_scan_glow": Color("#2EEAD8"),
+				"turret_alert_glow": Color("#FF2A2A"),
+				"crown_scale": Vector3(1.04, 1.15, 1.04),
+			}
+		"grande_muraille":
+			return {
+				"gift_body": Color("#BD1E28"),
+				"gift_shadow": Color("#50080E"),
+				"gift_trim": Color("#F8BE1E"),
+				"gift_trim_metal": 0.90,
+				"gift_glow": Color("#40F29E"),
+				"turret_body": Color("#B01C26"),
+				"turret_shadow": Color("#48080D"),
+				"turret_trim": Color("#F5BC20"),
+				"turret_metal": Color("#2C2E34"),
+				"turret_scan_glow": Color("#3EF09A"),
+				"turret_alert_glow": Color("#FF2424"),
+				"crown_scale": Vector3(1.05, 1.06, 1.05),
+			}
+		"taj_mahal":
+			return {
+				"gift_body": Color("#1B7E8C"),
+				"gift_shadow": Color("#0A363E"),
+				"gift_trim": Color("#F7CF58"),
+				"gift_trim_metal": 0.90,
+				"gift_glow": Color("#FFEA8A"),
+				"turret_body": Color("#247684"),
+				"turret_shadow": Color("#0D323A"),
+				"turret_trim": Color("#F5CC56"),
+				"turret_metal": Color("#3C3434"),
+				"turret_scan_glow": Color("#5CEEFF"),
+				"turret_alert_glow": Color("#FF2842"),
+				"crown_scale": Vector3(1.00, 1.16, 1.00),
+			}
+		"paris_eiffel":
+			return {
+				"gift_body": Color("#244890"),
+				"gift_shadow": Color("#0E1D40"),
+				"gift_trim": Color("#EAB844"),
+				"gift_trim_metal": 0.88,
+				"gift_glow": Color("#FFDC62"),
+				"turret_body": Color("#284682"),
+				"turret_shadow": Color("#101D38"),
+				"turret_trim": Color("#E8B646"),
+				"turret_metal": Color("#2D3038"),
+				"turret_scan_glow": Color("#FFD658"),
+				"turret_alert_glow": Color("#FF283E"),
+				"crown_scale": Vector3(0.96, 1.10, 0.96),
+			}
+		"colisee_rome":
+			return {
+				"gift_body": Color("#9E1C36"),
+				"gift_shadow": Color("#450916"),
+				"gift_trim": Color("#ECB432"),
+				"gift_trim_metal": 0.88,
+				"gift_glow": Color("#FFB026"),
+				"turret_body": Color("#8E1C32"),
+				"turret_shadow": Color("#3D0814"),
+				"turret_trim": Color("#E8B030"),
+				"turret_metal": Color("#363130"),
+				"turret_scan_glow": Color("#FFB630"),
+				"turret_alert_glow": Color("#FF2028"),
+				"crown_scale": Vector3(1.06, 1.04, 1.06),
+			}
+		"canyon_petra":
+			return {
+				"gift_body": Color("#BA4A38"),
+				"gift_shadow": Color("#521D14"),
+				"gift_trim": Color("#EAA842"),
+				"gift_trim_metal": 0.86,
+				"gift_glow": Color("#30ECE0"),
+				"turret_body": Color("#A84232"),
+				"turret_shadow": Color("#481A12"),
+				"turret_trim": Color("#E6A440"),
+				"turret_metal": Color("#3A3330"),
+				"turret_scan_glow": Color("#34EAE0"),
+				"turret_alert_glow": Color("#FF2A26"),
+				"crown_scale": Vector3(1.02, 1.02, 1.02),
+			}
+		"cite_steampunk":
+			return {
+				"gift_body": Color("#1D6B60"),
+				"gift_shadow": Color("#0A2E28"),
+				"gift_trim": Color("#DE9632"),
+				"gift_trim_metal": 0.90,
+				"gift_glow": Color("#FFBC2E"),
+				"turret_body": Color("#7A3A24"),
+				"turret_shadow": Color("#34160C"),
+				"turret_trim": Color("#E09A34"),
+				"turret_metal": Color("#2E2B28"),
+				"turret_scan_glow": Color("#FFC034"),
+				"turret_alert_glow": Color("#FF2A20"),
+				"crown_scale": Vector3(1.04, 0.92, 1.04),
+			}
+		"observatoire_celeste":
+			return {
+				"gift_body": Color("#1F3684"),
+				"gift_shadow": Color("#0B1438"),
+				"gift_trim": Color("#F8C838"),
+				"gift_trim_metal": 0.92,
+				"gift_glow": Color("#FFE86E"),
+				"turret_body": Color("#22387E"),
+				"turret_shadow": Color("#0C1536"),
+				"turret_trim": Color("#F5C438"),
+				"turret_metal": Color("#252C40"),
+				"turret_scan_glow": Color("#48E4FF"),
+				"turret_alert_glow": Color("#FF2848"),
+				"crown_scale": Vector3(1.00, 1.14, 1.00),
+			}
+		_:
+			# Ciel Éternel & Canonical Royal MAWA RIVALS Signature Palette!
+			return {
+				"gift_body": Color("#5B1FD6"),
+				"gift_shadow": Color("#240A5E"),
+				"gift_trim": Color("#FFC700"),
+				"gift_trim_metal": 0.90,
+				"gift_glow": Color("#FF2AD4"),
+				"turret_body": Color("#5B1FD6"),
+				"turret_shadow": Color("#220A5A"),
+				"turret_trim": Color("#FFC700"),
+				"turret_metal": Color("#2C3042"),
+				"turret_scan_glow": Color("#00E5FF"),
+				"turret_alert_glow": Color("#FF2A3B"),
+				"crown_scale": Vector3(1.00, 1.00, 1.00),
+			}

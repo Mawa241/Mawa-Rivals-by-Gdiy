@@ -179,23 +179,14 @@ func _build_ui() -> void:
 	mid_row.add_theme_constant_override("separation", 22)
 	vbox.add_child(mid_row)
 
-	# Left: Golden Podium + Clean Smooth Winner Mascot + Trophy
+	# Left: True 3D Golden Podium + Celebrating Winner Mascot + Floating Trophy (ZERO floating / ZERO 2D mismatch!)
 	var stage_center := CenterContainer.new()
-	stage_center.custom_minimum_size = Vector2(380, 224)
+	stage_center.custom_minimum_size = Vector2(390, 260)
 	mid_row.add_child(stage_center)
 
 	var stage_box := Control.new()
-	stage_box.custom_minimum_size = Vector2(380, 224)
+	stage_box.custom_minimum_size = Vector2(390, 260)
 	stage_center.add_child(stage_box)
-
-	var podium_rect := TextureRect.new()
-	if ResourceLoader.exists("res://assets/ui/podium_stage.png"):
-		podium_rect.texture = load("res://assets/ui/podium_stage.png")
-	podium_rect.position = Vector2(10, 114)
-	podium_rect.size = Vector2(360, 102)
-	podium_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	podium_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	stage_box.add_child(podium_rect)
 
 	var has_duo := (is_2v2 and not partner_cid.is_empty())
 	_hero_trophy = TextureRect.new()
@@ -204,31 +195,34 @@ func _build_ui() -> void:
 	_hero_trophy.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_hero_trophy.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	if has_duo:
-		_hero_base_y = -62.0
+		_hero_base_y = -18.0
 		_hero_trophy.custom_minimum_size = Vector2(56, 56)
-		_hero_trophy.position = Vector2(162, _hero_base_y + 20.0)
+		_hero_trophy.position = Vector2(167, _hero_base_y + 18.0)
 		_hero_trophy.size = Vector2(56, 56)
 	else:
-		_hero_trophy.custom_minimum_size = Vector2(76, 76)
-		_hero_trophy.position = Vector2(26, _hero_base_y + 20.0)
-		_hero_trophy.size = Vector2(76, 76)
+		_hero_base_y = 24.0
+		_hero_trophy.custom_minimum_size = Vector2(72, 72)
+		_hero_trophy.position = Vector2(18, _hero_base_y + 20.0)
+		_hero_trophy.size = Vector2(72, 72)
 	stage_box.add_child(_hero_trophy)
 
 	_hero_preview = PawnPreview3D.new()
-	_hero_preview.configure_preview(340, true)
-	_hero_preview.position = Vector2(6 if has_duo else 64, 4 if has_duo else -18)
-	_hero_preview.size = Vector2(182 if has_duo else 252, 214 if has_duo else 252)
+	_hero_preview.configure_preview(380, true)
+	_hero_preview.position = Vector2(2 if has_duo else 35, 6 if has_duo else -10)
+	_hero_preview.size = Vector2(192 if has_duo else 320, 248 if has_duo else 274)
 	stage_box.add_child(_hero_preview)
+	_hero_preview.set_3d_podium_enabled(true)
 	var win_cos: Dictionary = stats.get("winner_cosmetics", GameState.get_equipped_cosmetics() if human_won else GameState.get_default_outfit_for_char(win_char))
 	_hero_preview.set_preview_character(win_char, win_cos, false, true)
 	_hero_preview.set_victory_celebrating(true)
 
 	if has_duo:
 		_partner_preview = PawnPreview3D.new()
-		_partner_preview.configure_preview(280, true)
-		_partner_preview.position = Vector2(192, 4)
-		_partner_preview.size = Vector2(182, 214)
+		_partner_preview.configure_preview(300, true)
+		_partner_preview.position = Vector2(196, 6)
+		_partner_preview.size = Vector2(192, 248)
 		stage_box.add_child(_partner_preview)
+		_partner_preview.set_3d_podium_enabled(true)
 		var p_cos_2v2: Dictionary = stats.get("partner_cosmetics", GameState.get_default_outfit_for_char(partner_cid))
 		_partner_preview.set_preview_character(partner_cid, CustomizationCatalog.normalize_loadout(p_cos_2v2), false, true)
 		_partner_preview.set_victory_celebrating(true)
