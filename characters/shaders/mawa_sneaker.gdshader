@@ -115,10 +115,11 @@ void fragment() {
 		spec = 0.10;
 	}
 
-	// Ground contact & ankle crease AO
-	float ao = clamp(0.76 + 0.24 * smoothstep(-0.6, 0.7, v_obj_norm.y) - (1.0 - smoothstep(0.0, 0.05, p.y)) * 0.18, 0.58, 1.0);
-	ALBEDO = clamp(col, vec3(0.0), vec3(1.0));
-	ROUGHNESS = rough;
+	// Combine TRUE BAKED BVH RAYTRACED SNEAKER AO (COLOR.a — laces, eyelets, sole creases!) with ground contact AO
+	float baked_ao = clamp(COLOR.a, 0.32, 1.0);
+	float ao = clamp(baked_ao * (0.84 + 0.16 * smoothstep(-0.6, 0.7, v_obj_norm.y)) - (1.0 - smoothstep(0.0, 0.045, p.y)) * 0.16, 0.32, 1.0);
+	ALBEDO = clamp(col * (0.46 + 0.54 * baked_ao), vec3(0.0), vec3(1.0));
+	ROUGHNESS = clamp(rough + (1.0 - baked_ao) * 0.12, 0.22, 0.94);
 	METALLIC = metal;
 	SPECULAR = spec;
 	AO = ao;

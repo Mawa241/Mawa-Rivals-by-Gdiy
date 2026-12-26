@@ -135,8 +135,10 @@ void fragment() {
 		SPECULAR = 0.52;
 	}
 
-	ALBEDO = clamp(col, vec3(0.0), vec3(1.0));
-	AO = clamp(0.78 + 0.22 * smoothstep(-0.80, 0.58, v_obj_norm.y) - (1.0 - pat) * 0.06, 0.64, 1.0);
+	// Integrate baked BVH raytraced AO (COLOR.r = 1.0 on meshes without COLOR_0 -> 100% backwards-compatible with Pawn3D!)
+	float baked_ao = clamp(COLOR.r, 0.30, 1.0);
+	ALBEDO = clamp(col * (0.54 + 0.46 * baked_ao), vec3(0.0), vec3(1.0));
+	AO = clamp(baked_ao * (0.82 + 0.18 * smoothstep(-0.80, 0.58, v_obj_norm.y)) - (1.0 - pat) * 0.06, 0.30, 1.0);
 	if (emission_strength > 0.001) {
 		EMISSION = albedo_color.rgb * emission_strength;
 	}

@@ -51,7 +51,24 @@ func setup(model_root: Node3D, skeleton: Skeleton3D = null) -> void:
 		_brow_l_idx = _skeleton.find_bone("Bone_Brow_L")
 		_brow_r_idx = _skeleton.find_bone("Bone_Brow_R")
 
+	_apply_pixar_eye_clearcoat()
 	set_expression(_current_expr)
+
+func _apply_pixar_eye_clearcoat() -> void:
+	# Pixar Toy Story wet glossy clearcoat cornea reflection on sclera, iris & pupil!
+	for n in [_eye_l, _eye_r]:
+		if n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			if mi.mesh == null:
+				continue
+			for s_idx in range(mi.mesh.get_surface_count()):
+				var orig := mi.mesh.surface_get_material(s_idx) as StandardMaterial3D
+				if orig != null:
+					var dup := orig.duplicate() as StandardMaterial3D
+					dup.clearcoat_enabled = true
+					dup.clearcoat = 0.92
+					dup.clearcoat_roughness = 0.05
+					mi.set_surface_override_material(s_idx, dup)
 
 func _find_skeleton(node: Node) -> Skeleton3D:
 	if node is Skeleton3D:

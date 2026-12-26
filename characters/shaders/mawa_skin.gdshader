@@ -165,68 +165,45 @@ void fragment() {
 	vec3 deep_shade = mix(shadow_tint_color.rgb, boost_chroma(pow(max(base_col, vec3(0.004)), vec3(1.38)) * 0.58, 1.18), 0.35);
 	vec3 col = base_col * (0.97 + (subtle_zone - 0.5) * 0.055 + (micro - 0.5) * 0.032);
 
-	// Analytical Contact Ambient Occlusion calibrated to 1.60m MawaBaseBody!
-	float contact_ao = 1.0;
+	// Combine TRUE BAKED BVH RAYTRACED AO (COLOR.r from Blender 5.2!) with dynamic accessory contact AO!
+	float baked_ao = clamp(COLOR.r, 0.30, 1.0);
+	float contact_ao = baked_ao;
 	if (ao_is_limb < 0.5) {
 		// Soft grounded under-belly roll occlusion
 		float under_belly = smoothstep(-0.18, -0.96, rel_y) * smoothstep(0.22, -0.80, v_obj_norm.y);
-		contact_ao *= 1.0 - under_belly * 0.42;
-
-		// Arm-shoulder joint sockets
-		vec3 arm_l = vec3( 0.40, 0.86, -0.01);
-		vec3 arm_r = vec3(-0.40, 0.86, -0.01);
-		float d_arm = min(length(p - arm_l), length(p - arm_r));
-		contact_ao *= 1.0 - (1.0 - smoothstep(0.06, 0.21, d_arm)) * 0.36;
-
-		// Hip-leg sockets
-		vec3 leg_l = vec3( 0.195, 0.44, -0.01);
-		vec3 leg_r = vec3(-0.195, 0.44, -0.01);
-		float d_leg = min(length(p - leg_l), length(p - leg_r));
-		contact_ao *= 1.0 - (1.0 - smoothstep(0.05, 0.19, d_leg)) * 0.38;
-
-		// Subtle eye-socket sculptural indentation shading
-		vec3 eye_l = vec3( 0.122, 1.022, 0.41);
-		vec3 eye_r = vec3(-0.122, 1.022, 0.41);
-		float d_eye = min(length(p - eye_l), length(p - eye_r));
-		float eye_ring = exp(-pow((d_eye - 0.115) / 0.052, 2.0)) * smoothstep(0.15, 0.60, v_obj_norm.z);
-		contact_ao *= 1.0 - eye_ring * 0.18;
-
-		// Subtle spike-base cavity richness (where spikes emerge from upper skull!)
-		float r_ellip = length(vec3(p.x / 0.44, (p.y - body_center_y) / 0.505, p.z / 0.42));
-		float spike_root = smoothstep(1.01, 1.12, r_ellip) * (1.0 - smoothstep(1.14, 1.32, r_ellip));
-		contact_ao *= 1.0 - spike_root * 0.18;
+		contact_ao *= 1.0 - under_belly * 0.28;
 
 		if (ao_crown_amount > 0.01) {
 			float crown_band = smoothstep(0.68, 0.94, rel_y) * (1.0 - smoothstep(0.98, 1.14, rel_y));
-			contact_ao *= 1.0 - crown_band * 0.36 * ao_crown_amount;
+			contact_ao *= 1.0 - crown_band * 0.34 * ao_crown_amount;
 		}
 		if (ao_glasses_amount > 0.01) {
 			float gl_y = exp(-pow((p.y - 1.018) / 0.082, 2.0));
 			float gl_x = 1.0 - smoothstep(0.22, 0.34, abs(p.x));
 			float gl_front = smoothstep(0.28, 0.72, v_obj_norm.z);
-			contact_ao *= 1.0 - gl_y * gl_x * gl_front * 0.28 * ao_glasses_amount;
+			contact_ao *= 1.0 - gl_y * gl_x * gl_front * 0.26 * ao_glasses_amount;
 		}
 		if (ao_collar_amount > 0.01) {
 			float col_band = exp(-pow((p.y - 0.78) / 0.095, 2.0));
-			contact_ao *= 1.0 - col_band * 0.28 * ao_collar_amount;
+			contact_ao *= 1.0 - col_band * 0.26 * ao_collar_amount;
 		}
 	} else if (ao_is_limb > 1.5) {
-		float top_hip = smoothstep(0.32, 0.46, p.y);
 		float bot_ankle = smoothstep(0.24, 0.17, p.y);
-		contact_ao *= (1.0 - top_hip * 0.38) * (1.0 - bot_ankle * 0.22);
+		contact_ao *= 1.0 - bot_ankle * 0.20;
 	} else {
 		float under_arm = smoothstep(0.18, -0.82, v_obj_norm.y);
-		contact_ao *= 1.0 - under_arm * 0.26;
+		contact_ao *= 1.0 - under_arm * 0.18;
 	}
 
-	col = mix(deep_shade, col, clamp(0.24 + contact_ao * 0.76, 0.0, 1.0));
+	// Rich Pixar cavity tint: occluded sockets, spike roots & finger crevices deepen cleanly into shadow_tint_color!
+	col = mix(deep_shade, col, clamp(0.18 + contact_ao * 0.82, 0.0, 1.0));
 
 	ALBEDO = clamp(col, vec3(0.0), vec3(1.0));
 	// Velvety matte-satin roughness (0.48..0.72) -> NEVER glossy latex plastic!
-	ROUGHNESS = clamp(eff_rough + (subtle_zone - 0.5) * 0.09 + (micro - 0.5) * 0.05, 0.34, 0.84);
+	ROUGHNESS = clamp(eff_rough + (subtle_zone - 0.5) * 0.09 + (micro - 0.5) * 0.05 + (1.0 - baked_ao) * 0.12, 0.34, 0.88);
 	METALLIC = eff_metal;
 	SPECULAR = mix(0.20, 0.52, eff_metal);
-	AO = clamp(contact_ao, 0.36, 1.0);
+	AO = clamp(contact_ao, 0.30, 1.0);
 	if (length(emit_col) > 0.001) {
 		EMISSION = emit_col;
 	}

@@ -31,7 +31,7 @@ func setup(skeleton: Skeleton3D) -> void:
 	# Canonical world-rest coordinates in Godot Y-up space (+Z = Front, +Y = Up, +X = Character Left)
 	# Matching Blender Z-up generator coordinates via Godot(x, y, z) = Blender(x, z, -y)!
 	_register_socket(MawaAccessoryData.SocketSlot.HEAD_TOP, "HeadTop", Vector3(0.0, 1.29, 0.0), Basis.IDENTITY)
-	_register_socket(MawaAccessoryData.SocketSlot.FOREHEAD, "Body", Vector3(0.0, 1.185, 0.0), Basis.IDENTITY)
+	_register_socket(MawaAccessoryData.SocketSlot.FOREHEAD, "Body", Vector3(0.0, 1.200, 0.0), Basis.IDENTITY)
 	_register_socket(MawaAccessoryData.SocketSlot.EARS, "Body", Vector3(0.0, 1.01, 0.0), Basis.IDENTITY)
 	_register_socket(MawaAccessoryData.SocketSlot.EYES, "Bone_Glasses", Vector3(0.0, 1.022, 0.490), Basis.IDENTITY)
 	_register_socket(MawaAccessoryData.SocketSlot.NECK, "Body", Vector3(0.0, 0.86, 0.0), Basis.IDENTITY)

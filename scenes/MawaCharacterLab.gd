@@ -125,34 +125,28 @@ func _build_catalog() -> void:
 # 3-POINT STUDIO LIGHTING + GLOW WORLD ENVIRONMENT
 # ==============================================================================
 func _build_studio_environment() -> void:
+	# Real HDR Studio Softbox Panorama IBL -> liquid 24K gold reflections, Pixar eye cornea catchlights & lush velvet fill!
 	var env := Environment.new()
-	var sky := Sky.new()
-	var sky_mat := ProceduralSkyMaterial.new()
-	# Seamless deep moody studio cyclorama (ZERO harsh grey horizon cut across character waists!)
-	sky_mat.sky_top_color = Color(0.06, 0.08, 0.13, 1.0)
-	sky_mat.sky_horizon_color = Color(0.11, 0.14, 0.21, 1.0)
-	sky_mat.ground_bottom_color = Color(0.05, 0.06, 0.10, 1.0)
-	sky_mat.ground_horizon_color = Color(0.10, 0.13, 0.19, 1.0)
-	sky_mat.sky_curve = 0.32
-	sky_mat.ground_curve = 0.28
-	sky.sky_material = sky_mat
-	env.background_mode = Environment.BG_SKY
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.84, 0.88, 0.96, 1.0)
-	env.ambient_light_energy = 0.24
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.06, 0.08, 0.13, 1.0)
+	env.sky = MawaStudioIBL.get_studio_hdr_sky()
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_sky_contribution = 0.65
+	env.ambient_light_color = Color(0.86, 0.90, 0.98, 1.0)
+	env.ambient_light_energy = 0.36
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.06
+	env.tonemap_exposure = 1.02
 	# Subtle Glow strictly for Jaune's Electric Cyan LED rings & Planche 06 emissive skins
 	env.glow_enabled = true
 	env.glow_intensity = 0.42
 	env.glow_strength = 0.78
 	env.glow_bloom = 0.14
-	env.glow_hdr_threshold = 1.18
+	env.glow_hdr_threshold = 1.25
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	env.ssao_enabled = true
-	env.ssao_radius = 0.50
-	env.ssao_intensity = 1.25
+	env.ssao_radius = 0.55
+	env.ssao_intensity = 1.35
 
 	var we := WorldEnvironment.new()
 	we.name = "StudioWorldEnvironment"
