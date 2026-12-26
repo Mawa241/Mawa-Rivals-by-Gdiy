@@ -726,57 +726,56 @@ static func spawn_custom_spawn_fx(parent: Node3D, world_pos: Vector3, spawn_styl
 	root.position = world_pos
 	parent.add_child(root)
 
-	# Vertical luminous entrance beam pillar + rising concentric energy rings!
+	# Restrained entrance aura + ground rings (rich color, ZERO blinding white HDR bloom!)
 	var beam := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.46
-	cyl.bottom_radius = 0.56
-	cyl.height = 4.2
-	cyl.radial_segments = 20
+	cyl.top_radius = 0.26
+	cyl.bottom_radius = 0.38
+	cyl.height = 1.65
+	cyl.radial_segments = 18
 	beam.mesh = cyl
 	var bmat := StandardMaterial3D.new()
 	bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	bmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	bmat.albedo_color = Color(primary_col.r * 2.4, primary_col.g * 2.4, primary_col.b * 2.4, 0.62)
+	bmat.albedo_color = Color(primary_col.r * 1.05, primary_col.g * 1.05, primary_col.b * 1.05, 0.30)
 	beam.material_override = bmat
-	beam.position = Vector3(0, 2.1, 0)
+	beam.position = Vector3(0, 0.82, 0)
 	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(beam)
 
 	var btw := root.create_tween()
 	btw.set_parallel(true)
-	btw.tween_property(beam, "scale", Vector3(0.08, 1.25, 0.08), 0.72).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
-	btw.tween_property(bmat, "albedo_color:a", 0.0, 0.72)
+	btw.tween_property(beam, "scale", Vector3(0.10, 1.10, 0.10), 0.48).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+	btw.tween_property(bmat, "albedo_color:a", 0.0, 0.48)
 	btw.chain().tween_callback(beam.queue_free)
 
-	for ri in range(3):
+	for ri in range(2):
 		var rm := MeshInstance3D.new()
 		var tm := TorusMesh.new()
-		tm.inner_radius = 0.44
-		tm.outer_radius = 0.56
+		tm.inner_radius = 0.38
+		tm.outer_radius = 0.46
 		rm.mesh = tm
 		var rmat := StandardMaterial3D.new()
 		rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		rmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 		var rc := primary_col if ri % 2 == 0 else secondary_col
-		rmat.albedo_color = Color(rc.r * 3.0, rc.g * 3.0, rc.b * 3.0, 0.90)
+		rmat.albedo_color = Color(rc.r * 1.10, rc.g * 1.10, rc.b * 1.10, 0.58)
 		rm.material_override = rmat
-		rm.position = Vector3(0, 0.12 + float(ri) * 0.25, 0)
+		rm.position = Vector3(0, 0.08 + float(ri) * 0.16, 0)
+		rm.scale = Vector3(1.0, 0.30, 1.0)
 		rm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(rm)
 		var rtw := root.create_tween()
-		rtw.tween_interval(float(ri) * 0.09)
+		rtw.tween_interval(float(ri) * 0.08)
 		rtw.set_parallel(true)
-		rtw.tween_property(rm, "position:y", 2.2 + float(ri) * 0.4, 0.65).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		rtw.tween_property(rm, "scale", Vector3(1.55, 1.0, 1.55), 0.65)
-		rtw.tween_property(rmat, "albedo_color:a", 0.0, 0.65)
+		rtw.tween_property(rm, "position:y", 0.95 + float(ri) * 0.22, 0.46).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		rtw.tween_property(rm, "scale", Vector3(1.38, 0.30, 1.38), 0.46)
+		rtw.tween_property(rmat, "albedo_color:a", 0.0, 0.46)
 		rtw.chain().tween_callback(rm.queue_free)
 
-	spawn_shockwave(parent, world_pos, primary_col, 2.2, 0.45)
+	spawn_shockwave(parent, world_pos, primary_col, 1.65, 0.36)
 	var ctw := root.create_tween()
-	ctw.tween_interval(1.1)
+	ctw.tween_interval(0.75)
 	ctw.tween_callback(root.queue_free)
 
 static func spawn_custom_impact_fx(parent: Node3D, world_pos: Vector3, impact_style: String, primary_col: Color, secondary_col: Color) -> void:

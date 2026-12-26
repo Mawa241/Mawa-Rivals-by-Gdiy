@@ -29,23 +29,6 @@ func setup(arena_id: String, corner_lights: Array[OmniLight3D] = [], rim_glow_ma
 		_pulse_light_bases.append(lt.light_energy)
 	_pulse_materials.clear()
 
-	if rim_glow_mat != null:
-		_pulse_materials.append({
-			"mat": rim_glow_mat,
-			"base": rim_glow_mat.emission_energy_multiplier,
-			"amp": 0.28 if _arena_id in ["neo_metropolis", "mont_volcanique", "arene_galactique"] else 0.16,
-			"speed": 3.4 if _arena_id == "neo_metropolis" else 2.0,
-			"phase": 0.0,
-		})
-	if grout_mat != null and _arena_id == "mont_volcanique":
-		_pulse_materials.append({
-			"mat": grout_mat,
-			"base": 0.42,
-			"amp": 0.28,
-			"speed": 2.4,
-			"phase": 1.1,
-		})
-
 	var fq_id := str(GameState.app_settings.get("fx_quality", "medium")) if GameState != null else "medium"
 	match _arena_id:
 		"ciel_eternel":
@@ -100,329 +83,156 @@ func _spawn_mesh(mesh: Mesh, mat: Material, pos: Vector3, rot_deg: Vector3 = Vec
 	return mi
 
 # ==============================================================================
-# 1. CIEL ÉTERNEL: Sunbeams, drifting clouds, golden sky motes & wind-swept petals
+# 1. CIEL ÉTERNEL: Subtle warm golden dust motes around periphery (crisp backdrop!)
 # ==============================================================================
 func _build_ciel_eternel() -> void:
-	# Soft diagonal golden sunbeam shafts framing upper left & right
-	var beam_mesh := CylinderMesh.new()
-	beam_mesh.top_radius = 0.55
-	beam_mesh.bottom_radius = 1.65
-	beam_mesh.height = 13.0
-	beam_mesh.radial_segments = 12
-	var beam_mat := _make_unshaded_mat(Color(1.0, 0.90, 0.52, 0.12), 1.25, true)
-	var beam_specs := [
-		[Vector3(-7.4, 5.2, -5.8), Vector3(12, 0, -24)],
-		[Vector3(-2.6, 5.6, -7.2), Vector3(10, 0, -20)],
-		[Vector3(6.8, 5.0, -5.6), Vector3(14, 0, -22)],
-	]
-	for i in range(beam_specs.size()):
-		var bm := _spawn_mesh(beam_mesh, beam_mat, beam_specs[i][0], beam_specs[i][1])
-		_ribbons.append({
-			"node": bm,
-			"base_pos": beam_specs[i][0],
-			"base_rot": beam_specs[i][1],
-			"phase": float(i) * 1.9,
-			"kind": "sunbeam",
-		})
-
-	# Soft sky motes & subtle sunbeams complement ArenaLivingWorld3D's real shaded 3D clouds, waterfalls & swaying trees!
 	var mote_mesh := SphereMesh.new()
-	mote_mesh.radius = 0.065
-	mote_mesh.height = 0.13
+	mote_mesh.radius = 0.036
+	mote_mesh.height = 0.072
 	mote_mesh.radial_segments = 8
 	mote_mesh.rings = 5
-	var mote_mat := _make_unshaded_mat(Color(1.0, 0.92, 0.48, 0.85), 1.35, true)
+	var mote_mat := _make_unshaded_mat(Color(1.0, 0.92, 0.64, 0.55), 1.0, false)
 
-	var petal_mesh := BoxMesh.new()
-	petal_mesh.size = Vector3(0.18, 0.025, 0.11)
-	var petal_mat := _make_unshaded_mat(Color(1.0, 0.78, 0.88, 0.82), 1.1, false)
-
-	for i in range(18):
-		var ang := float(i) * TAU / 18.0
-		var rad := randf_range(5.8, 8.6)
-		var p := Vector3(cos(ang) * rad, randf_range(0.4, 5.2), sin(ang) * rad)
+	for i in range(12):
+		var ang := float(i) * TAU / 12.0
+		var rad := randf_range(6.4, 8.8)
+		var p := Vector3(cos(ang) * rad, randf_range(0.4, 4.6), sin(ang) * rad)
 		var n := _spawn_mesh(mote_mesh, mote_mat, p)
 		_particles.append({
 			"node": n, "kind": "rise_sway",
 			"base_x": p.x, "base_y": p.y, "base_z": p.z,
-			"speed": randf_range(0.35, 0.75), "phase": float(i) * 0.9,
-			"y_min": 0.2, "y_max": 5.8, "sway": 0.48,
-		})
-
-	for i in range(16):
-		var px := randf_range(-10.0, 10.0)
-		var py := randf_range(1.2, 6.2)
-		var pz := randf_range(-7.5, 7.5)
-		if absf(px) < 4.5 and absf(pz) < 4.5:
-			py = randf_range(3.6, 6.4)
-		var n := _spawn_mesh(petal_mesh, petal_mat, Vector3(px, py, pz))
-		_particles.append({
-			"node": n, "kind": "wind_petal",
-			"base_x": px, "base_y": py, "base_z": pz,
-			"speed": randf_range(1.2, 2.2), "phase": float(i) * 1.15,
-			"spin": randf_range(1.8, 3.6),
+			"speed": randf_range(0.28, 0.56), "phase": float(i) * 0.9,
+			"y_min": 0.2, "y_max": 5.2, "sway": 0.36,
 		})
 
 # ==============================================================================
-# 2. MONT VOLCANIQUE: Rising glowing embers, drifting volcanic ash, heat shimmer
+# 2. MONT VOLCANIQUE: Delicate warm embers & fine ash motes (zero red haze!)
 # ==============================================================================
 func _build_mont_volcanique() -> void:
-	# Glowing rising volcanic embers
 	var ember_mesh := SphereMesh.new()
-	ember_mesh.radius = 0.068
-	ember_mesh.height = 0.136
+	ember_mesh.radius = 0.040
+	ember_mesh.height = 0.080
 	ember_mesh.radial_segments = 8
 	ember_mesh.rings = 5
-	var ember_hot_mat := _make_unshaded_mat(Color(1.0, 0.62, 0.14, 0.95), 1.5, true)
-	var ember_red_mat := _make_unshaded_mat(Color(1.0, 0.26, 0.06, 0.90), 1.4, true)
+	var ember_hot_mat := _make_unshaded_mat(Color(1.0, 0.68, 0.22, 0.72), 1.15, false)
+	var ember_red_mat := _make_unshaded_mat(Color(0.96, 0.44, 0.14, 0.65), 1.10, false)
 
-	for i in range(28):
-		var ang := float(i) * TAU / 28.0 + randf_range(-0.15, 0.15)
-		var rad := randf_range(5.4, 8.8)
-		var p := Vector3(cos(ang) * rad, randf_range(-1.2, 5.4), sin(ang) * rad)
+	for i in range(16):
+		var ang := float(i) * TAU / 16.0 + randf_range(-0.15, 0.15)
+		var rad := randf_range(6.2, 8.8)
+		var p := Vector3(cos(ang) * rad, randf_range(-0.8, 4.8), sin(ang) * rad)
 		var mat := ember_hot_mat if i % 2 == 0 else ember_red_mat
-		var n := _spawn_mesh(ember_mesh, mat, p, Vector3.ZERO, Vector3.ONE * randf_range(0.65, 1.35))
+		var n := _spawn_mesh(ember_mesh, mat, p, Vector3.ZERO, Vector3.ONE * randf_range(0.65, 1.15))
 		_particles.append({
 			"node": n, "kind": "ember",
 			"base_x": p.x, "base_y": p.y, "base_z": p.z,
-			"speed": randf_range(0.95, 2.15), "phase": float(i) * 0.72,
-			"y_min": -1.4, "y_max": 6.4, "sway": 0.55,
+			"speed": randf_range(0.75, 1.55), "phase": float(i) * 0.72,
+			"y_min": -1.0, "y_max": 5.6, "sway": 0.42,
 		})
-
-	# Drifting dark volcanic ash flakes
-	var ash_mesh := BoxMesh.new()
-	ash_mesh.size = Vector3(0.14, 0.025, 0.12)
-	var ash_mat := _make_unshaded_mat(Color(0.24, 0.18, 0.18, 0.68), 1.0, false)
-	for i in range(18):
-		var ax := randf_range(-9.5, 9.5)
-		var ay := randf_range(0.8, 6.2)
-		var az := randf_range(-7.5, 7.5)
-		if absf(ax) < 4.6 and absf(az) < 4.6:
-			ay = randf_range(3.8, 6.5)
-		var n := _spawn_mesh(ash_mesh, ash_mat, Vector3(ax, ay, az))
-		_particles.append({
-			"node": n, "kind": "ash",
-			"base_x": ax, "base_y": ay, "base_z": az,
-			"speed": randf_range(0.45, 0.95), "phase": float(i) * 1.3,
-			"spin": randf_range(1.4, 3.0),
-		})
-
-	# Lava haze & billowing smoke are handled cleanly by ArenaLivingWorld3D's animated molten lava falls (no giant flat spheres overlapping the board!)
 
 # ==============================================================================
-# 3. NEO-METROPOLIS: Neon rain streaks, digital data motes, pulsing neon glow
+# 3. NEO-METROPOLIS: Subtle peripheral rain streaks & crisp cyan micro-motes
 # ==============================================================================
 func _build_neo_metropolis() -> void:
-	# Slanted glowing cyan & magenta neon rain streaks
 	var rain_mesh := BoxMesh.new()
-	rain_mesh.size = Vector3(0.032, 0.85, 0.032)
-	var cyan_rain_mat := _make_unshaded_mat(Color(0.18, 0.92, 1.0, 0.52), 1.35, true)
-	var mag_rain_mat := _make_unshaded_mat(Color(1.0, 0.24, 0.88, 0.46), 1.35, true)
+	rain_mesh.size = Vector3(0.018, 0.55, 0.018)
+	var cyan_rain_mat := _make_unshaded_mat(Color(0.56, 0.86, 0.96, 0.30), 1.0, false)
 
-	for i in range(32):
-		var rx := randf_range(-10.5, 10.5)
-		var rz := randf_range(-8.2, 8.2)
-		# Keep center board mostly clear so gameplay stays crisp
-		if absf(rx) < 5.0 and absf(rz) < 5.0:
-			rx = (5.6 + randf_range(0.0, 4.2)) * (1.0 if i % 2 == 0 else -1.0)
-		var ry := randf_range(0.0, 8.5)
-		var mat := cyan_rain_mat if i % 2 == 0 else mag_rain_mat
-		var n := _spawn_mesh(rain_mesh, mat, Vector3(rx, ry, rz), Vector3(0, 0, -10))
+	for i in range(18):
+		var rx := (6.4 + randf_range(0.0, 3.8)) * (1.0 if i % 2 == 0 else -1.0)
+		var rz := randf_range(-7.5, 7.5)
+		var ry := randf_range(0.0, 7.8)
+		var n := _spawn_mesh(rain_mesh, cyan_rain_mat, Vector3(rx, ry, rz), Vector3(0, 0, -8))
 		_particles.append({
 			"node": n, "kind": "neon_rain",
 			"base_x": rx, "base_y": ry, "base_z": rz,
-			"speed": randf_range(6.5, 10.5), "phase": float(i) * 0.45,
+			"speed": randf_range(6.0, 9.0), "phase": float(i) * 0.45,
 		})
 
-	# Rising digital holographic data motes
-	var bit_mesh := BoxMesh.new()
-	bit_mesh.size = Vector3(0.15, 0.15, 0.04)
-	var bit_cyan := _make_unshaded_mat(Color(0.22, 0.96, 1.0, 0.82), 1.4, true)
-	var bit_mag := _make_unshaded_mat(Color(1.0, 0.30, 0.92, 0.82), 1.4, true)
-	for i in range(16):
-		var ang := float(i) * TAU / 16.0
-		var rad := randf_range(6.0, 8.2)
-		var p := Vector3(cos(ang) * rad, randf_range(0.2, 4.8), sin(ang) * rad)
-		var n := _spawn_mesh(bit_mesh, bit_cyan if i % 2 == 0 else bit_mag, p)
+	var bit_mesh := SphereMesh.new()
+	bit_mesh.radius = 0.036
+	bit_mesh.height = 0.072
+	var bit_cyan := _make_unshaded_mat(Color(0.42, 0.88, 0.96, 0.58), 1.05, false)
+	for i in range(10):
+		var ang := float(i) * TAU / 10.0
+		var rad := randf_range(6.4, 8.4)
+		var p := Vector3(cos(ang) * rad, randf_range(0.4, 4.4), sin(ang) * rad)
+		var n := _spawn_mesh(bit_mesh, bit_cyan, p)
 		_particles.append({
 			"node": n, "kind": "data_mote",
 			"base_x": p.x, "base_y": p.y, "base_z": p.z,
-			"speed": randf_range(0.75, 1.45), "phase": float(i) * 0.95,
+			"speed": randf_range(0.55, 1.05), "phase": float(i) * 0.95,
 		})
 
 # ==============================================================================
-# 4. ROYAUME GLACÉ: Glittering snowflakes, icy mist, undulating polar aurora
+# 4. ROYAUME GLACÉ: Delicate crisp snowflakes (zero giant mist spheres or quads!)
 # ==============================================================================
 func _build_royaume_glace() -> void:
-	# Glittering falling snowflakes
 	var flake_mesh := SphereMesh.new()
-	flake_mesh.radius = 0.068
-	flake_mesh.height = 0.055
+	flake_mesh.radius = 0.038
+	flake_mesh.height = 0.036
 	flake_mesh.radial_segments = 6
 	flake_mesh.rings = 4
-	var snow_mat := _make_unshaded_mat(Color(0.92, 0.98, 1.0, 0.92), 1.3, true)
-	var glint_mat := _make_unshaded_mat(Color(0.54, 0.94, 1.0, 0.92), 1.45, true)
+	var snow_mat := _make_unshaded_mat(Color(0.94, 0.98, 1.0, 0.72), 1.0, false)
 
-	for i in range(34):
-		var sx := randf_range(-10.0, 10.0)
-		var sz := randf_range(-8.0, 8.0)
-		var sy := randf_range(0.4, 7.6)
-		var mat := snow_mat if i % 3 != 0 else glint_mat
-		var n := _spawn_mesh(flake_mesh, mat, Vector3(sx, sy, sz), Vector3.ZERO, Vector3.ONE * randf_range(0.75, 1.45))
+	for i in range(20):
+		var ang := float(i) * TAU / 20.0
+		var rad := randf_range(6.0, 9.2)
+		var sx := cos(ang) * rad
+		var sz := sin(ang) * rad
+		var sy := randf_range(0.4, 7.2)
+		var n := _spawn_mesh(flake_mesh, snow_mat, Vector3(sx, sy, sz), Vector3.ZERO, Vector3.ONE * randf_range(0.70, 1.20))
 		_particles.append({
 			"node": n, "kind": "snow",
 			"base_x": sx, "base_y": sy, "base_z": sz,
-			"speed": randf_range(0.85, 1.75), "phase": float(i) * 0.8,
-			"sway": randf_range(0.45, 0.95),
-		})
-
-	# Low drifting icy mist around the island edges
-	var mist_mesh := SphereMesh.new()
-	mist_mesh.radius = 1.25
-	mist_mesh.height = 0.85
-	mist_mesh.radial_segments = 10
-	mist_mesh.rings = 6
-	var mist_mat := _make_unshaded_mat(Color(0.72, 0.94, 1.0, 0.16), 1.0, false)
-	for i in range(6):
-		var ang := float(i) * TAU / 6.0
-		var p := Vector3(cos(ang) * 7.2, -0.35, sin(ang) * 7.2)
-		var n := _spawn_mesh(mist_mesh, mist_mat, p, Vector3.ZERO, Vector3(1.6, 0.6, 1.6))
-		_clouds.append({
-			"node": n, "speed": randf_range(0.25, 0.48),
-			"base_y": p.y, "phase": float(i) * 1.4, "wrap": 12.0,
-		})
-
-	# Polar Aurora shimmer ribbons high in the background sky
-	var aur_mesh := QuadMesh.new()
-	aur_mesh.size = Vector2(14.0, 2.2)
-	var aur_cyan := _make_unshaded_mat(Color(0.22, 0.96, 0.78, 0.13), 1.3, true)
-	var aur_viol := _make_unshaded_mat(Color(0.46, 0.62, 1.0, 0.11), 1.2, true)
-	var aur_specs := [
-		[Vector3(-3.5, 6.2, -10.5), Vector3(18, 12, 8), aur_cyan],
-		[Vector3(3.8, 6.8, -11.2), Vector3(16, -10, -7), aur_viol],
-	]
-	for i in range(aur_specs.size()):
-		var an := _spawn_mesh(aur_mesh, aur_specs[i][2], aur_specs[i][0], aur_specs[i][1])
-		_ribbons.append({
-			"node": an, "base_pos": aur_specs[i][0], "base_rot": aur_specs[i][1],
-			"phase": float(i) * 2.1, "kind": "aurora",
+			"speed": randf_range(0.75, 1.45), "phase": float(i) * 0.8,
+			"sway": randf_range(0.35, 0.75),
 		})
 
 # ==============================================================================
-# 5. JUNGLE ROYALE: Emerald fireflies, falling jungle leaves, warm sunlit spores
+# 5. JUNGLE ROYALE: Subtle golden-emerald fireflies & peripheral leaves
 # ==============================================================================
 func _build_jungle_royale() -> void:
-	# Glowing emerald-gold fireflies with organic figure-8 bobbing & blinking
 	var fly_mesh := SphereMesh.new()
-	fly_mesh.radius = 0.072
-	fly_mesh.height = 0.144
+	fly_mesh.radius = 0.040
+	fly_mesh.height = 0.080
 	fly_mesh.radial_segments = 8
 	fly_mesh.rings = 5
-	var fly_mat := _make_unshaded_mat(Color(0.76, 1.0, 0.30, 0.92), 1.45, true)
+	var fly_mat := _make_unshaded_mat(Color(0.86, 0.98, 0.44, 0.68), 1.10, false)
 
-	for i in range(22):
-		var ang := float(i) * TAU / 22.0
-		var rad := randf_range(5.4, 8.6)
-		var p := Vector3(cos(ang) * rad, randf_range(0.5, 4.2), sin(ang) * rad)
+	for i in range(14):
+		var ang := float(i) * TAU / 14.0
+		var rad := randf_range(6.2, 8.6)
+		var p := Vector3(cos(ang) * rad, randf_range(0.5, 4.0), sin(ang) * rad)
 		var n := _spawn_mesh(fly_mesh, fly_mat, p)
 		_particles.append({
 			"node": n, "kind": "firefly",
 			"base_x": p.x, "base_y": p.y, "base_z": p.z,
-			"speed": randf_range(0.85, 1.55), "phase": float(i) * 1.25,
-		})
-
-	# Fluttering falling jungle leaves
-	var leaf_mesh := BoxMesh.new()
-	leaf_mesh.size = Vector3(0.24, 0.025, 0.13)
-	var leaf_mat_1 := _make_unshaded_mat(Color(0.24, 0.78, 0.28, 0.86), 1.05, false)
-	var leaf_mat_2 := _make_unshaded_mat(Color(0.46, 0.86, 0.22, 0.84), 1.05, false)
-	for i in range(16):
-		var lx := randf_range(-9.5, 9.5)
-		var lz := randf_range(-7.5, 7.5)
-		if absf(lx) < 4.5 and absf(lz) < 4.5:
-			lx = (5.4 + randf_range(0.0, 3.6)) * (1.0 if i % 2 == 0 else -1.0)
-		var ly := randf_range(0.8, 6.8)
-		var n := _spawn_mesh(leaf_mesh, leaf_mat_1 if i % 2 == 0 else leaf_mat_2, Vector3(lx, ly, lz))
-		_particles.append({
-			"node": n, "kind": "leaf",
-			"base_x": lx, "base_y": ly, "base_z": lz,
-			"speed": randf_range(0.65, 1.25), "phase": float(i) * 1.05,
-			"spin": randf_range(1.6, 3.2),
-		})
-
-	# Warm canopy sunbeams
-	var beam_mesh := CylinderMesh.new()
-	beam_mesh.top_radius = 0.50
-	beam_mesh.bottom_radius = 1.45
-	beam_mesh.height = 12.0
-	beam_mesh.radial_segments = 10
-	var beam_mat := _make_unshaded_mat(Color(1.0, 0.94, 0.56, 0.075), 1.15, true)
-	for i in range(2):
-		var bx := -6.4 if i == 0 else 6.6
-		var p := Vector3(bx, 4.8, -5.5)
-		var r := Vector3(14, 0, -18 if i == 0 else -12)
-		var bn := _spawn_mesh(beam_mesh, beam_mat, p, r)
-		_ribbons.append({
-			"node": bn, "base_pos": p, "base_rot": r,
-			"phase": float(i) * 2.4, "kind": "sunbeam",
+			"speed": randf_range(0.75, 1.35), "phase": float(i) * 1.25,
 		})
 
 # ==============================================================================
-# 6. ARÈNE GALACTIQUE: Starfield/nebula dust, shooting stars, cosmic energy motes
+# 6. ARÈNE GALACTIQUE: Crisp peripheral starlight dust (zero purple nebula blobs!)
 # ==============================================================================
 func _build_arene_galactique() -> void:
-	# Orbiting cosmic energy motes & twinkling starfield dust
 	var star_mesh := SphereMesh.new()
-	star_mesh.radius = 0.068
-	star_mesh.height = 0.136
+	star_mesh.radius = 0.038
+	star_mesh.height = 0.076
 	star_mesh.radial_segments = 8
 	star_mesh.rings = 5
-	var cyan_star := _make_unshaded_mat(Color(0.38, 0.88, 1.0, 0.92), 1.45, true)
-	var viol_star := _make_unshaded_mat(Color(0.76, 0.46, 1.0, 0.90), 1.40, true)
+	var cyan_star := _make_unshaded_mat(Color(0.68, 0.90, 1.0, 0.68), 1.05, false)
+	var warm_star := _make_unshaded_mat(Color(0.96, 0.90, 0.76, 0.64), 1.05, false)
 
-	for i in range(26):
-		var ang := float(i) * TAU / 26.0
-		var rad := randf_range(6.2, 10.2)
-		var py := randf_range(-0.6, 5.2)
+	for i in range(16):
+		var ang := float(i) * TAU / 16.0
+		var rad := randf_range(6.4, 9.8)
+		var py := randf_range(-0.4, 4.8)
 		var p := Vector3(cos(ang) * rad, py, sin(ang) * rad)
-		var n := _spawn_mesh(star_mesh, cyan_star if i % 2 == 0 else viol_star, p)
+		var n := _spawn_mesh(star_mesh, cyan_star if i % 2 == 0 else warm_star, p)
 		_particles.append({
 			"node": n, "kind": "cosmic_orbit",
 			"radius": rad, "base_y": py,
-			"speed": randf_range(0.18, 0.42), "phase": ang,
-		})
-
-	# Soft drifting translucent nebula dust puffs
-	var neb_mesh := SphereMesh.new()
-	neb_mesh.radius = 1.45
-	neb_mesh.height = 1.15
-	neb_mesh.radial_segments = 10
-	neb_mesh.rings = 6
-	var neb_mat := _make_unshaded_mat(Color(0.54, 0.26, 0.96, 0.11), 1.2, true)
-	for i in range(4):
-		var ang := float(i) * TAU / 4.0 + 0.4
-		var p := Vector3(cos(ang) * 9.2, randf_range(1.2, 4.2), sin(ang) * 8.4)
-		var n := _spawn_mesh(neb_mesh, neb_mat, p, Vector3.ZERO, Vector3(1.8, 0.9, 1.4))
-		_ribbons.append({
-			"node": n, "base_pos": p, "base_rot": Vector3.ZERO,
-			"phase": float(i) * 1.7, "kind": "nebula",
-		})
-
-	# Shooting stars zipping periodically across the upper background sky
-	var meteor_mesh := BoxMesh.new()
-	meteor_mesh.size = Vector3(1.8, 0.055, 0.055)
-	var meteor_mat := _make_unshaded_mat(Color(0.86, 0.96, 1.0, 0.95), 1.5, true)
-	for i in range(3):
-		var mn := _spawn_mesh(meteor_mesh, meteor_mat, Vector3(-16.0, 7.0, -9.5), Vector3(0, 0, -18))
-		mn.visible = false
-		_shooting_stars.append({
-			"node": mn,
-			"timer": randf_range(0.8, 3.8) + float(i) * 2.4,
-			"active": false,
-			"progress": 0.0,
-			"start": Vector3(-14.0, 7.5, -10.0),
-			"end": Vector3(14.0, 2.5, -9.0),
-			"duration": 0.65,
+			"speed": randf_range(0.16, 0.34), "phase": ang,
 		})
 
 func _process(delta: float) -> void:

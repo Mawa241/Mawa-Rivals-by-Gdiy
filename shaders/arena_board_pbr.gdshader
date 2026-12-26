@@ -2,32 +2,36 @@ shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back;
 
 // ==============================================================================
-// MAWA RIVALS — 6-THEME ADVANCED PBR ARENA BOARD SHADER (VULKAN FORWARD+ / SSR)
-// board_theme:
-//   0 = Ciel Éternel      : Polished Veined Marble + Carved Gilded Temple Corners
-//   1 = Mont Volcanique   : Charred Fractured Basalt + Glowing Magma Micro-Cracks
-//   2 = Neo-Metropolis    : Segmented Brushed Cyber-Metal Plates + Corner Bolts + Neon Traces
-//   3 = Royaume Glacé     : Mirror-Slick Crystalline Glacier Ice + Frosted Snow Grooves
-//   4 = Jungle Royale     : Ancient Mayan Carved Sandstone + Creeping Emerald Moss Seams
-//   5 = Arène Galactique  : Obsidian-Titanium Alloy + Etched Hexagonal Starlight Grid
-// Strict fwidth() Nyquist filtering -> ZERO shimmering / crawling at every angle!
+// MAWA RIVALS — HONED NATURAL ARCHITECTURAL STONE & MATTE PBR SHADER (V13)
+// Matched pixel-for-pixel to the reference stone board:
+// - Per-tile unique quarry veining, mineral variation & delicate hairline cracks
+// - Warm chiseled stone chamfer bevels & recessed mortar AO
+// - Honed matte surface physics (ROUGHNESS 0.62..0.86, SPECULAR 0.20) -> ZERO
+//   unjustified plastic shine, ZERO wet glare, ZERO radioactive tile glow!
+// - Strict fwidth() Nyquist filtering -> ZERO shimmering at any angle!
 // ==============================================================================
 
-uniform vec4 albedo_color : source_color = vec4(0.32, 0.28, 0.46, 1.0);
-uniform vec4 vein_color : source_color = vec4(0.22, 0.18, 0.34, 1.0);
-uniform vec4 theme_accent : source_color = vec4(0.96, 0.78, 0.24, 1.0);
+uniform vec4 albedo_color : source_color = vec4(0.78, 0.74, 0.67, 1.0);
+uniform vec4 vein_color : source_color = vec4(0.56, 0.53, 0.48, 1.0);
+uniform vec4 theme_accent : source_color = vec4(0.90, 0.74, 0.34, 1.0);
 uniform int board_theme = 0;
-uniform float base_roughness : hint_range(0.12, 0.92) = 0.46;
-uniform float metallic_val : hint_range(0.0, 0.9) = 0.04;
+uniform float base_roughness : hint_range(0.42, 0.94) = 0.74;
+uniform float metallic_val : hint_range(0.0, 0.55) = 0.0;
 uniform float tile_half_size = 0.49;
-uniform float bevel_ao_strength : hint_range(0.0, 0.70) = 0.40;
-uniform float grain_scale = 18.0;
-uniform float relief_strength : hint_range(0.0, 0.18) = 0.036;
-uniform float emission_strength : hint_range(0.0, 1.5) = 0.0;
+uniform float bevel_ao_strength : hint_range(0.0, 0.75) = 0.42;
+uniform float grain_scale = 20.0;
+uniform float relief_strength : hint_range(0.0, 0.18) = 0.042;
+uniform float emission_strength : hint_range(0.0, 1.2) = 0.0;
 
 varying vec3 v_world_pos;
 varying vec3 v_obj_pos;
 varying vec3 v_obj_norm;
+
+float hash21(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
 
 float hash31(vec3 p) {
 	p = fract(p * vec3(443.8975, 397.2973, 491.1871));
@@ -55,26 +59,25 @@ float vnoise3(vec3 p) {
 }
 
 float nyquist_fade(float pixel_footprint, float freq) {
-	return 1.0 - smoothstep(0.12, 0.36, pixel_footprint * freq);
+	return 1.0 - smoothstep(0.14, 0.40, pixel_footprint * freq);
 }
 
 float fbm3_filtered(vec3 p, float fw) {
 	float v = 0.0;
 	float wsum = 0.0;
-	float a = 0.58;
+	float a = 0.56;
 	float freq = 1.0;
 	for (int i = 0; i < 3; i++) {
 		float nf = nyquist_fade(fw, freq);
 		v += a * mix(0.5, vnoise3(p * freq), nf);
 		wsum += a;
-		p += vec3(11.3, 23.7, 37.1);
-		freq *= 2.02;
+		p += vec3(13.7, 29.1, 41.9);
+		freq *= 2.05;
 		a *= 0.48;
 	}
 	return v / max(wsum, 0.001);
 }
 
-// Crisp hexagonal distance for Galactic Starship Deck (board_theme == 5)
 float hex_edge(vec2 p) {
 	p = abs(p);
 	float c = dot(p, normalize(vec2(1.0, 1.73205)));
@@ -91,37 +94,63 @@ void fragment() {
 	vec3 wp = v_world_pos;
 	float fw_w = length(fwidth(wp));
 
-	float macro_n = fbm3_filtered(wp * 1.35, fw_w * 1.35);
-	float w_grain = nyquist_fade(fw_w, grain_scale);
-	float fine_n = mix(0.5, vnoise3(wp * grain_scale), w_grain);
-	float vein_w = nyquist_fade(fw_w, 3.2);
-	float vein = mix(0.5, smoothstep(0.42, 0.58, sin(wp.x * 2.1 + wp.z * 1.6 + macro_n * 4.8) * 0.5 + 0.5), vein_w);
+	// Per-tile deterministic quarry seed so each stone slab has unique branching veins & tone!
+	vec2 tile_cell = floor(wp.xz / 1.12 + vec2(4.5));
+	float cell_rnd = hash21(tile_cell);
+	float cell_ang = cell_rnd * 6.2831853;
+	vec2 cs = vec2(cos(cell_ang), sin(cell_ang));
+	vec2 rot_xz = vec2(wp.x * cs.x - wp.z * cs.y, wp.x * cs.y + wp.z * cs.x);
+	vec3 stone_p = vec3(rot_xz.x + cell_rnd * 17.3, wp.y, rot_xz.y + cell_rnd * 31.7);
 
-	if (w_grain > 0.03) {
-		float eps = max(0.012, fw_w * 0.70);
-		float h0 = vnoise3(wp * grain_scale);
-		float hx = vnoise3((wp + vec3(eps, 0.0, 0.0)) * grain_scale);
-		float hz = vnoise3((wp + vec3(0.0, 0.0, eps)) * grain_scale);
-		vec3 grad_w = clamp(vec3(hx - h0, 0.0, hz - h0) / eps, vec3(-12.0), vec3(12.0));
+	float macro_n = fbm3_filtered(stone_p * 1.35, fw_w * 1.35);
+	float g_scale = grain_scale * 0.58;
+	float w_grain = nyquist_fade(fw_w, g_scale);
+	vec3 stone_p_rot = vec3(stone_p.x * 0.7986 - stone_p.z * 0.6018, stone_p.y, stone_p.x * 0.6018 + stone_p.z * 0.7986);
+	float fine_n = mix(0.5, 0.55 * vnoise3(stone_p * g_scale) + 0.45 * vnoise3(stone_p_rot * (g_scale * 1.37) + vec3(5.3, 1.7, 9.1)), w_grain);
+
+	// Domain-warped ridged FBM branching marble veins & irregular stone fissures (ZERO parallel sine stripes!)
+	vec3 warp_p = stone_p + vec3(
+		(macro_n - 0.5) * 1.55,
+		0.0,
+		(vnoise3(stone_p_rot * 1.6 + vec3(11.4, 5.2, 19.8)) - 0.5) * 1.55
+	);
+	float ridge_a = abs(vnoise3(warp_p * 1.75) - 0.5);
+	float ridge_b = abs(vnoise3(warp_p * 3.15 + vec3(7.9, 3.1, 14.6)) - 0.5);
+	float broad_vein = (1.0 - smoothstep(0.015, 0.135, ridge_a)) * nyquist_fade(fw_w, 2.4);
+	float hairline_crack = (1.0 - smoothstep(0.004, 0.042, ridge_b)) * nyquist_fade(fw_w, 3.8);
+
+	// Gentle honed-stone micro-chisel normal relief ONLY along fissures (zero corduroy grain aliasing!)
+	if (w_grain > 0.04) {
+		float eps = max(0.022, fw_w * 1.1);
+		float h0 = 0.5 * vnoise3(stone_p * g_scale) + 0.5 * vnoise3(stone_p_rot * g_scale) - hairline_crack * 0.28;
+		float hx = 0.5 * vnoise3((stone_p + vec3(eps, 0.0, 0.0)) * g_scale) + 0.5 * vnoise3((stone_p_rot + vec3(eps, 0.0, 0.0)) * g_scale);
+		float hz = 0.5 * vnoise3((stone_p + vec3(0.0, 0.0, eps)) * g_scale) + 0.5 * vnoise3((stone_p_rot + vec3(0.0, 0.0, eps)) * g_scale);
+		vec3 grad_w = clamp(vec3(hx - h0, 0.0, hz - h0) / eps, vec3(-5.0), vec3(5.0));
 		vec3 world_n = normalize(mat3(MODEL_MATRIX) * v_obj_norm);
 		grad_w -= world_n * dot(grad_w, world_n);
-		vec3 pert_view = normalize((VIEW_MATRIX * vec4(normalize(world_n - grad_w * (relief_strength * 0.032 * w_grain)), 0.0)).xyz);
-		NORMAL = normalize(mix(NORMAL, pert_view, 0.52 * w_grain));
+		vec3 pert_view = normalize((VIEW_MATRIX * vec4(normalize(world_n - grad_w * (relief_strength * 0.015 * w_grain)), 0.0)).xyz);
+		NORMAL = normalize(mix(NORMAL, pert_view, 0.24 * w_grain));
 	}
 
-	vec3 col = mix(albedo_color.rgb, vein_color.rgb, (1.0 - vein) * 0.32 + (macro_n - 0.5) * 0.22);
-	col *= 0.94 + (fine_n - 0.5) * 0.10;
+	// Natural quarry color variation across slabs + rich branching marble veins + hairline stone cracks
+	vec3 col = albedo_color.rgb * (0.955 + (cell_rnd - 0.5) * 0.085);
+	col = mix(col, vein_color.rgb, clamp(broad_vein * 0.52 + (macro_n - 0.5) * 0.24, 0.0, 0.72));
+	// Secondary mineral vein & dark stone fissure
+	col = mix(col, mix(vein_color.rgb, min(col * 1.18 + vec3(0.05), vec3(0.98)), step(0.48, cell_rnd)), hairline_crack * 0.38);
+	col *= 1.0 - hairline_crack * 0.20 * step(cell_rnd, 0.48);
+	col *= 0.96 + (fine_n - 0.5) * 0.08;
 
-	float rough = base_roughness + (macro_n - 0.5) * 0.18 + (fine_n - 0.5) * 0.08;
-	float metal = metallic_val;
+	float rough = clamp(base_roughness + (macro_n - 0.5) * 0.10 + (fine_n - 0.5) * 0.06, 0.58, 0.90);
+	float metal = clamp(metallic_val, 0.0, 0.25);
 	vec3 theme_emit = vec3(0.0);
 
 	float is_top = smoothstep(0.86, 0.98, v_obj_norm.y);
 	float is_bevel = smoothstep(0.18, 0.55, v_obj_norm.y) * (1.0 - is_top);
 	float is_side = 1.0 - smoothstep(0.15, 0.52, v_obj_norm.y);
 
-	col = mix(col, min(col * 1.28 + vec3(0.065), vec3(1.0)), is_bevel * 0.58);
-	col *= 1.0 - is_side * 0.34;
+	// Warm honed stone chamfer edge highlight + grounded darker vertical slab wall
+	col = mix(col, min(col * 1.14 + vec3(0.032), vec3(0.96)), is_bevel * 0.52);
+	col *= 1.0 - is_side * 0.32;
 
 	float edge_ao = 1.0;
 	if (bevel_ao_strength > 0.01 && tile_half_size > 0.05) {
@@ -130,81 +159,64 @@ void fragment() {
 		float corner_d = min(norm_xz.x, norm_xz.y);
 		float fw_e = max(fwidth(edge_d), 0.012);
 
-		float inset_groove = exp(-pow((edge_d - 0.80) / max(0.026, fw_e * 1.40), 2.0)) * is_top;
-		float corner_notch = smoothstep(0.75, 0.92, edge_d) * smoothstep(0.75, 0.92, corner_d) * is_top;
-		float bevel_catch = smoothstep(0.84, 0.94, edge_d) * (1.0 - smoothstep(0.95, 1.02, edge_d)) * smoothstep(0.28, 0.95, v_obj_norm.y);
+		float inset_groove = exp(-pow((edge_d - 0.84) / max(0.024, fw_e * 1.35), 2.0)) * is_top;
+		float corner_wear = smoothstep(0.78, 0.95, edge_d) * smoothstep(0.78, 0.95, corner_d) * is_top;
+		float bevel_catch = smoothstep(0.86, 0.95, edge_d) * (1.0 - smoothstep(0.96, 1.02, edge_d)) * smoothstep(0.30, 0.95, v_obj_norm.y);
 		float side_shadow = is_side * smoothstep(0.12, -0.14, v_obj_pos.y);
 
-		// --- THEME-SPECIFIC ADVANCED SURFACE ARCHITECTURE ---
 		if (board_theme == 0) {
-			// CIEL ÉTERNEL: Sculpted pearl-ivory & royal-indigo marble + gleaming gold inlays!
-			col = mix(col, min(col * 1.12 + vec3(0.05), vec3(1.0)), vein * 0.24);
-			col = mix(col, theme_accent.rgb * 1.08, corner_notch * 0.78);
-			theme_emit += theme_accent.rgb * (corner_notch * 0.28 + inset_groove * 0.08);
-			metal = mix(metal, 0.82, corner_notch * 0.72);
-			rough = mix(rough, 0.22, corner_notch * 0.72);
+			// CIEL ÉTERNEL: Pure honed travertine & antique slate with chiseled warm stone wear (ZERO gold-foil glare!)
+			col = mix(col, min(col * 1.10 + vec3(0.025), vec3(0.96)), corner_wear * 0.35);
+			rough = clamp(rough + 0.04, 0.66, 0.88);
 		} else if (board_theme == 1) {
-			// MONT VOLCANIQUE: Sculpted Ash-Slate Basalt with crisp micro-stone chisel grain & delicate molten-amber hairlines (ZERO red wash!)
-			float crack_n = abs(vnoise3(wp * 4.6 + vec3(macro_n * 1.8)) - 0.5);
-			float crack_mask = (1.0 - smoothstep(0.006, 0.028, crack_n)) * nyquist_fade(fw_w, 5.0) * is_top;
-			float magma_pulse = 0.82 + 0.18 * sin(TIME * 2.2 + wp.x * 0.9 + wp.z * 0.7);
-			// Crisp carved stone groove with ONLY subtle molten-gold accent in deep hairlines!
-			col *= 0.94 + (macro_n - 0.5) * 0.22;
-			col = mix(col, vec3(0.95, 0.58, 0.14), crack_mask * 0.52);
-			col = mix(col, vec3(0.88, 0.62, 0.22), corner_notch * 0.45);
-			theme_emit += vec3(1.0, 0.56, 0.10) * (crack_mask * 0.55 + inset_groove * 0.14) * magma_pulse;
-			metal = mix(metal, 0.42, corner_notch * 0.55);
-			rough = clamp(rough + 0.14 - crack_mask * 0.25, 0.28, 0.88);
+			// MONT VOLCANIQUE: Matte ash-basalt with ultra-delicate deep ember hairlines (no red wash, no shine!)
+			float ember_mask = hairline_crack * is_top * step(0.58, macro_n);
+			col = mix(col, vec3(0.86, 0.46, 0.14), ember_mask * 0.38);
+			theme_emit += vec3(0.92, 0.44, 0.08) * (ember_mask * 0.22);
+			rough = clamp(rough + 0.06, 0.68, 0.90);
 		} else if (board_theme == 2) {
-			// NEO-METROPOLIS: Brushed Titanium-Graphite plates + metallic bolts + crisp cyan circuit traces!
-			float brush = mix(0.5, vnoise3(vec3(wp.x * 30.0, wp.y * 4.0, wp.z * 4.5)), nyquist_fade(fw_w, 24.0));
-			col *= 0.92 + brush * 0.18;
-			vec2 bolt_d = abs(norm_xz - vec2(0.68, 0.68));
-			float bolt = (1.0 - smoothstep(0.042, 0.070, length(bolt_d))) * is_top;
-			float diag_seam = exp(-pow(abs(v_obj_pos.x - v_obj_pos.z) / max(0.015, fw_w * 1.5), 2.0)) * step(edge_d, 0.78) * is_top;
-			col = mix(col, vec3(0.88, 0.94, 1.0), bolt * 0.62);
-			col *= 1.0 - diag_seam * 0.24;
-			theme_emit += theme_accent.rgb * (inset_groove * 0.72 + corner_notch * 0.40);
-			metal = clamp(0.52 + bolt * 0.34 - inset_groove * 0.30, 0.14, 0.88);
-			rough = clamp(0.24 + (macro_n - 0.5) * 0.16 + diag_seam * 0.22, 0.16, 0.54);
+			// NEO-METROPOLIS: Bead-blasted matte titanium-concrete + recessed corner rivets + subtle cyan inlay
+			vec2 bolt_d = abs(norm_xz - vec2(0.72, 0.72));
+			float bolt = (1.0 - smoothstep(0.036, 0.062, length(bolt_d))) * is_top;
+			col = mix(col, col * 0.74, bolt * 0.55);
+			col = mix(col, theme_accent.rgb * 0.85, inset_groove * 0.22);
+			theme_emit += theme_accent.rgb * (inset_groove * 0.14);
+			metal = clamp(0.16 + bolt * 0.14, 0.0, 0.30);
+			rough = clamp(0.58 + (macro_n - 0.5) * 0.10, 0.54, 0.78);
 		} else if (board_theme == 3) {
-			// ROYAUME GLACÉ: Alabaster frosted ice + sapphire crystal facets & clean delicate frost grooves!
-			float ice_crack = (1.0 - smoothstep(0.008, 0.040, abs(vnoise3(wp * 5.4) - 0.5))) * nyquist_fade(fw_w, 5.4) * is_top;
-			float frost = clamp(inset_groove * 0.85 + corner_notch * 0.70, 0.0, 1.0);
-			col = mix(col, vec3(0.88, 0.98, 1.0), frost * 0.56 + ice_crack * 0.42);
-			theme_emit += vec3(0.28, 0.92, 1.0) * (ice_crack * 0.34 + inset_groove * 0.18);
-			rough = mix(0.16 + (macro_n - 0.5) * 0.12, 0.72, frost);
-			metal = 0.08 * (1.0 - frost);
+			// ROYAUME GLACÉ: Frosted alpine marble-ice (satin frost, ZERO blinding mirror glare!)
+			float frost = clamp(inset_groove * 0.75 + corner_wear * 0.65, 0.0, 1.0);
+			col = mix(col, vec3(0.88, 0.94, 0.98), frost * 0.36 + hairline_crack * 0.26);
+			rough = mix(0.54 + (macro_n - 0.5) * 0.08, 0.80, frost);
+			metal = 0.0;
 		} else if (board_theme == 4) {
-			// JUNGLE ROYALE: Sun-kissed Mayan sandstone + rich emerald moss crevices & gilded temple corners!
-			float moss_patch = smoothstep(0.46, 0.76, macro_n + inset_groove * 0.50 + corner_notch * 0.60) * is_top;
-			float moss_ring = clamp((inset_groove * 0.90 + corner_notch * 0.80) * (0.45 + macro_n * 0.75), 0.0, 1.0);
-			col = mix(col, vec3(0.14, 0.58, 0.22), moss_ring * 0.68 + moss_patch * 0.14);
-			col = mix(col, theme_accent.rgb, corner_notch * 0.38);
-			theme_emit += theme_accent.rgb * corner_notch * 0.22;
-			rough = clamp(rough + 0.14 + moss_ring * 0.10, 0.46, 0.88);
+			// JUNGLE ROYALE: Carved Mayan limestone + natural matte emerald moss in mortar crevices
+			float moss = clamp((inset_groove * 0.85 + corner_wear * 0.75) * (0.40 + macro_n * 0.75), 0.0, 1.0);
+			col = mix(col, vec3(0.24, 0.48, 0.24), moss * 0.58);
+			rough = clamp(rough + 0.06 + moss * 0.08, 0.68, 0.90);
 		} else {
-			// ARÈNE GALACTIQUE: Sleek titanium-indigo alloy + crisp etched cyan hexagonal starlight deck!
-			vec2 hp = v_obj_pos.xz * 4.2;
+			// ARÈNE GALACTIQUE: Honed meteorite-slate + delicate etched starlight hex seams
+			vec2 hp = v_obj_pos.xz * 3.6;
 			vec2 hgrid = fract(hp) - 0.5;
-			float hex_line = smoothstep(0.40, 0.48, hex_edge(hgrid)) * nyquist_fade(fw_w, 5.5) * is_top;
-			col = mix(col, theme_accent.rgb, hex_line * 0.30);
-			theme_emit += theme_accent.rgb * (inset_groove * 0.58 + hex_line * 0.44);
-			metal = clamp(0.48 - inset_groove * 0.18, 0.18, 0.78);
-			rough = clamp(0.22 + (macro_n - 0.5) * 0.14, 0.15, 0.48);
+			float hex_line = smoothstep(0.42, 0.48, hex_edge(hgrid)) * nyquist_fade(fw_w, 5.0) * is_top;
+			col = mix(col, theme_accent.rgb * 0.82, hex_line * 0.18);
+			theme_emit += theme_accent.rgb * (hex_line * 0.12 + inset_groove * 0.10);
+			metal = 0.14;
+			rough = clamp(0.58 + (macro_n - 0.5) * 0.10, 0.54, 0.78);
 		}
 
-		col *= 1.0 - inset_groove * 0.22 - corner_notch * 0.08;
-		col = mix(col, min(col * 1.24 + vec3(0.05), vec3(1.0)), bevel_catch * 0.44);
-		edge_ao *= 1.0 - side_shadow * bevel_ao_strength - inset_groove * 0.24;
+		col *= 1.0 - inset_groove * 0.16;
+		col = mix(col, min(col * 1.12 + vec3(0.025), vec3(0.96)), bevel_catch * 0.36);
+		edge_ao *= 1.0 - side_shadow * bevel_ao_strength - inset_groove * 0.20;
 	}
 
-	ALBEDO = clamp(col, vec3(0.0), vec3(1.0));
-	float aa_rough = clamp(fw_w * 0.38, 0.0, 0.08);
-	ROUGHNESS = clamp(rough + aa_rough, 0.14, 0.90);
-	METALLIC = clamp(metal, 0.0, 0.92);
-	SPECULAR = 0.50;
-	AO = clamp(edge_ao * (0.90 + 0.10 * fine_n), 0.32, 1.0);
+	ALBEDO = clamp(col, vec3(0.0), vec3(0.97));
+	float aa_rough = clamp(fw_w * 0.32, 0.0, 0.06);
+	ROUGHNESS = clamp(rough + aa_rough, 0.54, 0.92);
+	METALLIC = clamp(metal, 0.0, 0.32);
+	// Honed natural stone IOR (~1.48) -> soft matte diffuse bounce, ZERO harsh specular hotspots!
+	SPECULAR = 0.20;
+	AO = clamp(edge_ao * (0.90 + 0.10 * fine_n), 0.36, 1.0);
 	vec3 total_emit = theme_emit;
 	if (emission_strength > 0.001) {
 		total_emit += albedo_color.rgb * emission_strength;

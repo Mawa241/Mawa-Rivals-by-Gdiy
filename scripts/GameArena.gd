@@ -10,7 +10,6 @@ const ARENA_BOARD_SHADER: Shader = preload("res://shaders/arena_board_pbr.gdshad
 const ARENA_WORLD_BLUR_SHADER: Shader = preload("res://shaders/arena_world_blur.gdshader")
 const ACCESSORY_PBR_SHADER: Shader = preload("res://shaders/accessory_pbr.gdshader")
 const CIRCLE_AVATAR_SHADER: Shader = preload("res://shaders/circle_avatar.gdshader")
-const LIVING_WORLD_SCRIPT: Script = preload("res://scripts/ArenaLivingWorld3D.gd")
 const VFX_LAB: Script = preload("res://scripts/MawaVFXLab.gd")
 
 enum ActionMode {
@@ -27,6 +26,9 @@ enum ActionMode {
 @onready var board_root: Node3D = $BoardRoot
 @onready var world_env: WorldEnvironment = $WorldEnvironment
 @onready var dir_light: DirectionalLight3D = $DirectionalLight3D
+
+static var _tactical_move_icon_tex: Texture2D = null
+static var _tactical_wall_icon_tex: Texture2D = null
 
 var _active_arena: Dictionary = {}
 var logic: BoardLogic = BoardLogic.new()
@@ -48,8 +50,8 @@ var total_powers_used: int = 0
 var _combo_count: int = 0
 
 # Camera base, dynamic micro-zoom focus & impact shake
-var _cam_base_pos: Vector3 = Vector3(0.0, 18.2, 13.4)
-var _cam_base_look: Vector3 = Vector3(0.0, -0.35, 0.85)
+var _cam_base_pos: Vector3 = Vector3(0.0, 18.6, 14.1)
+var _cam_base_look: Vector3 = Vector3(0.0, -0.42, 0.74)
 var _cam_shake_time: float = 0.0
 var _cam_shake_duration: float = 0.26
 var _cam_shake_strength: float = 0.0
@@ -122,6 +124,8 @@ var player_wall_labels: Array[Label] = []
 var player_status_labels: Array[Label] = []
 var player_dist_bars: Array[ProgressBar] = []
 var player_dist_labels: Array[Label] = []
+var _player_turn_badges: Array[PanelContainer] = []
+var _player_turn_badge_lbls: Array[Label] = []
 var turn_label: Label
 var timer_label: Label
 var timer_bar: ProgressBar
@@ -176,6 +180,7 @@ var last_key_actor_char_id: String = "bleu"
 var last_key_actor_name: String = ""
 var _sky_backdrop_quad: MeshInstance3D
 var _sky_backdrop_last_vp: Vector2 = Vector2.ZERO
+var _sky_backdrop_tex_aspect: float = 1.9436
 var _remote_action_queue: Array[Dictionary] = []
 var _executing_remote: bool = false
 var _online_badge_panel: PanelContainer
@@ -275,68 +280,63 @@ func _apply_arena_environment() -> void:
 		env.background_mode = Environment.BG_COLOR
 		env.background_color = _active_arena["bg_color"]
 
-		# High-Contrast Sculpted Studio Arena Environment (crisp colors, deep readable shadows, vivid effects!)
+		# Balanced Natural Daylight / Golden-Hour Sky Fill (crisp stone veining, soft readable shadows, ZERO glare!)
 		var amb_col: Color = _active_arena["ambient_color"]
 		var sky := Sky.new()
 		var sky_mat := ProceduralSkyMaterial.new()
-		sky_mat.sky_top_color = amb_col.lerp(Color(0.50, 0.56, 0.72), 0.45)
-		sky_mat.sky_horizon_color = amb_col.lerp(Color(0.42, 0.48, 0.64), 0.42)
-		sky_mat.ground_horizon_color = amb_col.darkened(0.62)
-		sky_mat.ground_bottom_color = amb_col.darkened(0.86)
-		sky_mat.sun_angle_max = 32.0
+		sky_mat.sky_top_color = amb_col.lerp(Color(0.56, 0.68, 0.86), 0.38)
+		sky_mat.sky_horizon_color = amb_col.lerp(Color(0.84, 0.82, 0.78), 0.36)
+		sky_mat.ground_horizon_color = amb_col.darkened(0.46)
+		sky_mat.ground_bottom_color = amb_col.darkened(0.68)
+		sky_mat.sun_angle_max = 28.0
 		sky.sky_material = sky_mat
 		env.sky = sky
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-		# Restrained ambient fill so directional sunlight & cast drop shadows sculpt deep unmistakable 3D depth!
-		env.ambient_light_energy = clampf(float(_active_arena["ambient_energy"]) * (0.36 if use_low else 0.30), 0.16, 0.26)
+		env.ambient_light_energy = clampf(float(_active_arena["ambient_energy"]) * 0.74, 0.30, 0.36)
 		env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
-		# Adaptive Hardware SSAO (deeper grounded contact occlusion under pawns, walls & tile bevels!)
+		# Grounded Contact Occlusion under pawns, stone chamfers, walls & braziers
 		env.ssao_enabled = bool(qprof["ssao_enabled"])
-		env.ssao_radius = 0.76
-		env.ssao_intensity = float(qprof.get("ssao_intensity", 1.85))
-		env.ssao_power = 1.60
-		env.ssao_detail = 0.78
-		env.ssao_horizon = 0.05
+		env.ssao_radius = 0.68
+		env.ssao_intensity = float(qprof.get("ssao_intensity", 1.35))
+		env.ssao_power = 1.45
+		env.ssao_detail = 0.72
+		env.ssao_horizon = 0.06
 
-		# Hardware SSIL & SSR (Ultra only)
 		env.ssil_enabled = bool(qprof["ssil_enabled"])
-		env.ssil_radius = 2.8
-		env.ssil_intensity = 0.60
-		env.ssil_sharpness = 0.90
+		env.ssil_radius = 2.4
+		env.ssil_intensity = 0.32
+		env.ssil_sharpness = 0.92
 
-		env.ssr_enabled = bool(qprof["ssr_enabled"])
-		env.ssr_max_steps = 48
-		env.ssr_fade_in = 0.14
-		env.ssr_fade_out = 1.65
-		env.ssr_depth_tolerance = 0.28
+		# Strictly disable wet-floor Screen-Space Reflections on honed matte stone!
+		env.ssr_enabled = false
 
-		# Godot 4.5 AgX Filmic Color Science + Punchy High-Contrast Readability!
+		# Calibrated Filmic AgX Color Grading — natural contrast & color fidelity, zero clipping or neon wash!
 		env.tonemap_mode = Environment.TONE_MAPPER_AGX
-		env.tonemap_exposure = 1.04
+		env.tonemap_exposure = 0.98
 		env.adjustment_enabled = true
 		env.adjustment_brightness = 1.00
-		env.adjustment_contrast = 1.24
-		env.adjustment_saturation = 1.32
+		env.adjustment_contrast = 1.07
+		env.adjustment_saturation = 1.05
 
-		# Tight, disciplined HDR Glow (ONLY genuine emissives bloom — board, shadows & pawns stay 100% tack-sharp!)
+		# Ultra-disciplined HDR Glow (threshold 1.52 -> zero shine/bloom on tiles, curbs, walls, characters, or backdrop!)
 		env.glow_enabled = bool(qprof["glow_enabled"])
 		env.glow_normalized = true
 		env.glow_intensity = float(qprof["glow_intensity"])
 		env.glow_bloom = float(qprof["glow_bloom"])
-		env.glow_hdr_threshold = 1.38
+		env.glow_hdr_threshold = 1.52
 		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
-		env.set_glow_level(0, 0.20)
-		env.set_glow_level(1, 0.64)
-		env.set_glow_level(2, 0.74)
-		env.set_glow_level(3, 0.36 if not use_low else 0.0)
-		env.set_glow_level(4, 0.12 if use_ultra else 0.0)
+		env.set_glow_level(0, 0.18)
+		env.set_glow_level(1, 0.52)
+		env.set_glow_level(2, 0.48)
+		env.set_glow_level(3, 0.20 if not use_low else 0.0)
+		env.set_glow_level(4, 0.06 if use_ultra else 0.0)
 
 		env.volumetric_fog_enabled = false
 		env.fog_enabled = false
 		world_env.environment = env
 
-	# ReflectionProbe centered over the 9x9 arena (Medium / Ultra only)
+	# Subtle low-intensity ReflectionProbe for natural antique-bronze & crystal wall sheen (zero wet floor glare)
 	var existing_rp := get_node_or_null("ArenaReflectionProbe")
 	if bool(qprof["reflection_probe"]):
 		if existing_rp == null:
@@ -344,86 +344,55 @@ func _apply_arena_environment() -> void:
 			rp.name = "ArenaReflectionProbe"
 			rp.size = Vector3(18.0, 12.0, 18.0)
 			rp.position = Vector3(0.0, 3.2, 0.0)
-			rp.intensity = 0.80
+			rp.intensity = 0.28
 			rp.box_projection = true
 			rp.update_mode = ReflectionProbe.UPDATE_ONCE
 			add_child(rp)
+		else:
+			(existing_rp as ReflectionProbe).intensity = 0.28
 	elif existing_rp != null:
 		existing_rp.queue_free()
 
-	# 2 Subtle Accent Rim SpotLights (Medium / Ultra only — saves GPU passes on low-end devices!)
+	# Remove legacy colored overhead SpotLights so board colors stay pure & free of specular hotspots
 	var sp_l := get_node_or_null("VolumetricSpotL")
 	var sp_r := get_node_or_null("VolumetricSpotR")
-	if bool(qprof["extra_spots"]) and sp_l == null:
-		var aid_v: String = ArenaCatalog.normalize_arena_id(str(_active_arena.get("id", "ciel_eternel")))
-		var beam_l_col := Color(0.32, 0.80, 1.0)
-		var beam_r_col := Color(1.0, 0.84, 0.42)
-		match aid_v:
-			"mont_volcanique":
-				beam_l_col = Color(0.76, 0.86, 1.0); beam_r_col = Color(1.0, 0.80, 0.44)
-			"neo_metropolis":
-				beam_l_col = Color(0.14, 0.92, 1.0); beam_r_col = Color(1.0, 0.22, 0.88)
-			"royaume_glace":
-				beam_l_col = Color(0.36, 0.90, 1.0); beam_r_col = Color(0.68, 0.96, 1.0)
-			"jungle_royale":
-				beam_l_col = Color(1.0, 0.92, 0.56); beam_r_col = Color(0.56, 0.96, 0.44)
-			"arene_galactique":
-				beam_l_col = Color(0.24, 0.78, 1.0); beam_r_col = Color(0.76, 0.34, 1.0)
+	if sp_l != null:
+		sp_l.queue_free()
+	if sp_r != null:
+		sp_r.queue_free()
 
-		for bspec in [
-			["VolumetricSpotL", Vector3(-6.2, 13.5, -5.2), Vector3(-1.4, 0.0, -0.8), beam_l_col],
-			["VolumetricSpotR", Vector3(6.4, 13.5, -5.0), Vector3(1.6, 0.0, -0.6), beam_r_col],
-		]:
-			var sp := SpotLight3D.new()
-			sp.name = bspec[0]
-			sp.light_color = bspec[3]
-			sp.light_energy = 0.22
-			sp.spot_range = 20.0
-			sp.spot_angle = 22.0
-			sp.spot_attenuation = 1.95
-			sp.shadow_enabled = false
-			add_child(sp)
-			sp.look_at_from_position(bspec[1], bspec[2], Vector3.UP)
-	elif not bool(qprof["extra_spots"]):
-		if sp_l != null:
-			sp_l.queue_free()
-		if sp_r != null:
-			sp_r.queue_free()
-
-	# Selective Far-Only Depth-of-Field (starts at 35m behind the 9x9 board — disabled on Low/Eco for crisp speed!)
+	# Keep camera attributes 100% tack-sharp across foreground AND background world islands!
 	if camera != null:
 		var cam_attr := CameraAttributesPractical.new()
-		cam_attr.dof_blur_far_enabled = bool(qprof["dof_enabled"])
-		cam_attr.dof_blur_far_distance = 35.0
-		cam_attr.dof_blur_far_transition = 24.0
-		cam_attr.dof_blur_amount = 0.075
+		cam_attr.dof_blur_far_enabled = false
 		cam_attr.dof_blur_near_enabled = false
 		camera.attributes = cam_attr
 
 	if dir_light != null:
-		# FULL-BOARD CRISP CAST SHADOWS (46m reach covers entire 9x9 board + walls + pawns + gifts + bleachers!)
-		dir_light.light_color = (_active_arena["dir_light_color"] as Color).lerp(Color(1.0, 0.98, 0.90), 0.42)
-		dir_light.light_energy = clampf(float(_active_arena["dir_light_energy"]) * 1.98, 2.05, 2.48)
-		dir_light.light_angular_distance = 0.55
-		dir_light.rotation_degrees = Vector3(-44.0, 36.0, 0.0)
+		# Natural 38° Top-Left Golden-Hour Key Light casting distinct, readable diagonal shadows to Bottom-Right!
+		dir_light.light_color = (_active_arena["dir_light_color"] as Color).lerp(Color(1.0, 0.97, 0.90), 0.35)
+		dir_light.light_energy = clampf(float(_active_arena["dir_light_energy"]) * 1.08, 1.38, 1.54)
+		dir_light.light_angular_distance = 0.65
+		dir_light.look_at_from_position(Vector3(-11.2, 11.4, -9.6), Vector3.ZERO, Vector3.UP)
 		dir_light.shadow_enabled = bool(qprof["shadow_enabled"])
 		dir_light.shadow_blur = float(qprof["shadow_blur"])
 		dir_light.shadow_opacity = float(qprof["shadow_opacity"])
-		dir_light.shadow_bias = 0.008
-		dir_light.shadow_normal_bias = 0.18
+		dir_light.shadow_bias = 0.006
+		dir_light.shadow_normal_bias = 0.16
 		dir_light.directional_shadow_mode = int(qprof["shadow_mode"]) as DirectionalLight3D.ShadowMode
 		dir_light.directional_shadow_max_distance = float(qprof["shadow_max_distance"])
 		dir_light.directional_shadow_blend_splits = not use_low
 
-	# Subtle back-rim directional accent carving hero silhouettes without washing out cast shadows
-	if get_node_or_null("ArenaRimLight") == null:
-		var rim := DirectionalLight3D.new()
+	# Subtle opposite sky fill keeping shadow interiors readable without washing out cast shadows
+	var rim := get_node_or_null("ArenaRimLight") as DirectionalLight3D
+	if rim == null:
+		rim = DirectionalLight3D.new()
 		rim.name = "ArenaRimLight"
-		rim.light_color = Color(0.84, 0.93, 1.0)
-		rim.light_energy = 0.22
-		rim.shadow_enabled = false
-		rim.rotation_degrees = Vector3(-16, -142, 0)
 		add_child(rim)
+	rim.light_color = Color(0.86, 0.92, 1.0)
+	rim.light_energy = 0.08
+	rim.shadow_enabled = false
+	rim.look_at_from_position(Vector3(7.4, 6.2, 8.0), Vector3.ZERO, Vector3.UP)
 
 func _get_board_theme_index() -> int:
 	var aid: String = ArenaCatalog.normalize_arena_id(str(_active_arena.get("id", "ciel_eternel")))
@@ -441,21 +410,92 @@ func _get_board_theme_index() -> int:
 		_:
 			return 0
 
-func _make_board_pbr_mat(col: Color, rough: float = 0.46, metal: float = 0.04, half_sz: float = 0.49, bevel_ao: float = 0.32, grain: float = 18.0, emit: float = 0.0) -> ShaderMaterial:
+func _make_board_pbr_mat(col: Color, rough: float = 0.74, metal: float = 0.0, half_sz: float = 0.49, bevel_ao: float = 0.38, grain: float = 20.0, emit: float = 0.0, custom_vein: Color = Color(0, 0, 0, 0)) -> ShaderMaterial:
 	var sm := ShaderMaterial.new()
 	sm.shader = ARENA_BOARD_SHADER
 	sm.set_shader_parameter("albedo_color", col)
-	sm.set_shader_parameter("vein_color", col.darkened(0.28))
-	sm.set_shader_parameter("theme_accent", _active_arena.get("border_glow_color", Color(0.96, 0.78, 0.24)))
+	var v_col := custom_vein if custom_vein.a > 0.01 else col.darkened(0.24)
+	sm.set_shader_parameter("vein_color", v_col)
+	sm.set_shader_parameter("theme_accent", _active_arena.get("border_glow_color", Color(0.88, 0.72, 0.34)))
 	sm.set_shader_parameter("board_theme", _get_board_theme_index())
 	sm.set_shader_parameter("base_roughness", rough)
 	sm.set_shader_parameter("metallic_val", metal)
 	sm.set_shader_parameter("tile_half_size", half_sz)
 	sm.set_shader_parameter("bevel_ao_strength", bevel_ao)
 	sm.set_shader_parameter("grain_scale", grain)
-	sm.set_shader_parameter("relief_strength", 0.062)
+	sm.set_shader_parameter("relief_strength", 0.042)
 	sm.set_shader_parameter("emission_strength", emit)
 	return sm
+
+func _make_antique_bronze_mat(albedo: Color = Color(0.76, 0.58, 0.25), rough: float = 0.45, metal: float = 0.68) -> ShaderMaterial:
+	var bm := ShaderMaterial.new()
+	bm.shader = ACCESSORY_PBR_SHADER
+	bm.set_shader_parameter("albedo_color", albedo)
+	bm.set_shader_parameter("material_class", 4)
+	bm.set_shader_parameter("pattern_scale", 125.0)
+	bm.set_shader_parameter("relief_strength", 0.045)
+	bm.set_shader_parameter("roughness_val", rough)
+	bm.set_shader_parameter("metallic_val", metal)
+	bm.set_shader_parameter("emission_strength", 0.0)
+	return bm
+
+func _build_curb_side_with_bronze_handle(parent: Node3D, stone_mat: Material, bronze_mat: Material, dark_bronze_mat: Material, is_y_side: bool, dir_sign: float, half_span: float, strip_len: float) -> void:
+	# 3 Segmented Matte Chiseled Stone Curb Slabs with visible carved stone joints (exact Image 4 architecture!)
+	var gap := 0.075
+	var seg_len := (strip_len - gap * 2.0) / 3.0
+	var seg_mesh := _build_beveled_box_mesh(Vector3(seg_len, 0.50, 0.50) if is_y_side else Vector3(0.50, 0.50, seg_len), 0.052)
+	for s_idx in [-1, 0, 1]:
+		var lat := float(s_idx) * (seg_len + gap)
+		var smi := MeshInstance3D.new()
+		smi.mesh = seg_mesh
+		smi.material_override = stone_mat
+		smi.position = Vector3(lat, 0.16, dir_sign * half_span) if is_y_side else Vector3(dir_sign * half_span, 0.16, lat)
+		smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		parent.add_child(smi)
+
+	# Low-profile Sculpted Antique-Bronze Center Clasp & Architectural Handle (replacing old floating crystal gates!)
+	var handle_root := Node3D.new()
+	if is_y_side:
+		handle_root.position = Vector3(0.0, 0.16, dir_sign * half_span)
+		handle_root.rotation_degrees.y = 0.0 if dir_sign > 0.0 else 180.0
+	else:
+		handle_root.position = Vector3(dir_sign * half_span, 0.16, 0.0)
+		handle_root.rotation_degrees.y = 90.0 if dir_sign > 0.0 else -90.0
+	parent.add_child(handle_root)
+
+	# Flush inlaid bronze center joint band + sleek U-shaped horizontal bronze grip handle (exact Image 4 silhouette!)
+	var saddle := MeshInstance3D.new()
+	saddle.mesh = _build_beveled_box_mesh(Vector3(0.24, 0.52, 0.53), 0.024)
+	saddle.material_override = bronze_mat
+	handle_root.add_child(saddle)
+
+	var seam := MeshInstance3D.new()
+	seam.mesh = _build_beveled_box_mesh(Vector3(0.055, 0.53, 0.54), 0.010)
+	seam.material_override = dark_bronze_mat
+	handle_root.add_child(seam)
+
+	# Left & Right sturdy bronze handle brackets + sleek horizontal grip bar + central peaked triangular crest
+	var riser_m := _build_beveled_box_mesh(Vector3(0.13, 0.22, 0.24), 0.022)
+	for rx in [-0.76, 0.76]:
+		var riser := MeshInstance3D.new()
+		riser.mesh = riser_m
+		riser.material_override = bronze_mat
+		riser.position = Vector3(float(rx), 0.27, 0.08)
+		handle_root.add_child(riser)
+
+	var bar := MeshInstance3D.new()
+	bar.mesh = _build_beveled_box_mesh(Vector3(1.68, 0.11, 0.13), 0.022)
+	bar.material_override = bronze_mat
+	bar.position = Vector3(0.0, 0.37, 0.12)
+	handle_root.add_child(bar)
+
+	var peak := MeshInstance3D.new()
+	var pm := PrismMesh.new()
+	pm.size = Vector3(0.30, 0.12, 0.14)
+	peak.mesh = pm
+	peak.material_override = bronze_mat
+	peak.position = Vector3(0.0, 0.46, 0.12)
+	handle_root.add_child(peak)
 
 func _build_beveled_box_mesh(sz: Vector3, bevel: float = 0.048) -> ArrayMesh:
 	# Chamfered Nintendo-style 3D pillow-beveled prism catching crisp specular studio highlights on all edges!
@@ -567,17 +607,19 @@ func _build_board_3d() -> void:
 	torch_flames.clear()
 	_decor_orbiters.clear()
 	_corner_lights.clear()
+	_rim_glow_mat = null
 
-	# Base slab under tiles (deep recessed grout channels so sunken tiles reveal rich 3D wall depth!)
+	# Deep matte recessed mortar bed under the 9x9 stone slabs
 	var base_mesh := BoxMesh.new()
-	base_mesh.size = Vector3(TILE_SPACING * 9.0 + 0.35, 0.34, TILE_SPACING * 9.0 + 0.35)
+	base_mesh.size = Vector3(TILE_SPACING * 9.0 + 0.36, 0.34, TILE_SPACING * 9.0 + 0.36)
 	var base_mat := StandardMaterial3D.new()
 	base_mat.albedo_color = arena["grout_color"]
-	base_mat.roughness = 0.62
+	base_mat.roughness = 0.88
+	base_mat.metallic = 0.0
 	if str(arena["id"]) == "mont_volcanique":
 		base_mat.emission_enabled = true
-		base_mat.emission = Color(0.95, 0.44, 0.08)
-		base_mat.emission_energy_multiplier = 0.16
+		base_mat.emission = Color(0.86, 0.38, 0.08)
+		base_mat.emission_energy_multiplier = 0.06
 	_grout_mat = base_mat
 	var base_mi := MeshInstance3D.new()
 	base_mi.mesh = base_mesh
@@ -585,40 +627,28 @@ func _build_board_3d() -> void:
 	base_mi.position = Vector3(0, -0.32, 0)
 	board_root.add_child(base_mi)
 
-	# Tapered floating island underside themed per arena
-	var under_mat_1 := StandardMaterial3D.new()
-	under_mat_1.albedo_color = arena["island_top_color"]
-	under_mat_1.roughness = 0.68
+	# Stepped Carved Architectural Stone Table Deck (replaces old floating island cone & neon under-rim tubes!)
+	var deck_mat := _make_board_pbr_mat((arena["island_top_color"] as Color), 0.78, 0.0, 0.0, 0.0, 18.0)
+	var deck_low_mat := _make_board_pbr_mat((arena["island_bottom_color"] as Color), 0.82, 0.0, 0.0, 0.0, 16.0)
 	var under_mi_1 := MeshInstance3D.new()
-	var under_m1 := BoxMesh.new()
-	under_m1.size = Vector3(TILE_SPACING * 9.2, 0.72, TILE_SPACING * 9.2)
-	under_mi_1.mesh = under_m1
-	under_mi_1.material_override = under_mat_1
-	under_mi_1.position = Vector3(0, -0.66, 0)
-	under_mi_1.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	under_mi_1.mesh = _build_beveled_box_mesh(Vector3(TILE_SPACING * 9.0 + 1.18, 0.56, TILE_SPACING * 9.0 + 1.18), 0.055)
+	under_mi_1.material_override = deck_mat
+	under_mi_1.position = Vector3(0, -0.44, 0)
 	board_root.add_child(under_mi_1)
 
-	var under_mat_2 := StandardMaterial3D.new()
-	under_mat_2.albedo_color = arena["island_bottom_color"]
-	under_mat_2.roughness = 0.78
-	var under_mi_2 := MeshInstance3D.new()
-	var under_m2 := CylinderMesh.new()
-	under_m2.top_radius = TILE_SPACING * 4.5
-	under_m2.bottom_radius = TILE_SPACING * 1.4
-	under_m2.height = 2.4
-	under_m2.radial_segments = 8
-	under_mi_2.mesh = under_m2
-	under_mi_2.material_override = under_mat_2
-	under_mi_2.position = Vector3(0, -2.18, 0)
-	under_mi_2.rotation_degrees = Vector3(0, 22.5, 0)
-	under_mi_2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	board_root.add_child(under_mi_2)
+	var under_cornice := MeshInstance3D.new()
+	under_cornice.mesh = _build_beveled_box_mesh(Vector3(TILE_SPACING * 9.0 + 0.82, 0.34, TILE_SPACING * 9.0 + 0.82), 0.045)
+	under_cornice.material_override = deck_low_mat
+	under_cornice.position = Vector3(0, -0.84, 0)
+	board_root.add_child(under_cornice)
 
-	# 9x9 AAA Thick Chamfered Beveled Stone/Ceramic Tiles — deep physical depression travel & crisp checker contrast!
-	var tile_w := TILE_SPACING - 0.11
-	var tile_mesh := _build_beveled_box_mesh(Vector3(tile_w, TILE_HEIGHT, tile_w), 0.056)
-	var mat_a := _make_board_pbr_mat((arena["tile_a"] as Color).lightened(0.05), 0.36, 0.06, tile_w * 0.5, 0.38, 24.0)
-	var mat_b := _make_board_pbr_mat((arena["tile_b"] as Color), 0.42, 0.05, tile_w * 0.5, 0.40, 28.0)
+	# 9x9 Honed Natural Veined Stone Slabs — warm cream travertine vs weathered mineral-veined slate!
+	var tile_w := TILE_SPACING - 0.064
+	var tile_mesh := _build_beveled_box_mesh(Vector3(tile_w, TILE_HEIGHT, tile_w), 0.044)
+	var col_a: Color = arena["tile_a"]
+	var col_b: Color = arena["tile_b"]
+	var mat_a := _make_board_pbr_mat(col_a, 0.74, 0.0, tile_w * 0.5, 0.34, 20.0, 0.0, col_a.darkened(0.28))
+	var mat_b := _make_board_pbr_mat(col_b, 0.78, 0.0, tile_w * 0.5, 0.36, 22.0, 0.0, col_b.lightened(0.26))
 	_tile_meshes.clear()
 	_tile_depressed_state.clear()
 	_tile_base_mats = [mat_a, mat_b]
@@ -629,180 +659,296 @@ func _build_board_3d() -> void:
 			tm.mesh = tile_mesh
 			tm.material_override = mat_a if (gx + gy) % 2 == 0 else mat_b
 			tm.position = Vector3((float(gx) - 4.0) * TILE_SPACING, TILE_BASE_Y, (float(gy) - 4.0) * TILE_SPACING)
-			tm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			tm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			board_root.add_child(tm)
 			_tile_meshes[Vector2i(gx, gy)] = tm
 
-	# Sculpted beveled stone border rim (vibrant jewel-toned frame matching arena theme)
-	var rim_mat := _make_board_pbr_mat((arena["rim_color"] as Color), 0.42, 0.12, 0.0, 0.0, 20.0)
-	var half_span := TILE_SPACING * 4.5 + 0.36
-	var long_len := TILE_SPACING * 9.0 + 1.05
+	# Inner Honed Stone Threshold Lip framing the 9x9 grid cleanly inside the outer curbs
+	var half_span := TILE_SPACING * 4.5 + 0.37
+	var half_lip := TILE_SPACING * 4.5 + 0.07
+	var lip_len := TILE_SPACING * 9.0 + 0.22
+	var lip_mat := _make_board_pbr_mat((arena["pillar_color"] as Color).lightened(0.10), 0.74, 0.0, 0.0, 0.0, 22.0)
+	for lspec in [
+		[Vector3(0, 0.105, -half_lip), Vector3(lip_len, 0.14, 0.12)],
+		[Vector3(0, 0.105, half_lip), Vector3(lip_len, 0.14, 0.12)],
+		[Vector3(-half_lip, 0.105, 0), Vector3(0.12, 0.14, lip_len)],
+		[Vector3(half_lip, 0.105, 0), Vector3(0.12, 0.14, lip_len)],
+	]:
+		var lmi := MeshInstance3D.new()
+		lmi.mesh = _build_beveled_box_mesh(lspec[1], 0.022)
+		lmi.material_override = lip_mat
+		lmi.position = lspec[0]
+		lmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		board_root.add_child(lmi)
 
-	var rim_specs := [
-		[Vector3(0, 0.18, -half_span), Vector3(long_len, 0.52, 0.46)],
-		[Vector3(0, 0.18, half_span), Vector3(long_len, 0.52, 0.46)],
-		[Vector3(-half_span, 0.18, 0), Vector3(0.46, 0.52, long_len)],
-		[Vector3(half_span, 0.18, 0), Vector3(0.46, 0.52, long_len)],
-	]
-	for spec in rim_specs:
-		var rm := MeshInstance3D.new()
-		rm.mesh = _build_beveled_box_mesh(spec[1], 0.055)
-		rm.material_override = rim_mat
-		rm.position = spec[0]
-		rm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		board_root.add_child(rm)
+	# 4 Monumental Carved Architectural Stone Corner Columns + Capitals + Antique-Bronze Fire Braziers!
+	var pillar_mat := _make_board_pbr_mat((arena["pillar_color"] as Color), 0.75, 0.0, 0.0, 0.0, 20.0)
+	var pillar_dark_mat := _make_board_pbr_mat((arena["pillar_color"] as Color).darkened(0.24), 0.80, 0.0, 0.0, 0.0, 22.0)
+	var bronze_mat := _make_antique_bronze_mat(Color(0.76, 0.58, 0.25), 0.44, 0.68)
+	var dark_bronze_mat := _make_antique_bronze_mat(Color(0.22, 0.18, 0.13), 0.62, 0.42)
+	var rune_gold_mat := _make_antique_bronze_mat(Color(0.88, 0.68, 0.28), 0.40, 0.74)
 
-	# Luminous Electric Arena Cornice Trim pulsing under board rim!
-	var glow_col: Color = arena["border_glow_color"]
-	var rim_glow_mat := StandardMaterial3D.new()
-	rim_glow_mat.albedo_color = glow_col
-	rim_glow_mat.metallic = 0.65
-	rim_glow_mat.roughness = 0.24
-	rim_glow_mat.emission_enabled = true
-	rim_glow_mat.emission = glow_col
-	rim_glow_mat.emission_energy_multiplier = clampf(float(arena.get("border_glow_energy", 1.5)) * 0.72, 0.85, 1.55)
-	_rim_glow_mat = rim_glow_mat
-	var glow_outer := half_span + 0.24
-	var glow_len := long_len + 0.14
-	var glow_specs := [
-		[Vector3(0, -0.05, -glow_outer), Vector3(glow_len, 0.08, 0.08)],
-		[Vector3(0, -0.05, glow_outer), Vector3(glow_len, 0.08, 0.08)],
-		[Vector3(-glow_outer, -0.05, 0), Vector3(0.08, 0.08, glow_len)],
-		[Vector3(glow_outer, -0.05, 0), Vector3(0.08, 0.08, glow_len)],
-	]
-	for gs in glow_specs:
-		var gm := MeshInstance3D.new()
-		gm.mesh = _build_beveled_box_mesh(gs[1], 0.02)
-		gm.material_override = rim_glow_mat
-		gm.position = gs[0]
-		gm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		board_root.add_child(gm)
-
-	# 4 Sculpted Stone Corner Temple Pedestals + Brushed Gold Finials + Radiant Crystal Beacons!
-	var pillar_mat := _make_board_pbr_mat((arena["pillar_color"] as Color), 0.40, 0.10, 0.0, 0.0, 22.0)
-	var gold_finial_mat := ShaderMaterial.new()
-	gold_finial_mat.shader = ACCESSORY_PBR_SHADER
-	gold_finial_mat.set_shader_parameter("albedo_color", Color(1.0, 0.82, 0.16))
-	gold_finial_mat.set_shader_parameter("material_class", 4)
-	gold_finial_mat.set_shader_parameter("pattern_scale", 130.0)
-	gold_finial_mat.set_shader_parameter("relief_strength", 0.06)
-	gold_finial_mat.set_shader_parameter("roughness_val", 0.24)
-	gold_finial_mat.set_shader_parameter("metallic_val", 0.90)
-	gold_finial_mat.set_shader_parameter("emission_strength", 0.12)
+	var ember_mat := StandardMaterial3D.new()
+	ember_mat.albedo_color = Color(0.24, 0.09, 0.03)
+	ember_mat.roughness = 0.88
+	ember_mat.emission_enabled = true
+	ember_mat.emission = Color(0.95, 0.36, 0.06)
+	ember_mat.emission_energy_multiplier = 0.38
 
 	var prop_glow_col: Color = arena["corner_glow_color"]
-	var prop_mat := StandardMaterial3D.new()
-	prop_mat.albedo_color = prop_glow_col
-	prop_mat.roughness = 0.14
-	prop_mat.metallic = 0.14
-	prop_mat.emission_enabled = true
-	prop_mat.emission = prop_glow_col
-	prop_mat.emission_energy_multiplier = 1.45
-	var prop_type: String = str(arena.get("corner_prop_type", "torch"))
+	var flame_outer_mat := StandardMaterial3D.new()
+	flame_outer_mat.albedo_color = Color(prop_glow_col.r, prop_glow_col.g, prop_glow_col.b, 0.88)
+	flame_outer_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	flame_outer_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	flame_outer_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	flame_outer_mat.albedo_color = Color(
+		minf(1.22, prop_glow_col.r * 1.16),
+		minf(1.15, prop_glow_col.g * 1.08),
+		minf(1.10, prop_glow_col.b * 0.95),
+		0.86
+	)
+
+	var flame_core_col := prop_glow_col.lerp(Color(1.0, 0.95, 0.66), 0.62)
+	var flame_core_mat := StandardMaterial3D.new()
+	flame_core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	flame_core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	flame_core_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	flame_core_mat.albedo_color = Color(
+		minf(1.30, flame_core_col.r * 1.22),
+		minf(1.26, flame_core_col.g * 1.18),
+		minf(1.18, flame_core_col.b * 1.08),
+		0.94
+	)
 
 	var corners := [
-		Vector3(-half_span - 0.18, 0.0, -half_span - 0.18),
-		Vector3(half_span + 0.18, 0.0, -half_span - 0.18),
-		Vector3(-half_span - 0.18, 0.0, half_span + 0.18),
-		Vector3(half_span + 0.18, 0.0, half_span + 0.18),
+		Vector3(-half_span - 0.14, 0.0, -half_span - 0.14),
+		Vector3(half_span + 0.14, 0.0, -half_span - 0.14),
+		Vector3(-half_span - 0.14, 0.0, half_span + 0.14),
+		Vector3(half_span + 0.14, 0.0, half_span + 0.14),
 	]
+	var col_shaft_mesh := _build_beveled_box_mesh(Vector3(0.86, 7.4, 0.86), 0.048)
+	var col_cap_hi_mesh := _build_beveled_box_mesh(Vector3(0.98, 0.24, 0.98), 0.038)
+	var col_cap_lo_mesh := _build_beveled_box_mesh(Vector3(0.92, 0.22, 0.92), 0.034)
+	var col_band_mesh := _build_beveled_box_mesh(Vector3(0.92, 0.20, 0.92), 0.030)
+
+	var flame_halo_mat := StandardMaterial3D.new()
+	flame_halo_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	flame_halo_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	flame_halo_mat.albedo_color = Color(prop_glow_col.r, prop_glow_col.g * 0.85, prop_glow_col.b * 0.5, 0.22)
+
 	for cpos in corners:
+		# 1. Architectural Carved Stone Support Column descending beneath each corner!
+		var cap_hi := MeshInstance3D.new()
+		cap_hi.mesh = col_cap_hi_mesh
+		cap_hi.material_override = pillar_mat
+		cap_hi.position = cpos + Vector3(0, -0.22, 0)
+		board_root.add_child(cap_hi)
+
+		var cap_lo := MeshInstance3D.new()
+		cap_lo.mesh = col_cap_lo_mesh
+		cap_lo.material_override = pillar_dark_mat
+		cap_lo.position = cpos + Vector3(0, -0.45, 0)
+		board_root.add_child(cap_lo)
+
+		var shaft := MeshInstance3D.new()
+		shaft.mesh = col_shaft_mesh
+		shaft.material_override = pillar_mat
+		shaft.position = cpos + Vector3(0, -4.22, 0)
+		board_root.add_child(shaft)
+
+		for by in [-2.15, -3.55]:
+			var band := MeshInstance3D.new()
+			band.mesh = col_band_mesh
+			band.material_override = pillar_dark_mat
+			band.position = cpos + Vector3(0, float(by), 0)
+			board_root.add_child(band)
+
+		# Prominent engraved dark-bronze & antique-gold runic inset plaques on front (+Z/-Z) and outer (+X/-X) column faces
+		var sx_sign := 1.0 if cpos.x > 0.0 else -1.0
+		var sz_sign := 1.0 if cpos.z > 0.0 else -1.0
+		for face_dir in [Vector3(0, 0, sz_sign), Vector3(sx_sign, 0, 0)]:
+			var plaque_holder := Node3D.new()
+			plaque_holder.position = cpos + Vector3(0, -1.32, 0) + face_dir * 0.425
+			if absf(face_dir.x) > 0.5:
+				plaque_holder.rotation_degrees.y = 90.0 if face_dir.x > 0.0 else -90.0
+			elif face_dir.z < 0.0:
+				plaque_holder.rotation_degrees.y = 180.0
+			board_root.add_child(plaque_holder)
+
+			var p_frame := MeshInstance3D.new()
+			p_frame.mesh = _build_beveled_box_mesh(Vector3(0.46, 1.38, 0.052), 0.016)
+			p_frame.material_override = bronze_mat
+			plaque_holder.add_child(p_frame)
+
+			var p_back := MeshInstance3D.new()
+			p_back.mesh = BoxMesh.new()
+			(p_back.mesh as BoxMesh).size = Vector3(0.34, 1.24, 0.060)
+			p_back.material_override = dark_bronze_mat
+			plaque_holder.add_child(p_back)
+
+			for ry in [-0.42, -0.21, 0.0, 0.21, 0.42]:
+				var rune := MeshInstance3D.new()
+				rune.mesh = BoxMesh.new()
+				(rune.mesh as BoxMesh).size = Vector3(0.20, 0.068, 0.072)
+				rune.material_override = rune_gold_mat
+				rune.position = Vector3(0.0, float(ry), 0.0)
+				rune.rotation_degrees.z = 26.0 if int(roundf(float(ry) * 100.0)) % 2 == 0 else -26.0
+				plaque_holder.add_child(rune)
+
+		# 2. Square Carved Stone Corner Capital Plinth + Recessed Stone Seat
 		var plinth := MeshInstance3D.new()
-		plinth.mesh = _build_beveled_box_mesh(Vector3(0.62, 0.78, 0.62), 0.055)
+		plinth.mesh = _build_beveled_box_mesh(Vector3(0.84, 0.68, 0.84), 0.052)
 		plinth.material_override = pillar_mat
-		plinth.position = cpos + Vector3(0, 0.34, 0)
+		plinth.position = cpos + Vector3(0, 0.28, 0)
 		board_root.add_child(plinth)
 
-		var gold_cap := MeshInstance3D.new()
-		gold_cap.mesh = _build_beveled_box_mesh(Vector3(0.54, 0.12, 0.54), 0.03)
-		gold_cap.material_override = gold_finial_mat
-		gold_cap.position = cpos + Vector3(0, 0.77, 0)
-		board_root.add_child(gold_cap)
+		var inset_seat := MeshInstance3D.new()
+		inset_seat.mesh = _build_beveled_box_mesh(Vector3(0.62, 0.07, 0.62), 0.020)
+		inset_seat.material_override = pillar_dark_mat
+		inset_seat.position = cpos + Vector3(0, 0.63, 0)
+		board_root.add_child(inset_seat)
 
-		var topper := MeshInstance3D.new()
-		if prop_type == "ice_crystal":
-			var icm := PrismMesh.new()
-			icm.size = Vector3(0.32, 0.52, 0.32)
-			topper.mesh = icm
-			topper.position = cpos + Vector3(0, 1.06, 0)
-		elif prop_type == "neon_beacon":
-			var nbm := CylinderMesh.new()
-			nbm.top_radius = 0.11
-			nbm.bottom_radius = 0.13
-			nbm.height = 0.44
-			nbm.radial_segments = 8
-			topper.mesh = nbm
-			topper.position = cpos + Vector3(0, 1.04, 0)
-		else:
-			var fm := SphereMesh.new()
-			fm.radius = 0.15
-			fm.height = 0.30
-			fm.radial_segments = 16
-			topper.mesh = fm
-			topper.position = cpos + Vector3(0, 0.98, 0)
-		topper.material_override = prop_mat
-		topper.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		board_root.add_child(topper)
-		torch_flames.append(topper)
+		# 3. Sculpted Antique-Bronze Brazier Bowl + Ember Bed + Visible Multi-Tongue Contained Warm Fire
+		var b_foot := MeshInstance3D.new()
+		var b_foot_m := CylinderMesh.new()
+		b_foot_m.top_radius = 0.16
+		b_foot_m.bottom_radius = 0.21
+		b_foot_m.height = 0.09
+		b_foot_m.radial_segments = 16
+		b_foot.mesh = b_foot_m
+		b_foot.material_override = bronze_mat
+		b_foot.position = cpos + Vector3(0, 0.69, 0)
+		board_root.add_child(b_foot)
+
+		var b_bowl := MeshInstance3D.new()
+		var b_bowl_m := CylinderMesh.new()
+		b_bowl_m.top_radius = 0.30
+		b_bowl_m.bottom_radius = 0.16
+		b_bowl_m.height = 0.18
+		b_bowl_m.radial_segments = 18
+		b_bowl.mesh = b_bowl_m
+		b_bowl.material_override = bronze_mat
+		b_bowl.position = cpos + Vector3(0, 0.81, 0)
+		board_root.add_child(b_bowl)
+
+		var b_rim := MeshInstance3D.new()
+		var b_rim_m := TorusMesh.new()
+		b_rim_m.inner_radius = 0.24
+		b_rim_m.outer_radius = 0.315
+		b_rim_m.rings = 18
+		b_rim_m.ring_segments = 10
+		b_rim.mesh = b_rim_m
+		b_rim.material_override = bronze_mat
+		b_rim.position = cpos + Vector3(0, 0.90, 0)
+		b_rim.scale = Vector3(1.0, 0.44, 1.0)
+		board_root.add_child(b_rim)
+
+		var embers := MeshInstance3D.new()
+		var emb_m := CylinderMesh.new()
+		emb_m.top_radius = 0.24
+		emb_m.bottom_radius = 0.21
+		emb_m.height = 0.04
+		emb_m.radial_segments = 14
+		embers.mesh = emb_m
+		embers.material_override = ember_mat
+		embers.position = cpos + Vector3(0, 0.89, 0)
+		embers.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		board_root.add_child(embers)
+
+		var flame_holder := Node3D.new()
+		flame_holder.position = cpos + Vector3(0, 0.90, 0)
+		# Tilt front-row flames slightly toward camera screen-up (-Z) so ALL 4 corners read as upright fire tongues!
+		if cpos.z > 0.0:
+			flame_holder.rotation_degrees.x = -24.0
+		board_root.add_child(flame_holder)
+		torch_flames.append(flame_holder)
+
+		var halo_mi := MeshInstance3D.new()
+		var halo_m := SphereMesh.new()
+		halo_m.radius = 0.30
+		halo_m.height = 0.56
+		halo_m.radial_segments = 12
+		halo_m.rings = 8
+		halo_mi.mesh = halo_m
+		halo_mi.material_override = flame_halo_mat
+		halo_mi.position = Vector3(0, 0.22, 0)
+		halo_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		flame_holder.add_child(halo_mi)
+
+		var main_cone := MeshInstance3D.new()
+		var mc_m := CylinderMesh.new()
+		mc_m.top_radius = 0.014
+		mc_m.bottom_radius = 0.19
+		mc_m.height = 0.54
+		mc_m.radial_segments = 12
+		main_cone.mesh = mc_m
+		main_cone.material_override = flame_outer_mat
+		main_cone.position = Vector3(0, 0.26, 0)
+		main_cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		flame_holder.add_child(main_cone)
+
+		for tongue_spec in [
+			[Vector3(-0.09, 0.19, 0.04), Vector3(10.0, 0.0, 18.0), 0.76],
+			[Vector3(0.09, 0.18, -0.04), Vector3(-10.0, 0.0, -17.0), 0.74],
+			[Vector3(0.02, 0.20, 0.09), Vector3(16.0, 0.0, -6.0), 0.70],
+			[Vector3(-0.02, 0.19, -0.09), Vector3(-18.0, 0.0, 7.0), 0.72],
+		]:
+			var tg := MeshInstance3D.new()
+			tg.mesh = mc_m
+			tg.material_override = flame_outer_mat
+			tg.position = tongue_spec[0]
+			tg.rotation_degrees = tongue_spec[1]
+			var tsc: float = float(tongue_spec[2])
+			tg.scale = Vector3(tsc, tsc, tsc)
+			tg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			flame_holder.add_child(tg)
+
+		var core_cone := MeshInstance3D.new()
+		var cc_m := CylinderMesh.new()
+		cc_m.top_radius = 0.012
+		cc_m.bottom_radius = 0.125
+		cc_m.height = 0.38
+		cc_m.radial_segments = 10
+		core_cone.mesh = cc_m
+		core_cone.material_override = flame_core_mat
+		core_cone.position = Vector3(0, 0.19, 0)
+		core_cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		flame_holder.add_child(core_cone)
+
+		# 3 tiny warm rising fire sparks above each brazier bowl
+		var spark_m := SphereMesh.new()
+		spark_m.radius = 0.024
+		spark_m.height = 0.048
+		for sp_off in [Vector3(-0.07, 0.44, -0.03), Vector3(0.06, 0.52, 0.02), Vector3(0.0, 0.58, -0.04)]:
+			var spk := MeshInstance3D.new()
+			spk.mesh = spark_m
+			spk.material_override = flame_core_mat
+			spk.position = sp_off
+			spk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			flame_holder.add_child(spk)
 
 		var light := OmniLight3D.new()
 		light.light_color = arena["corner_light_color"]
-		light.light_energy = clampf(float(arena["corner_light_energy"]) * 0.78, 0.55, 1.15)
-		light.omni_range = 5.4
-		light.position = cpos + Vector3(0, 1.25, 0)
+		light.light_energy = clampf(float(arena["corner_light_energy"]), 0.30, 0.52)
+		light.omni_range = 3.8
+		light.position = cpos + Vector3(0, 1.18, 0)
 		board_root.add_child(light)
 		_corner_lights.append(light)
 
 	_build_arena_decor_3d(half_span, arena)
 
-	# Frame camera so the full 9x9 board + corner props sit cleanly between top and bottom HUD
-	_cam_base_pos = Vector3(0.0, 18.2, 13.4)
+	# Frame camera so the 9x9 board, 4 corner braziers, front stone columns & surrounding world islands breathe harmoniously!
+	_cam_base_pos = Vector3(0.0, 18.6, 14.1)
+	_cam_base_look = Vector3(0.0, -0.42, 0.74)
 	camera.position = _cam_base_pos
-	camera.fov = 37.0
-	camera.look_at(Vector3(0.0, -0.35, 0.85), Vector3.UP)
+	camera.fov = 38.0
+	camera.look_at(_cam_base_look, Vector3.UP)
 
-func _build_arena_decor_3d(half_span: float, arena: Dictionary) -> void:
-	# Clean, uncluttered board silhouette: NO floating side islands or distracting flank props —
-	# the crisp full-screen arena world backdrop + ArenaWeather3D particles carry the atmosphere!
-	var aid: String = ArenaCatalog.normalize_arena_id(str(arena["id"]))
+func _build_arena_decor_3d(_half_span: float, _arena: Dictionary) -> void:
+	# Pure architectural stone silhouette: ZERO floating side islands, ZERO neon under-rings or lava bars!
 	var decor_root := Node3D.new()
 	decor_root.name = "ArenaDecorRoot"
 	board_root.add_child(decor_root)
-
-	if aid == "mont_volcanique":
-		# Subtle integrated lava glow veins directly under the main board edges
-		var lava_mat := StandardMaterial3D.new()
-		lava_mat.albedo_color = Color(1.0, 0.42, 0.06)
-		lava_mat.emission_enabled = true
-		lava_mat.emission = Color(1.0, 0.34, 0.04)
-		lava_mat.emission_energy_multiplier = 1.6
-		for sx in [-1.0, 1.0]:
-			var lv := MeshInstance3D.new()
-			var lvm := BoxMesh.new()
-			lvm.size = Vector3(0.14, 0.14, TILE_SPACING * 5.6)
-			lv.mesh = lvm
-			lv.material_override = lava_mat
-			lv.position = Vector3(sx * (half_span + 0.30), -0.52, 0.0)
-			lv.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			decor_root.add_child(lv)
-	elif aid == "arene_galactique":
-		# Sleek orbital energy halo hugging the main board underside (zero floating rocks)
-		var ring_mat := StandardMaterial3D.new()
-		ring_mat.albedo_color = Color(0.24, 0.78, 1.0)
-		ring_mat.emission_enabled = true
-		ring_mat.emission = Color(0.22, 0.72, 1.0)
-		ring_mat.emission_energy_multiplier = 1.45
-		var ring := MeshInstance3D.new()
-		var tm := TorusMesh.new()
-		tm.inner_radius = half_span + 0.95
-		tm.outer_radius = half_span + 1.10
-		tm.rings = 40
-		tm.ring_segments = 12
-		ring.mesh = tm
-		ring.material_override = ring_mat
-		ring.position = Vector3(0, -0.72, 0)
-		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		decor_root.add_child(ring)
 
 func _build_sky_backdrop_3d() -> void:
 	var bp: String = str(_active_arena.get("backdrop_path", "res://assets/ui/bg_arena_sky.jpg"))
@@ -813,16 +959,16 @@ func _build_sky_backdrop_3d() -> void:
 	var tex: Texture2D = load(bp)
 	if tex == null:
 		return
+	_sky_backdrop_tex_aspect = float(maxi(1, tex.get_width())) / float(maxi(1, tex.get_height()))
 	var quad := QuadMesh.new()
 	quad.size = Vector2(1.0, 1.0)
 	var mat := ShaderMaterial.new()
 	mat.shader = ARENA_WORLD_BLUR_SHADER
 	mat.set_shader_parameter("backdrop_tex", tex)
-	mat.set_shader_parameter("tint_color", _active_arena.get("backdrop_tint", Color(0.95, 0.93, 1.0, 1.0)))
-	# Subtle optical bokeh blur detaching the distant world cleanly from the tack-sharp 9x9 arena!
-	mat.set_shader_parameter("blur_radius", 0.0044)
-	mat.set_shader_parameter("vignette_strength", 0.12)
-	mat.set_shader_parameter("sat_boost", 0.95)
+	mat.set_shader_parameter("tint_color", _active_arena.get("backdrop_tint", Color(1.0, 1.0, 1.0, 1.0)))
+	mat.set_shader_parameter("blur_radius", 0.00035)
+	mat.set_shader_parameter("vignette_strength", 0.07)
+	mat.set_shader_parameter("sat_boost", float(_active_arena.get("backdrop_sat", 0.98)))
 
 	_sky_backdrop_quad = MeshInstance3D.new()
 	_sky_backdrop_quad.name = "SkyBackdropQuad"
@@ -831,6 +977,7 @@ func _build_sky_backdrop_3d() -> void:
 	_sky_backdrop_quad.position = Vector3(0.0, 0.0, -85.0)
 	_sky_backdrop_quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	camera.add_child(_sky_backdrop_quad)
+	_sky_backdrop_last_vp = Vector2.ZERO
 	_update_sky_backdrop_scale()
 
 func _update_sky_backdrop_scale() -> void:
@@ -844,14 +991,14 @@ func _update_sky_backdrop_scale() -> void:
 	var frustum_h := 2.0 * dist * tan(deg_to_rad(camera.fov * 0.5))
 	var vp_aspect := vp_size.x / vp_size.y
 	var frustum_w := frustum_h * vp_aspect
-	var tex_aspect := 1376.0 / 768.0
+	var tex_aspect := maxf(1.2, _sky_backdrop_tex_aspect)
 	var quad_w: float
 	var quad_h: float
 	if vp_aspect >= tex_aspect:
-		quad_w = frustum_w * 1.04
+		quad_w = frustum_w * 1.03
 		quad_h = quad_w / tex_aspect
 	else:
-		quad_h = frustum_h * 1.04
+		quad_h = frustum_h * 1.03
 		quad_w = quad_h * tex_aspect
 	_sky_backdrop_quad.scale = Vector3(quad_w, quad_h, 1.0)
 
@@ -863,148 +1010,67 @@ func _add_goal_edge_strips() -> void:
 	board_root.add_child(_goal_camps_root)
 	_goal_camp_pulse_mats.clear()
 
-	# Reset all 81 beveled stone tiles to their base arena materials before coloring Victory Camp rows directly!
+	# Reset all 81 stone slabs to their base veined stone materials (leaving 4 corner slabs neutral in 4-side mode!)
 	if _tile_base_mats.size() >= 2:
 		for gkey in _tile_meshes:
 			var coord: Vector2i = gkey
 			var tmi: MeshInstance3D = _tile_meshes[gkey]
 			tmi.material_override = _tile_base_mats[(coord.x + coord.y) % 2]
 
-	var half_span := TILE_SPACING * 4.5 + 0.36
-	var half_inner := TILE_SPACING * 4.5 + 0.08
-	var strip_len := TILE_SPACING * 8.85
-	var tile_w := TILE_SPACING - 0.11
+	var half_span := TILE_SPACING * 4.5 + 0.37
+	var strip_len := TILE_SPACING * 8.66
+	var tile_w := TILE_SPACING - 0.10
 	var is_same_camp := (logic.team_mode == "2v2_camp")
 	var has_four_sides := (logic.players.size() > 2) and not is_same_camp
 	var built_sides: Dictionary = {}
 
-	# Shared brushed cast-gold architectural trim for Nintendo Mario Party luxury!
-	var gold_trim_mat := ShaderMaterial.new()
-	gold_trim_mat.shader = ACCESSORY_PBR_SHADER
-	gold_trim_mat.set_shader_parameter("albedo_color", Color(0.96, 0.76, 0.20))
-	gold_trim_mat.set_shader_parameter("material_class", 4)
-	gold_trim_mat.set_shader_parameter("pattern_scale", 135.0)
-	gold_trim_mat.set_shader_parameter("relief_strength", 0.06)
-	gold_trim_mat.set_shader_parameter("roughness_val", 0.28)
-	gold_trim_mat.set_shader_parameter("metallic_val", 0.88)
-
-	var chevron_mat := ShaderMaterial.new()
-	chevron_mat.shader = ACCESSORY_PBR_SHADER
-	chevron_mat.set_shader_parameter("albedo_color", Color(0.96, 0.94, 0.88))
-	chevron_mat.set_shader_parameter("material_class", 2)
-	chevron_mat.set_shader_parameter("pattern_scale", 120.0)
-	chevron_mat.set_shader_parameter("relief_strength", 0.04)
-	chevron_mat.set_shader_parameter("roughness_val", 0.40)
-	chevron_mat.set_shader_parameter("metallic_val", 0.12)
-	chevron_mat.set_shader_parameter("emission_strength", 0.12)
+	var bronze_mat := _make_antique_bronze_mat(Color(0.76, 0.58, 0.25), 0.44, 0.68)
+	var dark_bronze_mat := _make_antique_bronze_mat(Color(0.22, 0.18, 0.13), 0.62, 0.42)
 
 	for pl in logic.players:
 		var pid: int = int(pl["id"])
-		var col: Color = pl.get("team_color", pl["color"]) if is_same_camp else pl["color"]
-		var deep_col := col.darkened(0.20)
+		var raw_col: Color = pl.get("team_color", pl["color"]) if is_same_camp else pl["color"]
+		# Harmonize saturated team colors into natural matte mineral-pigmented architectural stone!
+		var stone_col := raw_col.lerp(Color(0.56, 0.53, 0.48), 0.22)
 		var is_y_goal: bool = (str(pl["goal_axis"]) == "y")
 		var gval: int = int(pl["goal_val"])
 		var dir_sign: float = 1.0 if gval == 8 else -1.0
 		var side_key := "%s_%d" % [str(pl["goal_axis"]), gval]
 
-		# Always draw each player's subtle home-pad ring on their starting tile
+		# Subtle home-pad inlay ring on starting tile
 		var sp_world := grid_to_world(pl["start_pos"])
 		var sp_ring := MeshInstance3D.new()
 		var sp_tm := TorusMesh.new()
-		sp_tm.inner_radius = 0.30
-		sp_tm.outer_radius = 0.36
+		sp_tm.inner_radius = 0.29
+		sp_tm.outer_radius = 0.34
 		var sp_mat := StandardMaterial3D.new()
-		sp_mat.albedo_color = Color(col.r, col.g, col.b, 0.48 if is_same_camp else 0.38)
+		sp_mat.albedo_color = Color(raw_col.r, raw_col.g, raw_col.b, 0.32 if is_same_camp else 0.24)
 		sp_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		sp_mat.roughness = 0.65
 		sp_ring.mesh = sp_tm
 		sp_ring.material_override = sp_mat
-		sp_ring.position = Vector3(sp_world.x, 0.116, sp_world.z)
-		sp_ring.scale = Vector3(1.0, 0.22, 1.0)
+		sp_ring.position = Vector3(sp_world.x, 0.115, sp_world.z)
+		sp_ring.scale = Vector3(1.0, 0.20, 1.0)
 		sp_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_goal_camps_root.add_child(sp_ring)
 
-		# In 2v2 Même Camp, both teammates share ONE unified goal side (ONLY 2 colored borders on the board!)
 		if built_sides.has(side_key):
 			_goal_camp_pulse_mats[pid] = built_sides[side_key]
 			continue
 
-		# 1. Vibrant Sculpted PBR Victory Bastion + Vivid Beveled Goal Tiles!
-		var bastion_mat := _make_board_pbr_mat(col.darkened(0.06), 0.36, 0.08, 0.0, 0.0, 26.0, 0.14)
-		var rail_mat := _make_board_pbr_mat(col.lightened(0.10), 0.28, 0.14, 0.0, 0.0, 30.0, 0.42)
-		var tile_camp_a := _make_board_pbr_mat(col.lightened(0.04), 0.34, 0.06, tile_w * 0.5, 0.32, 24.0, 0.18)
-		var tile_camp_b := _make_board_pbr_mat(col.darkened(0.08), 0.38, 0.05, tile_w * 0.5, 0.34, 28.0, 0.12)
+		# 1. Matte Pigmented Architectural Stone Materials (ZERO plastic gloss, ZERO permanent tile emission!)
+		var curb_stone_mat := _make_board_pbr_mat(stone_col.darkened(0.06), 0.75, 0.0, 0.0, 0.0, 22.0, 0.0, stone_col.darkened(0.28))
+		var tile_camp_a := _make_board_pbr_mat(stone_col.lightened(0.03), 0.74, 0.0, tile_w * 0.5, 0.36, 20.0, 0.0, stone_col.darkened(0.22))
+		var tile_camp_b := _make_board_pbr_mat(stone_col.darkened(0.05), 0.76, 0.0, tile_w * 0.5, 0.38, 22.0, 0.0, stone_col.lightened(0.18))
 
-		var mats_entry := [rail_mat, tile_camp_a, tile_camp_b]
+		var mats_entry := [curb_stone_mat, tile_camp_a, tile_camp_b]
 		_goal_camp_pulse_mats[pid] = mats_entry
 		built_sides[side_key] = mats_entry
 
-		# 2. Full-side Beveled Stone Victory Bastion + Sculpted Hero Finish Rail + Brushed Gold Threshold Trim
-		var bastion_sz := Vector3(strip_len, 0.54, 0.48) if is_y_goal else Vector3(0.48, 0.54, strip_len)
-		var bastion_mi := MeshInstance3D.new()
-		bastion_mi.mesh = _build_beveled_box_mesh(bastion_sz, 0.055)
-		bastion_mi.material_override = bastion_mat
-		bastion_mi.position = Vector3(0, 0.21, dir_sign * half_span) if is_y_goal else Vector3(dir_sign * half_span, 0.21, 0)
-		_goal_camps_root.add_child(bastion_mi)
+		# 2. 3 Segmented Matte Painted-Stone Curb Slabs + Antique-Bronze Center Handle & Clasp
+		_build_curb_side_with_bronze_handle(_goal_camps_root, curb_stone_mat, bronze_mat, dark_bronze_mat, is_y_goal, dir_sign, half_span, strip_len)
 
-		var rail_sz := Vector3(strip_len - 0.14, 0.12, 0.20) if is_y_goal else Vector3(0.20, 0.12, strip_len - 0.14)
-		var rail_mi := MeshInstance3D.new()
-		rail_mi.mesh = _build_beveled_box_mesh(rail_sz, 0.028)
-		rail_mi.material_override = rail_mat
-		rail_mi.position = Vector3(0, 0.52, dir_sign * (half_span - 0.06)) if is_y_goal else Vector3(dir_sign * (half_span - 0.06), 0.52, 0)
-		_goal_camps_root.add_child(rail_mi)
-
-		var thresh_sz := Vector3(strip_len, 0.055, 0.11) if is_y_goal else Vector3(0.11, 0.055, strip_len)
-		var thresh_mi := MeshInstance3D.new()
-		thresh_mi.mesh = _build_beveled_box_mesh(thresh_sz, 0.018)
-		thresh_mi.material_override = gold_trim_mat
-		thresh_mi.position = Vector3(0, 0.132, dir_sign * half_inner) if is_y_goal else Vector3(dir_sign * half_inner, 0.132, 0)
-		thresh_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_goal_camps_root.add_child(thresh_mi)
-
-		# 3. Sculpted Nintendo Victory Archway with Brushed Gold Crossbar + Avatar Crest positioned cleanly OUTSIDE the rim!
-		var gate_root := Node3D.new()
-		if is_y_goal:
-			gate_root.position = Vector3(0, 0.48, dir_sign * (half_span + 0.10))
-		else:
-			gate_root.position = Vector3(dir_sign * (half_span + 0.10), 0.48, 0)
-			gate_root.rotation_degrees.y = 90.0
-		_goal_camps_root.add_child(gate_root)
-
-		var post_m := CylinderMesh.new()
-		post_m.top_radius = 0.095
-		post_m.bottom_radius = 0.125
-		post_m.height = 0.56
-		post_m.radial_segments = 14
-		for px in [-0.88, 0.88]:
-			var post := MeshInstance3D.new()
-			post.mesh = post_m
-			post.material_override = bastion_mat
-			post.position = Vector3(px, 0.26, 0)
-			gate_root.add_child(post)
-		var crossbar := MeshInstance3D.new()
-		crossbar.mesh = _build_beveled_box_mesh(Vector3(2.04, 0.14, 0.20), 0.032)
-		crossbar.material_override = gold_trim_mat
-		crossbar.position = Vector3(0, 0.56, 0)
-		gate_root.add_child(crossbar)
-
-		# Architectural Team Crystal Crest on the Victory Crossbar (ZERO character image before real arrival!)
-		var gem_mat := StandardMaterial3D.new()
-		gem_mat.albedo_color = col.lightened(0.18)
-		gem_mat.roughness = 0.16
-		gem_mat.metallic = 0.35
-		gem_mat.emission_enabled = true
-		gem_mat.emission = col
-		gem_mat.emission_energy_multiplier = 1.25
-		var gem := MeshInstance3D.new()
-		var gm_box := _build_beveled_box_mesh(Vector3(0.24, 0.24, 0.12), 0.04)
-		gem.mesh = gm_box
-		gem.material_override = gem_mat
-		gem.position = Vector3(0, 0.72, 0.0)
-		gem.rotation_degrees = Vector3(0, 0, 45.0)
-		gem.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		gate_root.add_child(gem)
-
-		# 4. Directly color the ACTUAL 3D Beveled Stone Goal-Row Tiles (preserves carved stone grooves, veining & shadows!)
+		# 3. Color the 7 Goal-Row Stone Slabs (1..7 in 4-side mode -> 4 corner tiles stay neutral travertine!)
 		var start_idx := 1 if has_four_sides else 0
 		var end_idx := 7 if has_four_sides else 8
 		for idx in range(start_idx, end_idx + 1):
@@ -1013,55 +1079,61 @@ func _add_goal_edge_strips() -> void:
 				var tmi: MeshInstance3D = _tile_meshes[gtile]
 				tmi.material_override = tile_camp_a if ((gtile.x + gtile.y) % 2 == 0) else tile_camp_b
 
-		if has_four_sides:
-			var inner_bar_sz := Vector3(TILE_SPACING - 0.20, 0.032, 0.11) if is_y_goal else Vector3(0.11, 0.032, TILE_SPACING - 0.20)
-			var inner_bar_m := _build_beveled_box_mesh(inner_bar_sz, 0.012)
-			for c_idx in [0, 8]:
-				var ctile := Vector2i(c_idx, gval) if is_y_goal else Vector2i(gval, c_idx)
-				var cw_pos := grid_to_world(ctile)
-				var cbar := MeshInstance3D.new()
-				cbar.mesh = inner_bar_m
-				cbar.material_override = rail_mat
-				if is_y_goal:
-					cbar.position = Vector3(cw_pos.x, 0.122 + float(pid) * 0.001, cw_pos.z + dir_sign * 0.40)
-				else:
-					cbar.position = Vector3(cw_pos.x + dir_sign * 0.40, 0.122 + float(pid) * 0.001, cw_pos.z)
-				cbar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				_goal_camps_root.add_child(cbar)
+		# 4. Crisp Inlaid Directional Chevrons across EVERY Goal Slab (all 7 slabs in 4-side mode!)
+		var chev_tint := Color(0.97, 0.96, 0.94).lerp(raw_col.lightened(0.55), 0.32)
+		var chev_mat := StandardMaterial3D.new()
+		chev_mat.albedo_color = chev_tint
+		chev_mat.roughness = 0.48
+		chev_mat.metallic = 0.05
+		chev_mat.emission_enabled = true
+		chev_mat.emission = chev_tint
+		chev_mat.emission_energy_multiplier = 0.24
 
-		# 5. 5 Sculpted Inlaid Satin Ivory-Gold Directional Chevrons pointing into this Victory Camp!
-		var wing_m := _build_beveled_box_mesh(Vector3(0.26, 0.030, 0.078), 0.012)
+		var wing_m := _build_beveled_box_mesh(Vector3(0.25, 0.026, 0.074), 0.010)
 		var yaw_deg := 0.0
 		if is_y_goal:
 			yaw_deg = 0.0 if gval == 8 else 180.0
 		else:
 			yaw_deg = 90.0 if gval == 8 else -90.0
 
-		for ch_idx in [-3, -1, 0, 1, 3]:
+		var chev_start := -3 if has_four_sides else -4
+		var chev_end := 3 if has_four_sides else 4
+		for ch_idx in range(chev_start, chev_end + 1):
 			var chev := Node3D.new()
 			var lateral := float(ch_idx) * TILE_SPACING
 			if is_y_goal:
-				chev.position = Vector3(lateral, 0.124, (float(gval) - 4.0) * TILE_SPACING - dir_sign * 0.06)
+				chev.position = Vector3(lateral, 0.121, (float(gval) - 4.0) * TILE_SPACING - dir_sign * 0.04)
 			else:
-				chev.position = Vector3((float(gval) - 4.0) * TILE_SPACING - dir_sign * 0.06, 0.124, lateral)
+				chev.position = Vector3((float(gval) - 4.0) * TILE_SPACING - dir_sign * 0.04, 0.121, lateral)
 			chev.rotation_degrees.y = yaw_deg
 			_goal_camps_root.add_child(chev)
 
 			var wl := MeshInstance3D.new()
 			wl.mesh = wing_m
-			wl.material_override = chevron_mat
-			wl.position = Vector3(-0.082, 0, 0)
+			wl.material_override = chev_mat
+			wl.position = Vector3(-0.080, 0, 0)
 			wl.rotation_degrees.y = -36.0
 			wl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			chev.add_child(wl)
 
 			var wr := MeshInstance3D.new()
 			wr.mesh = wing_m
-			wr.material_override = chevron_mat
-			wr.position = Vector3(0.082, 0, 0)
+			wr.material_override = chev_mat
+			wr.position = Vector3(0.080, 0, 0)
 			wr.rotation_degrees.y = 36.0
 			wr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			chev.add_child(wr)
+
+	# 5. Build neutral carved stone 3-segment curbs + antique-bronze handles on any non-goal sides (1v1 / 2v2 Même Camp)
+	var neutral_curb_mat := _make_board_pbr_mat((_active_arena["rim_color"] as Color), 0.76, 0.0, 0.0, 0.0, 20.0)
+	for side_def in [
+		["y_0", true, -1.0],
+		["y_8", true, 1.0],
+		["x_0", false, -1.0],
+		["x_8", false, 1.0],
+	]:
+		if not built_sides.has(str(side_def[0])):
+			_build_curb_side_with_bronze_handle(_goal_camps_root, neutral_curb_mat, bronze_mat, dark_bronze_mat, bool(side_def[1]), float(side_def[2]), half_span, strip_len)
 
 func _start_match() -> void:
 	var is_online := (OnlineMultiplayer != null and OnlineMultiplayer.is_online_match)
@@ -1745,11 +1817,11 @@ func _process(delta: float) -> void:
 			if _match_point_spotlight != null:
 				_match_point_spotlight.visible = false
 
-	# Animate gifts & revealed power-ups (bob + spin)
+	# Animate gifts & revealed power-ups (restrained float so crates stay grounded over their shadows)
 	for gpos in gift_nodes:
 		var gn: Node3D = gift_nodes[gpos]
-		gn.rotation.y += delta * 1.8
-		gn.position.y = 0.42 + 0.08 * sin(anim_time * 3.4 + float(gpos.x + gpos.y))
+		gn.rotation.y += delta * 1.4
+		gn.position.y = 0.36 + 0.045 * sin(anim_time * 2.8 + float(gpos.x + gpos.y))
 
 	# Animate blackhole traps (swirl)
 	for tpos in trap_nodes:
@@ -1782,8 +1854,8 @@ func _process(delta: float) -> void:
 	for h in highlights_root.get_children():
 		h.scale = Vector3(hi_pulse, 1.0, hi_pulse)
 
-	# Pulse active player's Victory Camp stone tiles & rail gently (deep rich pigment, zero neon washout!)
-	var camp_pulse := 0.5 * (1.0 + sin(anim_time * 4.2))
+	# Keep goal camp stone matte — ultra-subtle breathing only on active player's goal row!
+	var camp_pulse := 0.5 * (1.0 + sin(anim_time * 3.4))
 	for pid in _goal_camp_pulse_mats:
 		var mats: Array = _goal_camp_pulse_mats[pid]
 		var is_cur := (int(pid) == current_player_id)
@@ -1791,9 +1863,9 @@ func _process(delta: float) -> void:
 			var r_mat: ShaderMaterial = mats[0]
 			var ta_mat: ShaderMaterial = mats[1]
 			var tb_mat: ShaderMaterial = mats[2]
-			r_mat.set_shader_parameter("emission_strength", (0.10 + 0.08 * camp_pulse) if is_cur else 0.04)
-			ta_mat.set_shader_parameter("emission_strength", (0.06 + 0.06 * camp_pulse) if is_cur else 0.02)
-			tb_mat.set_shader_parameter("emission_strength", (0.04 + 0.05 * camp_pulse) if is_cur else 0.015)
+			r_mat.set_shader_parameter("emission_strength", (0.015 + 0.025 * camp_pulse) if is_cur else 0.0)
+			ta_mat.set_shader_parameter("emission_strength", (0.015 + 0.025 * camp_pulse) if is_cur else 0.0)
+			tb_mat.set_shader_parameter("emission_strength", (0.010 + 0.020 * camp_pulse) if is_cur else 0.0)
 
 	# Update Rivalry Broadcast Dialogue Banner & tiny 3D speaking indicator
 	_update_dialogue_system(delta)
@@ -1859,7 +1931,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var pl := logic.players[current_player_id]
 
-	# Keyboard shortcuts (always supported alongside touch!)
+	# Keyboard shortcuts (always supported alongside touch — AZERTY & QWERTY safe!)
+	if action_mode != ActionMode.MOVE and event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_Q or event.physical_keycode == KEY_Q or event.keycode == KEY_B:
+			_set_action_mode(ActionMode.MOVE)
+			return
 	if event.is_action_pressed("move_up"):
 		_try_direction_move(Vector2i(0, -1))
 		return
@@ -1882,8 +1958,20 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("rotate_wall"):
 		if action_mode == ActionMode.WALL or action_mode == ActionMode.POWER_LASER_WALL:
 			_toggle_wall_orientation()
+		elif (pl["powers"] as Array).size() >= 1:
+			_on_power_slot_clicked(0)
 		return
-	elif event.is_action_pressed("toggle_emotes"):
+	elif event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_1 or event.physical_keycode == KEY_1:
+			if (pl["powers"] as Array).size() >= 1:
+				_on_power_slot_clicked(0)
+				return
+		elif event.keycode == KEY_2 or event.physical_keycode == KEY_2 or event.keycode == KEY_F or event.physical_keycode == KEY_F:
+			if (pl["powers"] as Array).size() >= 2:
+				_on_power_slot_clicked(1)
+				return
+	if event.is_action_pressed("toggle_emotes"):
+		_rebuild_emotes_popup()
 		emotes_popup.visible = not emotes_popup.visible
 		AudioManager.play_sfx("click")
 		return
@@ -3869,71 +3957,99 @@ func _spawn_wall_visual(wx: int, wy: int, horizontal: bool, col: Color, accent: 
 	wall_nodes[tag] = root
 
 	var wall_len := TILE_SPACING * 2.0 - 0.16
-	var main_sz := Vector3(wall_len, 0.64, 0.18) if horizontal else Vector3(0.18, 0.64, wall_len)
-	var rim_sz := Vector3(wall_len - 0.08, 0.08, 0.12) if horizontal else Vector3(0.12, 0.08, wall_len - 0.08)
+	var main_sz := Vector3(wall_len, 0.62, 0.19) if horizontal else Vector3(0.19, 0.62, wall_len)
 
-	# Sculpted vibrant hero armored barrier body + glowing accent energy crest + brushed metallic end-posts!
-	var main_mat := _make_board_pbr_mat(col, 0.34, 0.12, 0.0, 0.0, 34.0, 0.16)
-	var post_mat := ShaderMaterial.new()
-	post_mat.shader = ACCESSORY_PBR_SHADER
-	post_mat.set_shader_parameter("albedo_color", Color(0.86, 0.90, 0.96))
-	post_mat.set_shader_parameter("material_class", 4)
-	post_mat.set_shader_parameter("pattern_scale", 130.0)
-	post_mat.set_shader_parameter("relief_strength", 0.06)
-	post_mat.set_shader_parameter("roughness_val", 0.26)
-	post_mat.set_shader_parameter("metallic_val", 0.88)
+	# Translucent Crystalline Energy Barrier matching Image 2 (clean semi-transparent slab + crisp glowing edges + internal crystal veins + real cast shadow!)
+	var crystal_col := col.lerp(accent, 0.35)
+	var slab_mat := StandardMaterial3D.new()
+	slab_mat.albedo_color = Color(crystal_col.r, crystal_col.g, crystal_col.b, 0.56)
+	slab_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	slab_mat.roughness = 0.32
+	slab_mat.metallic = 0.08
+	slab_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	slab_mat.emission_enabled = true
+	slab_mat.emission = crystal_col
+	slab_mat.emission_energy_multiplier = 0.36
 
-	var rim_mat := ShaderMaterial.new()
-	rim_mat.shader = ACCESSORY_PBR_SHADER
-	rim_mat.set_shader_parameter("albedo_color", accent.lerp(Color(1.0, 0.88, 0.28), 0.25))
-	rim_mat.set_shader_parameter("material_class", 4)
-	rim_mat.set_shader_parameter("pattern_scale", 130.0)
-	rim_mat.set_shader_parameter("relief_strength", 0.06)
-	rim_mat.set_shader_parameter("roughness_val", 0.22)
-	rim_mat.set_shader_parameter("metallic_val", 0.84)
-	rim_mat.set_shader_parameter("emission_strength", 0.58)
+	var edge_col := accent.lightened(0.38)
+	var edge_mat := StandardMaterial3D.new()
+	edge_mat.albedo_color = Color(edge_col.r, edge_col.g, edge_col.b, 0.92)
+	edge_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	edge_mat.roughness = 0.28
+	edge_mat.emission_enabled = true
+	edge_mat.emission = edge_col
+	edge_mat.emission_energy_multiplier = 0.72
+
+	var shoe_mat := _make_antique_bronze_mat(Color(0.58, 0.50, 0.36), 0.54, 0.48)
 
 	var mi := MeshInstance3D.new()
-	mi.mesh = _build_beveled_box_mesh(main_sz, 0.042)
-	mi.material_override = main_mat
+	mi.mesh = _build_beveled_box_mesh(main_sz, 0.032)
+	mi.material_override = slab_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	root.add_child(mi)
 
-	var rim := MeshInstance3D.new()
-	rim.mesh = _build_beveled_box_mesh(rim_sz, 0.022)
-	rim.material_override = rim_mat
-	rim.position = Vector3(0, 0.34, 0)
-	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(rim)
+	# Crisp top & bottom luminous crystal frame edges
+	var h_bar_sz := Vector3(wall_len - 0.02, 0.042, 0.20) if horizontal else Vector3(0.20, 0.042, wall_len - 0.02)
+	for ry in [-0.29, 0.29]:
+		var hbar := MeshInstance3D.new()
+		hbar.mesh = _build_beveled_box_mesh(h_bar_sz, 0.012)
+		hbar.material_override = edge_mat
+		hbar.position = Vector3(0, float(ry), 0)
+		hbar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(hbar)
 
-	# Metallic sculpted end-posts grounding each barrier cleanly into the grout intersections
-	var post_m := CylinderMesh.new()
-	post_m.top_radius = 0.105
-	post_m.bottom_radius = 0.120
-	post_m.height = 0.70
-	post_m.radial_segments = 14
+	# Vertical end edges + grounded bronze anchor shoes
+	var v_bar_m := _build_beveled_box_mesh(Vector3(0.045, 0.62, 0.20), 0.012)
+	var shoe_m := _build_beveled_box_mesh(Vector3(0.18, 0.10, 0.24), 0.020)
 	for end_s in [-1.0, 1.0]:
 		var es: float = float(end_s)
-		var post := MeshInstance3D.new()
-		post.mesh = post_m
-		post.material_override = post_mat
-		post.position = Vector3(es * (wall_len * 0.48), 0.02, 0.0) if horizontal else Vector3(0.0, 0.02, es * (wall_len * 0.48))
-		root.add_child(post)
+		var end_off := Vector3(es * (wall_len * 0.49), 0.0, 0.0) if horizontal else Vector3(0.0, 0.0, es * (wall_len * 0.49))
+		var vbar := MeshInstance3D.new()
+		vbar.mesh = v_bar_m
+		vbar.material_override = edge_mat
+		vbar.position = end_off
+		if not horizontal:
+			vbar.rotation_degrees.y = 90.0
+		vbar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(vbar)
 
-	# Weighty Nintendo sky-slam impact with elastic bounce & radial dust shockwave!
+		var shoe := MeshInstance3D.new()
+		shoe.mesh = shoe_m
+		shoe.material_override = shoe_mat
+		shoe.position = end_off + Vector3(0, -0.28, 0)
+		if not horizontal:
+			shoe.rotation_degrees.y = 90.0
+		root.add_child(shoe)
+
+	# Delicate internal diagonal crystalline energy veins
+	var vein_m := BoxMesh.new()
+	vein_m.size = Vector3(0.56, 0.026, 0.04)
+	for vspec in [[-0.44, 0.05, 26.0], [0.02, -0.04, -22.0], [0.46, 0.06, 24.0]]:
+		var vn := MeshInstance3D.new()
+		vn.mesh = vein_m
+		vn.material_override = edge_mat
+		if horizontal:
+			vn.position = Vector3(float(vspec[0]), float(vspec[1]), 0.0)
+			vn.rotation_degrees = Vector3(0.0, 0.0, float(vspec[2]))
+		else:
+			vn.position = Vector3(0.0, float(vspec[1]), float(vspec[0]))
+			vn.rotation_degrees = Vector3(0.0, 90.0, float(vspec[2]))
+		vn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(vn)
+
 	var final_pos := root.position
-	root.position = final_pos + Vector3(0.0, 1.45, 0.0)
-	root.scale = Vector3(0.92, 1.18, 0.92)
+	root.position = final_pos + Vector3(0.0, 1.35, 0.0)
+	root.scale = Vector3(0.94, 1.14, 0.94)
 	var tw := create_tween()
 	tw.set_parallel(true)
 	tw.tween_property(root, "position", final_pos, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.tween_property(root, "scale", Vector3(1.08, 0.84, 1.08), 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(root, "scale", Vector3(1.06, 0.88, 1.06), 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.chain().tween_callback(func() -> void:
 		if is_inside_tree():
-			_spawn_landing_dust_vfx(Vector3(final_pos.x, 0.13, final_pos.z), col, 1.45)
-			VFX_LAB.call("spawn_shockwave", vfx_root, Vector3(final_pos.x, 0.12, final_pos.z), col, 1.55, 0.30)
-			VFX_LAB.call("spawn_impact_decal", vfx_root, Vector3(final_pos.x, 0.12, final_pos.z), Color(0.18, 0.14, 0.22), 0.95, 7.0)
+			_spawn_landing_dust_vfx(Vector3(final_pos.x, 0.13, final_pos.z), col, 1.25)
+			VFX_LAB.call("spawn_shockwave", vfx_root, Vector3(final_pos.x, 0.12, final_pos.z), crystal_col, 1.40, 0.28)
 	)
-	tw.tween_property(root, "scale", Vector3.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(root, "scale", Vector3.ONE, 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 func _kill_tile_tween(coord: Vector2i) -> void:
 	if _tile_tweens.has(coord):
@@ -4140,60 +4256,59 @@ func _sync_gift_visuals() -> void:
 			orb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			gn.add_child(orb)
 		else:
-			# AAA Nintendo/Mario-style Beveled Radiant Mystery Gift Crate (?) with real cast shadows + grounded AO!
-			var box_mat := _make_board_pbr_mat(Color(0.56, 0.14, 0.96), 0.26, 0.12, 0.20, 0.24, 34.0, 0.22)
-			var ribbon_mat := ShaderMaterial.new()
-			ribbon_mat.shader = ACCESSORY_PBR_SHADER
-			ribbon_mat.set_shader_parameter("albedo_color", Color(1.0, 0.82, 0.12))
-			ribbon_mat.set_shader_parameter("material_class", 4)
-			ribbon_mat.set_shader_parameter("pattern_scale", 140.0)
-			ribbon_mat.set_shader_parameter("relief_strength", 0.06)
-			ribbon_mat.set_shader_parameter("roughness_val", 0.22)
-			ribbon_mat.set_shader_parameter("metallic_val", 0.92)
-			ribbon_mat.set_shader_parameter("emission_strength", 0.34)
+			# Satin Royal-Purple Gift Box with Warm Satin-Gold Ribbons & Real Cast Shadows (matching Image 2, zero neon glare!)
+			var box_mat := StandardMaterial3D.new()
+			box_mat.albedo_color = Color(0.55, 0.24, 0.84)
+			box_mat.roughness = 0.56
+			box_mat.metallic = 0.04
+			box_mat.emission_enabled = true
+			box_mat.emission = Color(0.52, 0.20, 0.82)
+			box_mat.emission_energy_multiplier = 0.04
+
+			var ribbon_mat := _make_antique_bronze_mat(Color(0.94, 0.75, 0.24), 0.38, 0.68)
 
 			var cube := MeshInstance3D.new()
-			cube.mesh = _build_beveled_box_mesh(Vector3(0.48, 0.48, 0.48), 0.055)
+			cube.mesh = _build_beveled_box_mesh(Vector3(0.45, 0.45, 0.45), 0.048)
 			cube.material_override = box_mat
 			cube.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			gn.add_child(cube)
 
 			var r1 := MeshInstance3D.new()
-			r1.mesh = _build_beveled_box_mesh(Vector3(0.51, 0.51, 0.11), 0.018)
+			r1.mesh = _build_beveled_box_mesh(Vector3(0.48, 0.48, 0.10), 0.016)
 			r1.material_override = ribbon_mat
 			r1.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			gn.add_child(r1)
 
 			var r2 := MeshInstance3D.new()
-			r2.mesh = _build_beveled_box_mesh(Vector3(0.11, 0.51, 0.51), 0.018)
+			r2.mesh = _build_beveled_box_mesh(Vector3(0.10, 0.48, 0.48), 0.016)
 			r2.material_override = ribbon_mat
 			r2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			gn.add_child(r2)
 
 			var bow := MeshInstance3D.new()
 			var bow_m := TorusMesh.new()
-			bow_m.inner_radius = 0.055
-			bow_m.outer_radius = 0.125
+			bow_m.inner_radius = 0.050
+			bow_m.outer_radius = 0.115
 			bow.mesh = bow_m
 			bow.material_override = ribbon_mat
-			bow.position = Vector3(0, 0.27, 0)
+			bow.position = Vector3(0, 0.25, 0)
 			bow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			gn.add_child(bow)
 
-			# Grounded contact shadow directly beneath the hovering gift crate!
+			# Soft grounded contact shadow directly beneath the hovering gift crate
 			var gsh := MeshInstance3D.new()
 			var gsh_m := CylinderMesh.new()
-			gsh_m.top_radius = 0.34
-			gsh_m.bottom_radius = 0.34
-			gsh_m.height = 0.012
+			gsh_m.top_radius = 0.30
+			gsh_m.bottom_radius = 0.30
+			gsh_m.height = 0.010
 			gsh_m.radial_segments = 20
 			var gsh_mat := StandardMaterial3D.new()
-			gsh_mat.albedo_color = Color(0.03, 0.02, 0.10, 0.36)
+			gsh_mat.albedo_color = Color(0.05, 0.04, 0.08, 0.26)
 			gsh_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			gsh_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			gsh.mesh = gsh_m
 			gsh.material_override = gsh_mat
-			gsh.position = Vector3(0.0, -0.30, 0.0)
+			gsh.position = Vector3(0.0, -0.24, 0.0)
 			gsh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			gn.add_child(gsh)
 
@@ -4556,40 +4671,41 @@ func _refresh_highlights() -> void:
 
 func _add_tile_highlight(tile: Vector2i, col: Color, alpha: float = 0.65) -> void:
 	var holder := Node3D.new()
-	holder.position = grid_to_world(tile) + Vector3(0, 0.032, 0)
+	holder.position = grid_to_world(tile) + Vector3(0, 0.026, 0)
 	highlights_root.add_child(holder)
 
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
-	bm.size = Vector3(TILE_SPACING - 0.16, 0.045, TILE_SPACING - 0.16)
+	bm.size = Vector3(TILE_SPACING - 0.16, 0.028, TILE_SPACING - 0.16)
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(col.r, col.g, col.b, clampf(alpha * 0.88, 0.28, 0.86))
+	mat.albedo_color = Color(col.r, col.g, col.b, clampf(alpha * 0.46, 0.16, 0.46))
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.roughness = 0.25
+	mat.roughness = 0.55
 	mat.emission_enabled = true
 	mat.emission = col
-	mat.emission_energy_multiplier = 0.72
+	mat.emission_energy_multiplier = 0.32
 	mi.mesh = bm
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	holder.add_child(mi)
 
-	# Crisp dark-contrasted neon border ring so valid tiles POP vividly on any arena floor!
+	# Sleek refined luminous ring on valid move tiles (visible stone veining preserved underneath!)
 	var rim := MeshInstance3D.new()
 	var rm := TorusMesh.new()
 	rm.inner_radius = 0.36
-	rm.outer_radius = 0.43
-	rm.rings = 16
+	rm.outer_radius = 0.415
+	rm.rings = 18
 	rm.ring_segments = 8
 	var rmat := StandardMaterial3D.new()
-	rmat.albedo_color = col.lightened(0.35)
+	rmat.albedo_color = Color(col.lightened(0.32).r, col.lightened(0.32).g, col.lightened(0.32).b, 0.85)
+	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	rmat.emission_enabled = true
-	rmat.emission = col.lightened(0.25)
-	rmat.emission_energy_multiplier = 1.25
+	rmat.emission = col.lightened(0.24)
+	rmat.emission_energy_multiplier = 0.62
 	rim.mesh = rm
 	rim.material_override = rmat
-	rim.position = Vector3(0.0, 0.026, 0.0)
-	rim.scale = Vector3(1.0, 0.22, 1.0)
+	rim.position = Vector3(0.0, 0.020, 0.0)
+	rim.scale = Vector3(1.0, 0.18, 1.0)
 	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	holder.add_child(rim)
 
@@ -4637,8 +4753,222 @@ func _spawn_burst_vfx(world_pos: Vector3, col: Color) -> void:
 		tw.chain().tween_callback(p.queue_free)
 
 # ==============================================================================
-# MOBILE-FIRST RESPONSIVE HUD & EXPRESSION EMOTE BUBBLES
+# SLEEK DARK-SLATE TACTICAL HUD (MATCHED TO REFERENCE LAYER V13)
 # ==============================================================================
+
+static func _get_tactical_move_icon() -> Texture2D:
+	if _tactical_move_icon_tex != null:
+		return _tactical_move_icon_tex
+	var sz := 64
+	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var c := 31.5
+	for y in range(sz):
+		for x in range(sz):
+			var dx := absf(float(x) - c)
+			var dy := absf(float(y) - c)
+			var alpha := 0.0
+			# Central cross shafts (stopping before arrowheads)
+			if (dx <= 2.3 and dy <= 17.5) or (dy <= 2.3 and dx <= 17.5):
+				alpha = 1.0
+			# North / South triangular arrowheads
+			if dy >= 15.0 and dy <= 27.5:
+				var span_ns := (27.5 - dy) * 0.78
+				if dx <= span_ns:
+					alpha = maxf(alpha, clampf((span_ns - dx) * 1.2, 0.0, 1.0))
+			# East / West triangular arrowheads
+			if dx >= 15.0 and dx <= 27.5:
+				var span_ew := (27.5 - dx) * 0.78
+				if dy <= span_ew:
+					alpha = maxf(alpha, clampf((span_ew - dy) * 1.2, 0.0, 1.0))
+			if alpha > 0.01:
+				img.set_pixel(x, y, Color(1.0, 1.0, 1.0, clampf(alpha, 0.0, 1.0)))
+	_tactical_move_icon_tex = ImageTexture.create_from_image(img)
+	return _tactical_move_icon_tex
+
+static func _get_tactical_wall_icon() -> Texture2D:
+	if _tactical_wall_icon_tex != null:
+		return _tactical_wall_icon_tex
+	var sz := 64
+	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	# 3 staggered courses of crisp architectural masonry bricks
+	var bricks := [
+		Rect2i(8, 11, 22, 11),
+		Rect2i(34, 11, 22, 11),
+		Rect2i(8, 26, 13, 11),
+		Rect2i(25, 26, 14, 11),
+		Rect2i(43, 26, 13, 11),
+		Rect2i(8, 41, 22, 11),
+		Rect2i(34, 41, 22, 11),
+	]
+	for b in bricks:
+		var r: Rect2i = b
+		for y in range(r.position.y, r.position.y + r.size.y):
+			for x in range(r.position.x, r.position.x + r.size.x):
+				var corner := ((x == r.position.x or x == r.position.x + r.size.x - 1) and (y == r.position.y or y == r.position.y + r.size.y - 1))
+				img.set_pixel(x, y, Color(1.0, 1.0, 1.0, 0.45 if corner else 0.96))
+	_tactical_wall_icon_tex = ImageTexture.create_from_image(img)
+	return _tactical_wall_icon_tex
+
+func _make_slate_panel_style(bg: Color, border: Color, radius: int = 13, border_w: int = 1, pad_h: int = 10, pad_v: int = 6, glow_col: Color = Color(0, 0, 0, 0), glow_sz: int = 0) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(border_w)
+	sb.set_corner_radius_all(radius)
+	sb.content_margin_left = float(pad_h)
+	sb.content_margin_right = float(pad_h)
+	sb.content_margin_top = float(pad_v)
+	sb.content_margin_bottom = float(pad_v)
+	if glow_sz > 0 and glow_col.a > 0.01:
+		sb.shadow_color = glow_col
+		sb.shadow_size = glow_sz
+		sb.shadow_offset = Vector2.ZERO
+	else:
+		sb.shadow_color = Color(0.02, 0.04, 0.07, 0.42)
+		sb.shadow_size = 5
+		sb.shadow_offset = Vector2(0, 3)
+	return sb
+
+func _configure_tactical_card_btn(btn: Button, title_txt: String, key_txt: String, icon_tex: Texture2D, is_active: bool, accent_tint: Color = Color(1.0, 0.88, 0.56)) -> void:
+	btn.text = ""
+	btn.icon = null
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.custom_minimum_size = Vector2(110, 86)
+
+	var sb_n := StyleBoxFlat.new()
+	if is_active:
+		sb_n.bg_color = Color(0.28, 0.27, 0.23, 0.95).lerp(accent_tint.darkened(0.56), 0.35)
+		sb_n.border_color = accent_tint.lerp(Color(1.0, 0.94, 0.76), 0.45)
+		sb_n.border_width_top = 3
+		sb_n.border_width_left = 2
+		sb_n.border_width_right = 2
+		sb_n.border_width_bottom = 2
+		sb_n.shadow_color = Color(accent_tint.r, accent_tint.g, accent_tint.b, 0.46)
+		sb_n.shadow_size = 11
+		sb_n.shadow_offset = Vector2(0, -1)
+	else:
+		sb_n.bg_color = Color(0.18, 0.22, 0.28, 0.93)
+		sb_n.border_color = Color(0.39, 0.45, 0.53, 0.80)
+		sb_n.border_width_top = 2
+		sb_n.border_width_left = 1
+		sb_n.border_width_right = 1
+		sb_n.border_width_bottom = 1
+		sb_n.shadow_color = Color(0.02, 0.04, 0.07, 0.46)
+		sb_n.shadow_size = 5
+		sb_n.shadow_offset = Vector2(0, 2)
+	sb_n.corner_radius_top_left = 11
+	sb_n.corner_radius_top_right = 11
+	sb_n.corner_radius_bottom_left = 8
+	sb_n.corner_radius_bottom_right = 8
+
+	var sb_h := sb_n.duplicate()
+	sb_h.bg_color = sb_n.bg_color.lightened(0.09)
+	sb_h.border_color = Color(1.0, 0.90, 0.60, 0.96)
+
+	var sb_d := sb_n.duplicate()
+	sb_d.bg_color = Color(0.13, 0.16, 0.21, 0.76)
+	sb_d.border_color = Color(0.28, 0.33, 0.40, 0.55)
+	sb_d.shadow_size = 0
+
+	btn.add_theme_stylebox_override("normal", sb_n)
+	btn.add_theme_stylebox_override("hover", sb_h)
+	btn.add_theme_stylebox_override("pressed", sb_n)
+	btn.add_theme_stylebox_override("disabled", sb_d)
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+
+	var holder := btn.get_node_or_null("CardVBox") as VBoxContainer
+	var ic_rect: TextureRect
+	var title_lbl: Label
+	var key_panel: PanelContainer
+	var key_lbl: Label
+	if holder == null:
+		holder = VBoxContainer.new()
+		holder.name = "CardVBox"
+		holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		holder.alignment = BoxContainer.ALIGNMENT_CENTER
+		holder.add_theme_constant_override("separation", 3)
+		holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		btn.add_child(holder)
+
+		ic_rect = TextureRect.new()
+		ic_rect.name = "IconRect"
+		ic_rect.custom_minimum_size = Vector2(26, 26)
+		ic_rect.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		ic_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ic_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		holder.add_child(ic_rect)
+
+		title_lbl = Label.new()
+		title_lbl.name = "TitleLbl"
+		title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		holder.add_child(title_lbl)
+
+		key_panel = PanelContainer.new()
+		key_panel.name = "KeyCap"
+		key_panel.custom_minimum_size = Vector2(21, 16)
+		key_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		key_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		holder.add_child(key_panel)
+
+		key_lbl = Label.new()
+		key_lbl.name = "KeyLbl"
+		key_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		key_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		key_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		key_panel.add_child(key_lbl)
+	else:
+		ic_rect = holder.get_node("IconRect") as TextureRect
+		title_lbl = holder.get_node("TitleLbl") as Label
+		key_panel = holder.get_node("KeyCap") as PanelContainer
+		key_lbl = key_panel.get_node("KeyLbl") as Label
+
+	ic_rect.texture = icon_tex
+	ic_rect.visible = (icon_tex != null)
+	if is_active:
+		ic_rect.modulate = Color(1.0, 0.92, 0.68, 1.0) if not btn.disabled else Color(0.55, 0.58, 0.62, 0.65)
+	else:
+		ic_rect.modulate = Color(0.84, 0.89, 0.95, 0.94) if not btn.disabled else Color(0.52, 0.56, 0.62, 0.58)
+
+	title_lbl.text = title_txt.to_upper()
+	var txt_col := Color(1.0, 0.98, 0.92) if is_active else Color(0.93, 0.95, 0.98)
+	if btn.disabled:
+		txt_col = Color(0.58, 0.62, 0.68, 0.72)
+	UITheme.apply_label_style(title_lbl, 12, txt_col, true, 1)
+
+	key_panel.visible = not key_txt.is_empty()
+	var k_sb := StyleBoxFlat.new()
+	k_sb.bg_color = Color(0.98, 0.90, 0.66, 0.96) if is_active else Color(0.76, 0.81, 0.87, 0.88)
+	if btn.disabled:
+		k_sb.bg_color = Color(0.42, 0.46, 0.52, 0.55)
+	k_sb.set_corner_radius_all(4)
+	k_sb.content_margin_left = 5
+	k_sb.content_margin_right = 5
+	k_sb.content_margin_top = 0
+	k_sb.content_margin_bottom = 0
+	key_panel.add_theme_stylebox_override("panel", k_sb)
+	key_lbl.text = key_txt
+	UITheme.apply_label_style(key_lbl, 10, Color(0.11, 0.14, 0.19), true, 0)
+
+func _style_slate_pill_btn(btn: Button, bg: Color, border: Color, font_sz: int = 13, radius: int = 11) -> void:
+	var sb_n := _make_slate_panel_style(bg, border, radius, 1, 14, 8)
+	var sb_h := _make_slate_panel_style(bg.lightened(0.10), Color(1.0, 0.88, 0.55, 0.95), radius, 2, 14, 8)
+	var sb_d := _make_slate_panel_style(Color(0.13, 0.16, 0.20, 0.70), Color(0.28, 0.32, 0.38, 0.50), radius, 1, 14, 8)
+	btn.add_theme_stylebox_override("normal", sb_n)
+	btn.add_theme_stylebox_override("hover", sb_h)
+	btn.add_theme_stylebox_override("pressed", sb_n)
+	btn.add_theme_stylebox_override("disabled", sb_d)
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	btn.add_theme_font_override("font", UITheme.get_display_font())
+	btn.add_theme_font_size_override("font_size", font_sz)
+	btn.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
+	btn.add_theme_color_override("font_disabled_color", Color(0.55, 0.60, 0.66))
+	btn.add_theme_constant_override("outline_size", 1)
+	btn.add_theme_color_override("font_outline_color", Color(0.05, 0.07, 0.10, 0.85))
+	btn.focus_mode = Control.FOCUS_NONE
 
 func _build_hud() -> void:
 	hud_layer = CanvasLayer.new()
@@ -4654,10 +4984,10 @@ func _build_hud() -> void:
 	root_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root_margin.theme = UITheme.build_theme()
-	root_margin.add_theme_constant_override("margin_left", 14)
-	root_margin.add_theme_constant_override("margin_right", 14)
-	root_margin.add_theme_constant_override("margin_top", 10)
-	root_margin.add_theme_constant_override("margin_bottom", 10)
+	root_margin.add_theme_constant_override("margin_left", 18)
+	root_margin.add_theme_constant_override("margin_right", 18)
+	root_margin.add_theme_constant_override("margin_top", 14)
+	root_margin.add_theme_constant_override("margin_bottom", 0)
 	hud_layer.add_child(root_margin)
 
 	var outer_vbox := VBoxContainer.new()
@@ -4665,16 +4995,16 @@ func _build_hud() -> void:
 	outer_vbox.add_theme_constant_override("separation", 6)
 	root_margin.add_child(outer_vbox)
 
-	# --- TOP BAR: PLAYER CARDS + TIMER + PAUSE ---
+	# --- TOP BAR: 4 FROSTED DARK-SLATE PLAYER CARDS + TURN TIMER PILL + 3 CIRCLE BUTTONS ---
 	var top_bar := HBoxContainer.new()
 	top_bar.mouse_filter = Control.MOUSE_FILTER_PASS
-	top_bar.add_theme_constant_override("separation", 8)
+	top_bar.add_theme_constant_override("separation", 10)
 	outer_vbox.add_child(top_bar)
 
 	var cards_holder := HBoxContainer.new()
 	cards_holder.name = "CardsHolder"
 	cards_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cards_holder.add_theme_constant_override("separation", 6)
+	cards_holder.add_theme_constant_override("separation", 12)
 	top_bar.add_child(cards_holder)
 
 	var top_spacer := Control.new()
@@ -4686,27 +5016,31 @@ func _build_hud() -> void:
 	_online_badge_panel = PanelContainer.new()
 	_online_badge_panel.visible = false
 	_online_badge_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_online_badge_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_online_badge_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(
-		Color(0.08, 0.24, 0.22, 0.94), Color(0.24, 0.96, 0.64), 14, 2, 10, 5, 4
+	_online_badge_panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_online_badge_panel.add_theme_stylebox_override("panel", _make_slate_panel_style(
+		Color(0.10, 0.22, 0.22, 0.90), Color(0.28, 0.88, 0.64, 0.85), 12, 1, 10, 6
 	))
 	top_bar.add_child(_online_badge_panel)
 	_online_badge_lbl = Label.new()
 	_online_badge_lbl.text = "✓ EN LIGNE"
 	_online_badge_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UITheme.apply_label_style(_online_badge_lbl, 12, Color(0.54, 1.0, 0.74), true, 2)
+	UITheme.apply_label_style(_online_badge_lbl, 11, Color(0.62, 0.98, 0.78), true, 1)
 	_online_badge_panel.add_child(_online_badge_lbl)
 
-	# AAA Glossy Turn & Timer Pill
+	# Sleek Frosted Dark-Slate Turn & Timer Capsule
 	var timer_panel := PanelContainer.new()
 	timer_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	timer_panel.custom_minimum_size = Vector2(214, 0)
-	timer_panel.add_theme_stylebox_override("panel", UITheme.make_aaa_9slice("card_side_gold.png", 26.0, 22.0, 14.0, 7.0, 14.0, 9.0))
+	timer_panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	timer_panel.custom_minimum_size = Vector2(236, 50)
+	timer_panel.add_theme_stylebox_override("panel", _make_slate_panel_style(
+		Color(0.15, 0.19, 0.25, 0.88), Color(0.38, 0.44, 0.52, 0.76), 13, 1, 14, 7
+	))
 	top_bar.add_child(timer_panel)
 
 	var tv := VBoxContainer.new()
 	tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tv.add_theme_constant_override("separation", 3)
+	tv.alignment = BoxContainer.ALIGNMENT_CENTER
+	tv.add_theme_constant_override("separation", 5)
 	timer_panel.add_child(tv)
 
 	var tr_top := HBoxContainer.new()
@@ -4714,14 +5048,14 @@ func _build_hud() -> void:
 	tv.add_child(tr_top)
 
 	turn_label = Label.new()
-	turn_label.text = "Tour de Bleu"
+	turn_label.text = "TOUR DE BLEU"
 	turn_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UITheme.apply_label_style(turn_label, 15, Color.WHITE, true, 3)
+	UITheme.apply_label_style(turn_label, 12, Color(0.95, 0.97, 1.0), true, 1)
 	tr_top.add_child(turn_label)
 
 	timer_label = Label.new()
 	timer_label.text = "%ds" % int(GameState.get_turn_duration())
-	UITheme.apply_label_style(timer_label, 18, Color(0.45, 0.96, 1.0), true, 3)
+	UITheme.apply_label_style(timer_label, 13, Color(0.96, 0.98, 1.0), true, 1)
 	tr_top.add_child(timer_label)
 
 	timer_bar = ProgressBar.new()
@@ -4729,31 +5063,36 @@ func _build_hud() -> void:
 	timer_bar.max_value = GameState.get_turn_duration()
 	timer_bar.value = GameState.get_turn_duration()
 	timer_bar.show_percentage = false
-	timer_bar.custom_minimum_size = Vector2(0, 10)
+	timer_bar.custom_minimum_size = Vector2(0, 6)
 	timer_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var t_bg := StyleBoxFlat.new()
-	t_bg.bg_color = Color(0.08, 0.04, 0.24, 0.95)
-	t_bg.set_corner_radius_all(5)
+	t_bg.bg_color = Color(0.08, 0.10, 0.14, 0.92)
+	t_bg.set_corner_radius_all(3)
 	var t_fill := StyleBoxFlat.new()
-	t_fill.bg_color = Color(0.18, 0.88, 1.0, 1.0)
-	t_fill.set_corner_radius_all(5)
+	t_fill.bg_color = Color(0.92, 0.36, 0.32, 1.0)
+	t_fill.set_corner_radius_all(3)
+	t_fill.shadow_color = Color(1.0, 0.56, 0.42, 0.45)
+	t_fill.shadow_size = 4
 	timer_bar.add_theme_stylebox_override("background", t_bg)
 	timer_bar.add_theme_stylebox_override("fill", t_fill)
 	tv.add_child(timer_bar)
 
-	# AAA Circular Action Buttons matching Home Screen top-right design language!
-	var chat_btn := _make_hud_circle_btn("💬", 50, func():
+	# 3 Matte Frosted Dark-Slate Circular Utility Buttons (Chat/Emotes, Pause, Settings/Options)
+	var chat_btn := _make_hud_circle_btn("💬", 46, func():
 		AudioManager.play_sfx("click")
 		_rebuild_emotes_popup()
 		emotes_popup.visible = not emotes_popup.visible
 	)
+	chat_btn.tooltip_text = "Emotes & Répliques (T)"
 	top_bar.add_child(chat_btn)
 
-	var pause_btn := _make_hud_circle_btn("||", 50, _toggle_pause)
+	var pause_btn := _make_hud_circle_btn("||", 46, _toggle_pause)
+	pause_btn.tooltip_text = "Pause (Échap)"
 	top_bar.add_child(pause_btn)
 
-	var exit_btn := _make_hud_circle_btn("←", 50, _open_quit_confirmation)
-	top_bar.add_child(exit_btn)
+	var settings_btn := _make_hud_circle_btn("⚙", 46, _toggle_pause)
+	settings_btn.tooltip_text = "Options & Paramètres"
+	top_bar.add_child(settings_btn)
 
 	# Interactive 3-Step Tutorial Coach Overlay (visible ONLY during tutorial matches!)
 	_tutorial_overlay = TutorialOverlay.new()
@@ -4767,7 +5106,7 @@ func _build_hud() -> void:
 	)
 	outer_vbox.add_child(_tutorial_overlay)
 
-	# Open transparent center spacer so the 3D arena is 100% unobstructed (dialogues ONLY, zero commentary banners!)
+	# Open transparent center spacer so the 3D arena & world islands stay 100% unobstructed!
 	var mid_arena_spacer := Control.new()
 	mid_arena_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	mid_arena_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -4777,19 +5116,19 @@ func _build_hud() -> void:
 	speech_bubble = SpeechBubble3D.new()
 	bubble_layer.add_child(speech_bubble)
 
-	# Compact non-intrusive Action Feedback Hint Pill (explains button actions, gift-traps & Pass-and-Play turns!)
+	# Compact Dark-Slate Action Feedback Hint Pill
 	_action_hint_panel = PanelContainer.new()
 	_action_hint_panel.visible = false
 	_action_hint_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_action_hint_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_action_hint_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(
-		Color(0.10, 0.06, 0.30, 0.96), UITheme.COL_BORDER_GOLD, 16, 2, 18, 7, 8
+	_action_hint_panel.add_theme_stylebox_override("panel", _make_slate_panel_style(
+		Color(0.12, 0.16, 0.21, 0.94), Color(0.96, 0.82, 0.44, 0.92), 12, 2, 16, 7
 	))
 	outer_vbox.add_child(_action_hint_panel)
 	_action_hint_lbl = Label.new()
 	_action_hint_lbl.text = ""
 	_action_hint_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UITheme.apply_label_style(_action_hint_lbl, 14, Color(1.0, 0.95, 0.72), true, 2)
+	UITheme.apply_label_style(_action_hint_lbl, 13, Color(1.0, 0.95, 0.78), true, 1)
 	_action_hint_panel.add_child(_action_hint_lbl)
 
 	# Floating Tactical Wall Detour Pill (ONLY visible while previewing a Wall or Laser Wall!)
@@ -4797,41 +5136,105 @@ func _build_hud() -> void:
 	_wall_tactic_pill.visible = false
 	_wall_tactic_pill.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_wall_tactic_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_wall_tactic_pill.add_theme_stylebox_override("panel", UITheme.make_panel_style(
-		Color(0.10, 0.06, 0.30, 0.95), Color(0.22, 0.92, 1.0), 14, 2, 16, 6, 6
+	_wall_tactic_pill.add_theme_stylebox_override("panel", _make_slate_panel_style(
+		Color(0.12, 0.16, 0.22, 0.94), Color(0.32, 0.86, 0.94, 0.88), 12, 1, 16, 6
 	))
 	outer_vbox.add_child(_wall_tactic_pill)
 	_wall_tactic_lbl = Label.new()
 	_wall_tactic_lbl.text = ""
 	_wall_tactic_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UITheme.apply_label_style(_wall_tactic_lbl, 14, Color(1.0, 0.92, 0.32), true, 2)
+	UITheme.apply_label_style(_wall_tactic_lbl, 13, Color(0.98, 0.92, 0.62), true, 1)
 	_wall_tactic_pill.add_child(_wall_tactic_lbl)
 
-	# Emotes Popover (with character expression portraits!)
+	# Emotes Popover (anchored right above the bottom-right EMOTES button in dark-slate style)
+	var emotes_margin := MarginContainer.new()
+	emotes_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	emotes_margin.size_flags_horizontal = Control.SIZE_SHRINK_END
+	emotes_margin.add_theme_constant_override("margin_bottom", 4)
+	outer_vbox.add_child(emotes_margin)
+
 	emotes_popup = PanelContainer.new()
 	emotes_popup.visible = false
-	emotes_popup.size_flags_horizontal = Control.SIZE_SHRINK_END
-	emotes_popup.add_theme_stylebox_override("panel", UITheme.make_panel_style(
-		Color(0.14, 0.07, 0.32, 0.96),
-		Color(1.0, 0.78, 0.22),
-		16, 2, 10, 8, 8
+	emotes_popup.add_theme_stylebox_override("panel", _make_slate_panel_style(
+		Color(0.13, 0.17, 0.23, 0.95), Color(0.44, 0.52, 0.62, 0.85), 14, 1, 10, 8
 	))
-	outer_vbox.add_child(emotes_popup)
+	emotes_margin.add_child(emotes_popup)
 
 	emotes_row = HBoxContainer.new()
 	emotes_row.add_theme_constant_override("separation", 8)
 	emotes_popup.add_child(emotes_row)
 
-	# --- AAA GLOSSY BOTTOM ACTION DOCK ---
-	var bottom_dock := PanelContainer.new()
-	bottom_dock.add_theme_stylebox_override("panel", UITheme.make_aaa_9slice("card_profile.png", 30.0, 24.0, 14.0, 8.0, 14.0, 10.0))
-	outer_vbox.add_child(bottom_dock)
+	# --- OPEN-CORNER BOTTOM STRIP: CENTERED TACTICAL PEDESTAL + BOTTOM-RIGHT EMOTES PILL ---
+	# Leaves bottom-left & bottom-right 100% open so the carved stone columns & waterfalls remain visible!
+	var bottom_strip := Control.new()
+	bottom_strip.custom_minimum_size = Vector2(0, 98)
+	bottom_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	outer_vbox.add_child(bottom_strip)
+
+	var pedestal_center := CenterContainer.new()
+	pedestal_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pedestal_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottom_strip.add_child(pedestal_center)
+
+	var pedestal_holder := Control.new()
+	pedestal_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pedestal_holder.size_flags_vertical = Control.SIZE_SHRINK_END
+	pedestal_center.add_child(pedestal_holder)
+
+	# Low-profile chamfered dark-slate architectural pedestal base behind the lower half of the cards
+	var dock_wrapper := MarginContainer.new()
+	dock_wrapper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dock_wrapper.add_theme_constant_override("margin_left", 0)
+	dock_wrapper.add_theme_constant_override("margin_right", 0)
+	dock_wrapper.add_theme_constant_override("margin_top", 0)
+	dock_wrapper.add_theme_constant_override("margin_bottom", 0)
+	pedestal_center.remove_child(pedestal_holder)
+	pedestal_holder.queue_free()
+	pedestal_center.add_child(dock_wrapper)
+
+	var base_align := VBoxContainer.new()
+	base_align.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	base_align.alignment = BoxContainer.ALIGNMENT_END
+	dock_wrapper.add_child(base_align)
+
+	var base_spacer := Control.new()
+	base_spacer.custom_minimum_size = Vector2(0, 52)
+	base_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	base_align.add_child(base_spacer)
+
+	var pedestal_plate := Panel.new()
+	pedestal_plate.custom_minimum_size = Vector2(0, 44)
+	pedestal_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ped_sb := StyleBoxFlat.new()
+	ped_sb.bg_color = Color(0.08, 0.11, 0.15, 0.92)
+	ped_sb.border_color = Color(0.32, 0.76, 0.84, 0.62)
+	ped_sb.border_width_top = 2
+	ped_sb.border_width_left = 2
+	ped_sb.border_width_right = 2
+	ped_sb.border_width_bottom = 0
+	ped_sb.corner_radius_top_left = 24
+	ped_sb.corner_radius_top_right = 24
+	ped_sb.shadow_color = Color(0.01, 0.03, 0.06, 0.55)
+	ped_sb.shadow_size = 8
+	pedestal_plate.add_theme_stylebox_override("panel", ped_sb)
+	base_align.add_child(pedestal_plate)
+
+	var cards_pad := MarginContainer.new()
+	cards_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cards_pad.add_theme_constant_override("margin_left", 30)
+	cards_pad.add_theme_constant_override("margin_right", 30)
+	cards_pad.add_theme_constant_override("margin_bottom", 8)
+	cards_pad.add_theme_constant_override("margin_top", 4)
+	dock_wrapper.add_child(cards_pad)
 
 	var dock_stack := VBoxContainer.new()
+	dock_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dock_stack.alignment = BoxContainer.ALIGNMENT_END
 	dock_stack.add_theme_constant_override("separation", 0)
-	bottom_dock.add_child(dock_stack)
+	cards_pad.add_child(dock_stack)
 
 	var dock_row := HBoxContainer.new()
+	dock_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dock_row.add_theme_constant_override("separation", 10)
 	dock_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	dock_stack.add_child(dock_row)
@@ -4843,63 +5246,71 @@ func _build_hud() -> void:
 	_human_cheer_bar.visible = false
 	dock_stack.add_child(_human_cheer_bar)
 
-	# 1. Bouger (Move mode)
+	# 1. BOUGER Tactical Card
 	btn_move_mode = Button.new()
-	btn_move_mode.text = "Bouger"
-	btn_move_mode.custom_minimum_size = Vector2(114, 56)
+	btn_move_mode.tooltip_text = "Mode Déplacement (Q / Flèches / ZQSD)"
 	btn_move_mode.pressed.connect(func(): _set_action_mode(ActionMode.MOVE))
 	dock_row.add_child(btn_move_mode)
 
-	# 2. Mur / Retirer mur + Contextual Rotate + Confirm + Cancel
+	# 2. MUR Tactical Card + Contextual Rotate / Confirm / Cancel Cards
 	btn_wall_mode = Button.new()
-	btn_wall_mode.text = "Mur"
-	btn_wall_mode.custom_minimum_size = Vector2(126, 56)
+	btn_wall_mode.tooltip_text = "Poser ou retirer un mur (E / M)"
 	btn_wall_mode.pressed.connect(_on_wall_mode_pressed)
 	dock_row.add_child(btn_wall_mode)
 
 	btn_wall_orient = Button.new()
-	btn_wall_orient.text = "Pivoter (H)"
-	btn_wall_orient.custom_minimum_size = Vector2(130, 56)
+	btn_wall_orient.text = "↻ Pivoter (H)"
+	btn_wall_orient.custom_minimum_size = Vector2(106, 62)
+	btn_wall_orient.size_flags_vertical = Control.SIZE_SHRINK_END
 	btn_wall_orient.visible = false
-	UITheme.style_button(btn_wall_orient, Color(0.32, 0.18, 0.64), Color(0.75, 0.56, 1.0), 14, 17)
+	_style_slate_pill_btn(btn_wall_orient, Color(0.19, 0.24, 0.32, 0.94), Color(0.45, 0.68, 0.88, 0.85), 12, 10)
 	btn_wall_orient.pressed.connect(_toggle_wall_orientation)
 	dock_row.add_child(btn_wall_orient)
 
 	btn_wall_confirm = Button.new()
 	btn_wall_confirm.text = "✓ Poser"
-	btn_wall_confirm.custom_minimum_size = Vector2(120, 56)
+	btn_wall_confirm.custom_minimum_size = Vector2(102, 62)
+	btn_wall_confirm.size_flags_vertical = Control.SIZE_SHRINK_END
 	btn_wall_confirm.visible = false
-	UITheme.style_button(btn_wall_confirm, Color(0.14, 0.72, 0.34), Color(0.62, 1.0, 0.74), 14, 18)
+	_style_slate_pill_btn(btn_wall_confirm, Color(0.15, 0.44, 0.28, 0.95), Color(0.42, 0.92, 0.62, 0.90), 13, 10)
 	btn_wall_confirm.pressed.connect(_on_confirm_wall_pressed)
 	dock_row.add_child(btn_wall_confirm)
 
 	btn_mode_cancel = Button.new()
 	btn_mode_cancel.text = "✕"
-	btn_mode_cancel.tooltip_text = "Annuler"
-	btn_mode_cancel.custom_minimum_size = Vector2(56, 56)
+	btn_mode_cancel.tooltip_text = "Annuler (Q)"
+	btn_mode_cancel.custom_minimum_size = Vector2(46, 62)
+	btn_mode_cancel.size_flags_vertical = Control.SIZE_SHRINK_END
 	btn_mode_cancel.visible = false
-	UITheme.style_red_button(btn_mode_cancel, 20, 14)
+	_style_slate_pill_btn(btn_mode_cancel, Color(0.38, 0.16, 0.18, 0.94), Color(0.92, 0.42, 0.42, 0.88), 15, 10)
 	btn_mode_cancel.pressed.connect(func(): _set_action_mode(ActionMode.MOVE))
 	dock_row.add_child(btn_mode_cancel)
 
-	# 3. Pouvoirs Inventory
+	# 3. Held Powers Tactical Cards (auto-hidden when empty so the pedestal stays compact!)
 	power_slots_box = HBoxContainer.new()
-	power_slots_box.add_theme_constant_override("separation", 8)
-	power_slots_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	power_slots_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	power_slots_box.add_theme_constant_override("separation", 10)
 	power_slots_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	power_slots_box.visible = false
 	dock_row.add_child(power_slots_box)
 
-	# 4. Emotes Button (AAA Glossy Gold Bevel Pill)
+	# 4. Separate Sleek Dark-Slate EMOTES Pill anchored cleanly at Bottom-Right
 	var emote_btn := Button.new()
-	emote_btn.text = "Emotes"
-	emote_btn.custom_minimum_size = Vector2(118, 54)
-	UITheme.style_gold_button(emote_btn, 17, 18)
+	emote_btn.text = "😊  EMOTES"
+	emote_btn.tooltip_text = "Emotes & Provocations (T)"
+	emote_btn.custom_minimum_size = Vector2(126, 44)
+	emote_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	emote_btn.offset_left = -126.0
+	emote_btn.offset_top = -56.0
+	emote_btn.offset_right = 0.0
+	emote_btn.offset_bottom = -12.0
+	_style_slate_pill_btn(emote_btn, Color(0.16, 0.20, 0.26, 0.92), Color(0.38, 0.44, 0.52, 0.80), 12, 11)
 	emote_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		_rebuild_emotes_popup()
 		emotes_popup.visible = not emotes_popup.visible
 	)
-	dock_row.add_child(emote_btn)
+	bottom_strip.add_child(emote_btn)
 
 	# Pass-and-Play Anti-Peek Stealth Privacy Curtain (shown ONLY when 2–4 humans share 1 device & Fumigène is active!)
 	_pass_privacy_panel = Control.new()
@@ -4910,7 +5321,7 @@ func _build_hud() -> void:
 
 	var p_dim := ColorRect.new()
 	p_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	p_dim.color = Color(0.03, 0.01, 0.12, 0.92)
+	p_dim.color = Color(0.04, 0.06, 0.09, 0.92)
 	_pass_privacy_panel.add_child(p_dim)
 
 	var p_center := CenterContainer.new()
@@ -4919,8 +5330,8 @@ func _build_hud() -> void:
 
 	var p_card := PanelContainer.new()
 	p_card.custom_minimum_size = Vector2(540, 260)
-	p_card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
-		Color(0.12, 0.06, 0.34, 0.99), UITheme.COL_BORDER_GOLD, 26, 3, 28, 22, 18
+	p_card.add_theme_stylebox_override("panel", _make_slate_panel_style(
+		Color(0.13, 0.17, 0.23, 0.98), Color(0.96, 0.82, 0.42, 0.92), 20, 2, 28, 22
 	))
 	p_center.add_child(p_card)
 
@@ -4932,21 +5343,21 @@ func _build_hud() -> void:
 	_pass_privacy_title = Label.new()
 	_pass_privacy_title.text = "🥷 PASSE L'APPAREIL"
 	_pass_privacy_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UITheme.apply_label_style(_pass_privacy_title, 26, Color(1.0, 0.90, 0.28), true, 4)
+	UITheme.apply_label_style(_pass_privacy_title, 24, Color(1.0, 0.90, 0.44), true, 2)
 	p_v.add_child(_pass_privacy_title)
 
 	_pass_privacy_sub = Label.new()
 	_pass_privacy_sub.text = "Fumigène Ninja actif ! Seul le joueur concerné doit regarder l'écran."
 	_pass_privacy_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_pass_privacy_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	UITheme.apply_label_style(_pass_privacy_sub, 15, Color(0.88, 0.94, 1.0), false, 2)
+	UITheme.apply_label_style(_pass_privacy_sub, 14, Color(0.88, 0.92, 0.97), false, 1)
 	p_v.add_child(_pass_privacy_sub)
 
 	var p_go := Button.new()
 	p_go.text = "✓  JE SUIS PRÊT — JOUER MON TOUR"
-	p_go.custom_minimum_size = Vector2(360, 56)
+	p_go.custom_minimum_size = Vector2(360, 52)
 	p_go.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	UITheme.style_gold_button(p_go, 17, 22)
+	UITheme.style_gold_button(p_go, 16, 18)
 	p_go.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		_pass_privacy_active = false
@@ -4960,26 +5371,28 @@ func _make_hud_circle_btn(label_txt: String, diameter: int, on_press: Callable) 
 	var btn := Button.new()
 	btn.text = label_txt
 	btn.custom_minimum_size = Vector2(diameter, diameter)
+	btn.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	var sb_n := StyleBoxFlat.new()
-	sb_n.bg_color = Color(0.14, 0.08, 0.42, 0.94)
-	sb_n.border_color = Color(0.64, 0.52, 0.98, 0.94)
-	sb_n.set_border_width_all(2)
+	sb_n.bg_color = Color(0.16, 0.20, 0.26, 0.90)
+	sb_n.border_color = Color(0.40, 0.46, 0.54, 0.78)
+	sb_n.set_border_width_all(1)
 	sb_n.set_corner_radius_all(diameter / 2)
-	sb_n.shadow_color = Color(0.03, 0.01, 0.14, 0.65)
+	sb_n.shadow_color = Color(0.02, 0.04, 0.07, 0.45)
 	sb_n.shadow_size = 5
-	sb_n.shadow_offset = Vector2(0, 3)
+	sb_n.shadow_offset = Vector2(0, 2)
 	var sb_h := sb_n.duplicate()
-	sb_h.bg_color = Color(0.28, 0.15, 0.68, 0.98)
-	sb_h.border_color = UITheme.COL_BORDER_GOLD
+	sb_h.bg_color = Color(0.24, 0.29, 0.37, 0.96)
+	sb_h.border_color = Color(1.0, 0.88, 0.54, 0.95)
+	sb_h.set_border_width_all(2)
 	btn.add_theme_stylebox_override("normal", sb_n)
 	btn.add_theme_stylebox_override("hover", sb_h)
 	btn.add_theme_stylebox_override("pressed", sb_n)
 	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	btn.add_theme_font_override("font", UITheme.get_display_font())
-	btn.add_theme_font_size_override("font_size", 19)
-	btn.add_theme_color_override("font_color", Color.WHITE)
-	btn.add_theme_constant_override("outline_size", 2)
-	btn.add_theme_color_override("font_outline_color", Color(0.05, 0.02, 0.16, 0.90))
+	btn.add_theme_font_size_override("font_size", 17)
+	btn.add_theme_color_override("font_color", Color(0.92, 0.95, 0.99))
+	btn.add_theme_constant_override("outline_size", 1)
+	btn.add_theme_color_override("font_outline_color", Color(0.05, 0.07, 0.11, 0.85))
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.pressed.connect(on_press)
 	return btn
@@ -5010,15 +5423,26 @@ func _rebuild_emotes_popup() -> void:
 		var eb := Button.new()
 		var badge: String = str(expr_badges.get(str(em["expr"]), "✨"))
 		eb.text = "%s  %s" % [badge, str(em["text"])]
-		eb.custom_minimum_size = Vector2(168, 48)
-		UITheme.style_button(eb, Color(0.32, 0.16, 0.66), Color(0.84, 0.64, 1.0), 14, 15)
+		eb.custom_minimum_size = Vector2(158, 42)
+		_style_slate_pill_btn(eb, Color(0.18, 0.23, 0.30, 0.94), Color(0.42, 0.50, 0.60, 0.82), 13, 10)
 		eb.pressed.connect(_on_emote_chosen.bind(em["text"], em["expr"]))
 		emotes_row.add_child(eb)
 
 func _get_goal_compass_badge(pl: Dictionary) -> String:
 	if str(pl.get("goal_axis", "y")) == "y":
-		return "▼ SUD" if int(pl.get("goal_val", 8)) == 8 else "▲ NORD"
-	return "► EST" if int(pl.get("goal_val", 8)) == 8 else "◄ OUEST"
+		return "• SUD" if int(pl.get("goal_val", 8)) == 8 else "• NORD"
+	return "▸ EST" if int(pl.get("goal_val", 8)) == 8 else "◂ OUEST"
+
+func _get_player_shape_glyph(slot_idx: int) -> String:
+	match slot_idx % 4:
+		0:
+			return "◆"
+		1:
+			return "▲"
+		2:
+			return "♦"
+		_:
+			return "★"
 
 func _rebuild_player_cards() -> void:
 	var cards_holder: HBoxContainer = hud_layer.find_child("CardsHolder", true, false)
@@ -5030,24 +5454,33 @@ func _rebuild_player_cards() -> void:
 	player_status_labels.clear()
 	player_dist_bars.clear()
 	player_dist_labels.clear()
+	_player_turn_badges.clear()
+	_player_turn_badge_lbls.clear()
 
 	var wall_tex: Texture2D = GameState.get_cached_texture("res://assets/ui/icon_wall.png")
 
 	for pl in logic.players:
+		var pid: int = int(pl["id"])
+		var slot_wrap := Control.new()
+		slot_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		slot_wrap.custom_minimum_size = Vector2(188, 66)
+		cards_holder.add_child(slot_wrap)
+
 		var card := PanelContainer.new()
 		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		card.custom_minimum_size = Vector2(182, 64)
-		cards_holder.add_child(card)
+		card.position = Vector2.ZERO
+		card.custom_minimum_size = Vector2(188, 56)
+		slot_wrap.add_child(card)
 		player_cards.append(card)
 
 		var hbox := HBoxContainer.new()
 		hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		hbox.add_theme_constant_override("separation", 6)
+		hbox.add_theme_constant_override("separation", 8)
 		card.add_child(hbox)
 
-		# AAA Circular Ringed LIVE 3D MAWA Portrait (matching the Home Screen circular gold-ring avatar!)
+		# Sleek Circular Ringed 3D MAWA Portrait
 		var av_ring_holder := Control.new()
-		av_ring_holder.custom_minimum_size = Vector2(52, 52)
+		av_ring_holder.custom_minimum_size = Vector2(46, 46)
 		av_ring_holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		av_ring_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hbox.add_child(av_ring_holder)
@@ -5057,29 +5490,30 @@ func _rebuild_player_cards() -> void:
 		av_ring_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var av_col: Color = pl.get("team_color", pl["color"]) if logic.team_mode == "2v2_camp" else pl["color"]
 		var av_sb := StyleBoxFlat.new()
-		av_sb.bg_color = av_col.darkened(0.32)
-		av_sb.border_color = av_col.lightened(0.35)
-		av_sb.set_border_width_all(3)
-		av_sb.set_corner_radius_all(26)
+		av_sb.bg_color = av_col.darkened(0.36)
+		av_sb.border_color = av_col.lightened(0.28)
+		av_sb.set_border_width_all(2)
+		av_sb.set_corner_radius_all(23)
 		av_ring_bg.add_theme_stylebox_override("panel", av_sb)
 		av_ring_holder.add_child(av_ring_bg)
 
 		var av := PawnPreview3D.new()
-		av.configure_preview(144, false, false)
-		av.position = Vector2(3, 3)
-		av.size = Vector2(46, 46)
+		av.configure_preview(136, false, false)
+		av.position = Vector2(2, 2)
+		av.size = Vector2(42, 42)
 		av.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var av_sh := ShaderMaterial.new()
 		av_sh.shader = CIRCLE_AVATAR_SHADER
 		av.material = av_sh
 		av_ring_holder.add_child(av)
-		var pl_cos: Dictionary = pl.get("cosmetics", GameState.get_cosmetics_for_slot_index(int(pl["id"])))
+		var pl_cos: Dictionary = pl.get("cosmetics", GameState.get_cosmetics_for_slot_index(pid))
 		av.set_preview_character(str(pl["char_id"]), CustomizationCatalog.normalize_loadout(pl_cos), false, false)
 		av.set_portrait_mode()
 		player_avatars.append(av)
 
 		var info_v := VBoxContainer.new()
 		info_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info_v.alignment = BoxContainer.ALIGNMENT_CENTER
 		info_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		info_v.add_theme_constant_override("separation", 2)
 		hbox.add_child(info_v)
@@ -5089,26 +5523,30 @@ func _rebuild_player_cards() -> void:
 		top_name_row.add_theme_constant_override("separation", 4)
 		info_v.add_child(top_name_row)
 
+		var shape_l := Label.new()
+		shape_l.text = _get_player_shape_glyph(pid)
+		var g_col: Color = pl.get("team_color", pl["color"]) if logic.team_mode == "2v2_camp" else pl["color"]
+		UITheme.apply_label_style(shape_l, 10, g_col.lightened(0.28), true, 1)
+		top_name_row.add_child(shape_l)
+
 		var name_l := Label.new()
 		name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		name_l.clip_text = true
 		name_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		var cb_prefix := ("%s " % GameState.get_colorblind_symbol(int(pl["id"]))) if GameState.is_colorblind_enabled() else ""
 		var team_prefix := ""
 		if logic.team_mode_2v2:
 			team_prefix = "A•" if int(pl.get("team_id", 0)) == 0 else "F•"
 		var country_tag := str(pl.get("country", ""))
 		if GameState.game_mode == "ranked" and country_tag != "" and pl["is_bot"]:
-			name_l.text = "%s[%s] %s" % [cb_prefix, country_tag, pl["name"]]
+			name_l.text = "[%s] %s" % [country_tag, pl["name"]]
 		else:
-			name_l.text = team_prefix + cb_prefix + pl["name"] + (" (IA)" if pl["is_bot"] else "")
-		UITheme.apply_label_style(name_l, 12, pl["accent"], true, 3)
+			name_l.text = team_prefix + str(pl["name"])
+		UITheme.apply_label_style(name_l, 12, Color(0.95, 0.97, 1.0), true, 1)
 		top_name_row.add_child(name_l)
 
 		var goal_tag := Label.new()
 		goal_tag.text = _get_goal_compass_badge(pl)
-		var g_col: Color = pl.get("team_color", pl["color"]) if logic.team_mode == "2v2_camp" else pl["color"]
-		UITheme.apply_label_style(goal_tag, 11, g_col.lightened(0.28), true, 2)
+		UITheme.apply_label_style(goal_tag, 10, g_col.lightened(0.32), true, 1)
 		top_name_row.add_child(goal_tag)
 
 		var stats_h := HBoxContainer.new()
@@ -5118,7 +5556,7 @@ func _rebuild_player_cards() -> void:
 
 		var wi := TextureRect.new()
 		wi.texture = wall_tex
-		wi.custom_minimum_size = Vector2(15, 15)
+		wi.custom_minimum_size = Vector2(14, 14)
 		wi.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		wi.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		wi.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -5126,44 +5564,75 @@ func _rebuild_player_cards() -> void:
 
 		var wl := Label.new()
 		wl.text = str(pl["walls_left"])
-		UITheme.apply_label_style(wl, 13, Color.WHITE, true, 2)
+		UITheme.apply_label_style(wl, 12, Color.WHITE, true, 1)
 		stats_h.add_child(wl)
 		player_wall_labels.append(wl)
 
 		var dl := Label.new()
 		dl.text = "• 8c"
-		UITheme.apply_label_style(dl, 12, Color(0.82, 0.94, 1.0), false, 2)
+		UITheme.apply_label_style(dl, 12, Color(0.84, 0.89, 0.95), false, 1)
 		stats_h.add_child(dl)
 		player_dist_labels.append(dl)
 
 		var sl := Label.new()
 		sl.text = ""
-		UITheme.apply_label_style(sl, 11, Color(0.80, 0.65, 1.0), false, 2)
+		UITheme.apply_label_style(sl, 10, Color(0.80, 0.68, 0.98), false, 1)
 		stats_h.add_child(sl)
 		player_status_labels.append(sl)
 
-		# Distance-to-goal progress bar
+		# Sleek thin Distance-to-Goal progress bar
 		var dbar := ProgressBar.new()
 		dbar.min_value = 0.0
 		dbar.max_value = 8.0
 		dbar.value = 0.0
 		dbar.show_percentage = false
-		dbar.custom_minimum_size = Vector2(0, 6)
+		dbar.custom_minimum_size = Vector2(0, 4)
 		dbar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var bg_sb := StyleBoxFlat.new()
+		bg_sb.bg_color = Color(0.07, 0.09, 0.13, 0.88)
+		bg_sb.set_corner_radius_all(2)
 		var fill_sb := StyleBoxFlat.new()
-		fill_sb.bg_color = (pl.get("team_color", pl["accent"]) as Color).lightened(0.18) if logic.team_mode == "2v2_camp" else pl["accent"]
-		fill_sb.set_corner_radius_all(3)
+		fill_sb.bg_color = (pl.get("team_color", pl["accent"]) as Color).lightened(0.16) if logic.team_mode == "2v2_camp" else pl["accent"]
+		fill_sb.set_corner_radius_all(2)
+		dbar.add_theme_stylebox_override("background", bg_sb)
 		dbar.add_theme_stylebox_override("fill", fill_sb)
 		info_v.add_child(dbar)
 		player_dist_bars.append(dbar)
+
+		# Compact Bottom-Rim Active Turn Badge ("TON TOUR" / "EN TOUR", matching Image 3!)
+		var t_badge := PanelContainer.new()
+		t_badge.visible = false
+		t_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		t_badge.custom_minimum_size = Vector2(78, 16)
+		t_badge.position = Vector2(55, 48)
+		var tb_sb := StyleBoxFlat.new()
+		tb_sb.bg_color = av_col.darkened(0.10)
+		tb_sb.border_color = av_col.lightened(0.32)
+		tb_sb.set_border_width_all(1)
+		tb_sb.set_corner_radius_all(8)
+		tb_sb.content_margin_left = 8
+		tb_sb.content_margin_right = 8
+		tb_sb.content_margin_top = 1
+		tb_sb.content_margin_bottom = 1
+		t_badge.add_theme_stylebox_override("panel", tb_sb)
+		slot_wrap.add_child(t_badge)
+		_player_turn_badges.append(t_badge)
+
+		var tb_lbl := Label.new()
+		tb_lbl.text = "TON TOUR"
+		tb_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tb_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		UITheme.apply_label_style(tb_lbl, 9, Color.WHITE, true, 1)
+		t_badge.add_child(tb_lbl)
+		_player_turn_badge_lbls.append(tb_lbl)
 
 func _update_hud() -> void:
 	if logic.players.is_empty():
 		return
 	var cur := logic.players[current_player_id]
-	turn_label.text = Localization.tf("hud_turn", [cur["name"]], "Tour de %s")
-	turn_label.add_theme_color_override("font_color", cur["accent"])
-	btn_move_mode.text = Localization.t("hud_move", "Bouger")
+	var is_human: bool = _is_current_turn_local_human()
+	turn_label.text = Localization.tf("hud_turn", [str(cur["name"]).to_upper()], "TOUR DE %s").to_upper()
+	turn_label.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
 	_update_timer_ui()
 
 	for i in range(logic.players.size()):
@@ -5174,26 +5643,25 @@ func _update_hud() -> void:
 		if is_fin:
 			var medal := "🥇" if fin_rank == 1 else ("🥈" if fin_rank == 2 else ("🥉" if fin_rank == 3 else "🏁"))
 			player_status_labels[i].text = "%s %s" % [medal, _format_rank_label(fin_rank)]
-			player_status_labels[i].add_theme_color_override("font_color", Color(1.0, 0.90, 0.26) if fin_rank == 1 else Color(0.78, 0.96, 1.0))
+			player_status_labels[i].add_theme_color_override("font_color", Color(1.0, 0.90, 0.34) if fin_rank == 1 else Color(0.78, 0.94, 1.0))
 			if i < player_dist_bars.size():
 				player_dist_bars[i].value = 8.0
 			if i < player_dist_labels.size():
 				player_dist_labels[i].text = "• Arrivé"
-				player_dist_labels[i].add_theme_color_override("font_color", Color(0.45, 1.0, 0.65))
+				player_dist_labels[i].add_theme_color_override("font_color", Color(0.48, 0.96, 0.68))
 		else:
 			var st_turns: int = int(pl.get("stealth_turns", 0))
 			var hidden_from_me := logic.is_player_hidden_from(i, _get_stealth_viewer_id())
 			if hidden_from_me:
-				player_status_labels[i].text = "💨 Invisible"
-				player_status_labels[i].add_theme_color_override("font_color", Color(0.84, 0.56, 1.0))
+				player_status_labels[i].text = "💨 Furtif"
+				player_status_labels[i].add_theme_color_override("font_color", Color(0.84, 0.66, 1.0))
 				if i < player_dist_labels.size():
-					player_dist_labels[i].text = "• ? c"
-					player_dist_labels[i].add_theme_color_override("font_color", Color(0.80, 0.64, 1.0))
+					player_dist_labels[i].text = "• ?c"
+					player_dist_labels[i].add_theme_color_override("font_color", Color(0.80, 0.68, 0.98))
 			else:
-				player_status_labels[i].text = ("💨 Furtif (%d)" % st_turns) if st_turns > 0 else ""
-				player_status_labels[i].add_theme_color_override("font_color", Color(0.80, 0.65, 1.0))
+				player_status_labels[i].text = ("💨 (%d)" % st_turns) if st_turns > 0 else ""
+				player_status_labels[i].add_theme_color_override("font_color", Color(0.80, 0.68, 0.98))
 
-				# Update distance-to-goal bar & tension readout
 				var dist := logic.shortest_distance_to_goal(i)
 				if dist < 0:
 					dist = 8
@@ -5203,104 +5671,108 @@ func _update_hud() -> void:
 				if i < player_dist_labels.size():
 					if dist <= 2:
 						player_dist_labels[i].text = "• %dc !" % dist
-						player_dist_labels[i].add_theme_color_override("font_color", Color(1.0, 0.42, 0.28))
+						player_dist_labels[i].add_theme_color_override("font_color", Color(1.0, 0.52, 0.36))
 					else:
 						player_dist_labels[i].text = "• %dc" % dist
-						player_dist_labels[i].add_theme_color_override("font_color", Color(0.82, 0.94, 1.0))
+						player_dist_labels[i].add_theme_color_override("font_color", Color(0.86, 0.90, 0.96))
 
 		var is_active := (i == current_player_id and not is_fin)
 		var card_col: Color = pl.get("team_color", pl["color"]) if logic.team_mode == "2v2_camp" else pl["color"]
-		var card_acc: Color = card_col.lightened(0.22) if logic.team_mode == "2v2_camp" else pl["accent"]
-		if is_active or (is_fin and fin_rank == 1):
-			player_cards[i].add_theme_stylebox_override("panel", UITheme.make_aaa_9slice("card_side_gold.png", 24.0, 20.0, 9.0, 6.0, 10.0, 7.0))
+		var card_acc: Color = card_col.lightened(0.24) if logic.team_mode == "2v2_camp" else pl["accent"]
+		if is_active:
+			var act_bg := Color(0.17, 0.21, 0.27, 0.93).lerp(card_col.darkened(0.42), 0.34)
+			var act_glow := Color(card_acc.r, card_acc.g, card_acc.b, 0.54)
+			player_cards[i].add_theme_stylebox_override("panel", _make_slate_panel_style(
+				act_bg, card_acc, 13, 2, 9, 5, act_glow, 11
+			))
+		elif is_fin and fin_rank == 1:
+			player_cards[i].add_theme_stylebox_override("panel", _make_slate_panel_style(
+				Color(0.18, 0.21, 0.24, 0.90), Color(0.96, 0.80, 0.34, 0.88), 13, 2, 9, 5
+			))
 		else:
-			var bg_col := Color(0.11, 0.18, 0.30, 0.90) if is_fin else Color(0.11, 0.06, 0.32, 0.90)
-			var b_col: Color = Color(card_acc.r, card_acc.g, card_acc.b, 0.78 if logic.team_mode == "2v2_camp" else 0.58)
-			player_cards[i].add_theme_stylebox_override("panel", UITheme.make_panel_style(
-				bg_col, b_col, 16, 2, 9, 6, 4
+			player_cards[i].add_theme_stylebox_override("panel", _make_slate_panel_style(
+				Color(0.14, 0.18, 0.23, 0.88), Color(0.36, 0.42, 0.50, 0.72), 13, 1, 9, 5
 			))
 
-	var is_human: bool = _is_current_turn_local_human()
+		if i < _player_turn_badges.size():
+			_player_turn_badges[i].visible = is_active
+			if is_active and i < _player_turn_badge_lbls.size():
+				_player_turn_badge_lbls[i].text = "TON TOUR" if is_human else "EN TOUR"
+
 	var own_walls := logic.get_player_walls(current_player_id)
 	var can_retrieve: bool = (int(cur["walls_left"]) <= 0 and not own_walls.is_empty())
 
 	btn_move_mode.disabled = not is_human
+	var wall_title: String
 	if int(cur["walls_left"]) > 0:
 		btn_wall_mode.disabled = not is_human
-		btn_wall_mode.text = Localization.tf("hud_wall", [cur["walls_left"]], "Mur (%d)")
+		wall_title = Localization.tf("hud_wall", [cur["walls_left"]], "MUR (%d)")
 	elif can_retrieve:
 		btn_wall_mode.disabled = not is_human
-		btn_wall_mode.text = Localization.t("hud_wall_retrieve", "Retirer mur")
+		wall_title = Localization.t("hud_wall_retrieve", "RETIRER")
 	else:
 		btn_wall_mode.disabled = true
-		btn_wall_mode.text = Localization.tf("hud_wall", [0], "Mur (0)")
+		wall_title = Localization.tf("hud_wall", [0], "MUR (0)")
 
 	var in_wall_mode := ((action_mode == ActionMode.WALL or action_mode == ActionMode.POWER_LASER_WALL) and is_human)
 	btn_wall_orient.visible = in_wall_mode
 	btn_wall_orient.disabled = not in_wall_mode
-	btn_wall_orient.text = Localization.tf("hud_rotate", ["H" if wall_horizontal else "V"], "Pivoter (%s)")
+	btn_wall_orient.text = "↻ " + Localization.tf("hud_rotate", ["H" if wall_horizontal else "V"], "Pivoter (%s)")
 	btn_wall_confirm.visible = in_wall_mode and selected_wall_key != Vector2i(-1, -1)
 	btn_wall_confirm.disabled = not (in_wall_mode and selected_wall_key != Vector2i(-1, -1) and hovered_wall_valid)
-	btn_wall_confirm.text = Localization.t("hud_place_laser", "⚡ Poser Laser") if action_mode == ActionMode.POWER_LASER_WALL else Localization.t("hud_place", "✓ Poser")
+	btn_wall_confirm.text = Localization.t("hud_place_laser", "⚡ Poser") if action_mode == ActionMode.POWER_LASER_WALL else Localization.t("hud_place", "✓ Poser")
 	if not in_wall_mode:
 		_hide_wall_tactic_pill()
 	if btn_mode_cancel != null:
 		btn_mode_cancel.visible = is_human and action_mode != ActionMode.MOVE
 
-	if action_mode == ActionMode.MOVE:
-		UITheme.style_cyan_button(btn_move_mode, 17, 16)
-	else:
-		UITheme.style_purple_button(btn_move_mode, 17, 16)
+	_configure_tactical_card_btn(
+		btn_move_mode,
+		Localization.t("hud_move", "BOUGER"),
+		"Q",
+		_get_tactical_move_icon(),
+		action_mode == ActionMode.MOVE,
+		Color(1.0, 0.90, 0.60)
+	)
+	_configure_tactical_card_btn(
+		btn_wall_mode,
+		wall_title,
+		"E",
+		_get_tactical_wall_icon(),
+		action_mode == ActionMode.WALL or action_mode == ActionMode.WALL_REMOVE,
+		Color(1.0, 0.88, 0.54)
+	)
 
-	if action_mode == ActionMode.WALL:
-		UITheme.style_gold_button(btn_wall_mode, 17, 16)
-	elif action_mode == ActionMode.WALL_REMOVE:
-		UITheme.style_cyan_button(btn_wall_mode, 16, 16)
-	elif can_retrieve:
-		UITheme.style_cyan_button(btn_wall_mode, 16, 16)
-	else:
-		UITheme.style_purple_button(btn_wall_mode, 17, 16)
-
-	# Rebuild Power Buttons (In online matches, ALWAYS display local player's own powers — never leak rivals' hands!)
+	# Rebuild Held Power Tactical Cards (In online matches, ALWAYS display local player's own powers!)
 	for c in power_slots_box.get_children():
 		c.queue_free()
 
 	var is_online_m := (OnlineMultiplayer != null and OnlineMultiplayer.is_online_match)
 	var hand_owner_idx := OnlineMultiplayer.local_slot_index if is_online_m else current_player_id
 	var hand_pl := logic.players[hand_owner_idx] if (hand_owner_idx >= 0 and hand_owner_idx < logic.players.size()) else cur
-	if is_online_m and not is_human:
-		var wait_lbl := Label.new()
-		wait_lbl.text = "⏳ Tour de %s..." % str(cur["name"])
-		UITheme.apply_label_style(wait_lbl, 15, Color(1.0, 0.90, 0.42), true, 2)
-		power_slots_box.add_child(wait_lbl)
 	var powers: Array = hand_pl["powers"]
 	if powers.is_empty():
-		if not (is_online_m and not is_human):
-			var empty_lbl := Label.new()
-			empty_lbl.text = Localization.t("hud_bonus_hint", "Bonus : marche sur un cadeau (?)")
-			UITheme.apply_label_style(empty_lbl, 15, Color(0.76, 0.72, 0.94), false, 2)
-			power_slots_box.add_child(empty_lbl)
+		power_slots_box.visible = false
 	else:
+		power_slots_box.visible = true
+		var key_labels: Array[String] = ["R", "F", "3"]
 		for idx in range(powers.size()):
 			var pid: String = powers[idx]
 			var pinfo := GameState.get_power_info(pid)
 			var pb := Button.new()
-			pb.text = pinfo.get("short_name", pid)
-			pb.custom_minimum_size = Vector2(136, 54)
 			pb.disabled = not is_human
 			pb.tooltip_text = pinfo.get("desc", "")
 			var icon_path: String = pinfo.get("icon", "")
 			var icon_tex := GameState.get_cached_texture(icon_path)
-			if icon_tex != null:
-				pb.icon = icon_tex
-				pb.expand_icon = true
 			var is_sel := (idx == active_power_index and action_mode in [ActionMode.POWER_TILE, ActionMode.POWER_WALL, ActionMode.POWER_RIVAL, ActionMode.POWER_LASER_WALL])
-			var pcol: Color = pinfo.get("color", Color(0.75, 0.35, 1.0))
-			UITheme.style_button(
+			var kcap := key_labels[mini(idx, key_labels.size() - 1)]
+			_configure_tactical_card_btn(
 				pb,
-				pcol.darkened(0.12) if is_sel else Color(0.28, 0.14, 0.56),
-				Color.WHITE if is_sel else pcol,
-				14, 17
+				str(pinfo.get("short_name", pid)),
+				kcap,
+				icon_tex,
+				is_sel,
+				Color(1.0, 0.88, 0.56)
 			)
 			pb.pressed.connect(_on_power_slot_clicked.bind(idx))
 			power_slots_box.add_child(pb)
@@ -5310,11 +5782,11 @@ func _update_timer_ui() -> void:
 	timer_label.text = "%ds" % sec
 	timer_bar.value = turn_timer
 	if sec <= 3:
-		timer_label.add_theme_color_override("font_color", Color(1.0, 0.32, 0.28))
+		timer_label.add_theme_color_override("font_color", Color(1.0, 0.42, 0.36))
 	elif sec <= 5:
-		timer_label.add_theme_color_override("font_color", Color(1.0, 0.80, 0.20))
+		timer_label.add_theme_color_override("font_color", Color(1.0, 0.82, 0.38))
 	else:
-		timer_label.add_theme_color_override("font_color", Color(0.45, 0.96, 1.0))
+		timer_label.add_theme_color_override("font_color", Color(0.96, 0.98, 1.0))
 
 func _set_action_mode(new_mode: ActionMode) -> void:
 	if is_busy or match_over:
@@ -5755,12 +6227,12 @@ func _update_dialogue_system(delta: float) -> void:
 		speech_bubble.set_progress(dialogue_director.get_active_progress())
 		_position_speech_bubble()
 
-func _show_action_hint(msg: String, border_col: Color = Color(1.0, 0.86, 0.22)) -> void:
+func _show_action_hint(msg: String, border_col: Color = Color(0.96, 0.82, 0.44)) -> void:
 	if _action_hint_panel == null or _action_hint_lbl == null:
 		return
 	_action_hint_lbl.text = msg
-	_action_hint_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(
-		Color(0.10, 0.06, 0.30, 0.96), border_col, 16, 2, 18, 7, 8
+	_action_hint_panel.add_theme_stylebox_override("panel", _make_slate_panel_style(
+		Color(0.12, 0.16, 0.22, 0.95), border_col, 12, 2, 16, 7
 	))
 	_action_hint_panel.visible = true
 	_action_hint_panel.modulate.a = 1.0
@@ -5820,7 +6292,7 @@ func _build_pause_menu() -> void:
 
 	var dimmer := ColorRect.new()
 	dimmer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dimmer.color = Color(0.05, 0.02, 0.16, 0.78)
+	dimmer.color = Color(0.03, 0.05, 0.09, 0.78)
 	pause_panel.add_child(dimmer)
 
 	var center := CenterContainer.new()
@@ -5829,10 +6301,10 @@ func _build_pause_menu() -> void:
 
 	var card := PanelContainer.new()
 	card.custom_minimum_size = Vector2(480, 0)
-	card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
-		Color(0.14, 0.07, 0.36, 0.98),
-		UITheme.COL_BORDER_LAVENDER,
-		26, 3, 28, 22, 18
+	card.add_theme_stylebox_override("panel", _make_slate_panel_style(
+		Color(0.13, 0.17, 0.23, 0.97),
+		Color(0.42, 0.50, 0.60, 0.88),
+		22, 2, 28, 22
 	))
 	center.add_child(card)
 
