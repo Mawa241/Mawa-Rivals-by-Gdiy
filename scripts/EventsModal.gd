@@ -28,7 +28,7 @@ const SPECIAL_EVENTS: Array[Dictionary] = [
 		"arena_id": "neo_metropolis",
 		"turn_time": 12,
 		"walls": 5,
-		"difficulty": "normal",
+		"difficulty": "stratege",
 		"accent": Color(0.18, 0.86, 1.0),
 	},
 	{
@@ -41,7 +41,7 @@ const SPECIAL_EVENTS: Array[Dictionary] = [
 		"arena_id": "mont_volcanique",
 		"turn_time": 8,
 		"walls": 5,
-		"difficulty": "expert",
+		"difficulty": "legende",
 		"accent": Color(1.0, 0.46, 0.16),
 	},
 	{
@@ -54,7 +54,7 @@ const SPECIAL_EVENTS: Array[Dictionary] = [
 		"arena_id": "jungle_royale",
 		"turn_time": 15,
 		"walls": 7,
-		"difficulty": "normal",
+		"difficulty": "stratege",
 		"accent": Color(0.24, 0.94, 0.46),
 	},
 ]
@@ -92,10 +92,16 @@ func _build_ui() -> void:
 	var dim := ColorRect.new()
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.color = Color(0.03, 0.01, 0.12, 0.82)
+	dim.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			AudioManager.play_sfx("click")
+			visible = false
+	)
 	add_child(dim)
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(center)
 
 	var card := PanelContainer.new()
@@ -236,7 +242,7 @@ func _build_ui() -> void:
 			"arena_id": "arene_galactique",
 			"turn_time": 12,
 			"walls": 5,
-			"difficulty": "expert",
+			"difficulty": "legende",
 		})
 	)
 	btn_row.add_child(solo_btn)

@@ -180,6 +180,13 @@ var _remote_action_queue: Array[Dictionary] = []
 var _executing_remote: bool = false
 var _online_badge_panel: PanelContainer
 var _online_badge_lbl: Label
+var _action_hint_panel: PanelContainer
+var _action_hint_lbl: Label
+var _action_hint_tween: Tween
+var _pass_privacy_panel: Control
+var _pass_privacy_title: Label
+var _pass_privacy_sub: Label
+var _pass_privacy_active: bool = false
 
 func _ready() -> void:
 	PillowfortGamepad.clear_controls()
@@ -257,95 +264,97 @@ func _on_runtime_settings_changed() -> void:
 func _apply_arena_environment() -> void:
 	if _active_arena.is_empty():
 		_active_arena = GameState.get_active_arena()
-	var fx_qual: String = str(GameState.app_settings.get("fx_quality", "high"))
-	var is_web_compat: bool = OS.has_feature("web")
-	var use_low: bool = (fx_qual == "low") or is_web_compat
-	var use_med: bool = (fx_qual == "medium") and not is_web_compat
-	var use_ultra: bool = (fx_qual == "high") and not is_web_compat
+	var fx_qual: String = GraphicsQualityManager.normalize_quality(str(GameState.app_settings.get("fx_quality", "medium")))
+	var qprof: Dictionary = GraphicsQualityManager.get_profile(fx_qual)
+	var use_low: bool = (fx_qual == "low")
+	var use_ultra: bool = (fx_qual == "high")
+	GraphicsQualityManager.apply_to_viewport(get_viewport(), fx_qual)
 
 	if world_env != null and world_env.environment != null:
 		var env: Environment = world_env.environment.duplicate()
 		env.background_mode = Environment.BG_COLOR
 		env.background_color = _active_arena["bg_color"]
 
-		# Vulkan Forward+ AAA Environment with Adaptive Mobile/Medium/Ultra GPU Profiles!
+		# High-Contrast Sculpted Studio Arena Environment (crisp colors, deep readable shadows, vivid effects!)
 		var amb_col: Color = _active_arena["ambient_color"]
 		var sky := Sky.new()
 		var sky_mat := ProceduralSkyMaterial.new()
-		sky_mat.sky_top_color = amb_col.lerp(Color(0.56, 0.60, 0.74), 0.45)
-		sky_mat.sky_horizon_color = amb_col.lerp(Color(0.46, 0.50, 0.64), 0.42)
-		sky_mat.ground_horizon_color = amb_col.darkened(0.58)
-		sky_mat.ground_bottom_color = amb_col.darkened(0.84)
+		sky_mat.sky_top_color = amb_col.lerp(Color(0.50, 0.56, 0.72), 0.45)
+		sky_mat.sky_horizon_color = amb_col.lerp(Color(0.42, 0.48, 0.64), 0.42)
+		sky_mat.ground_horizon_color = amb_col.darkened(0.62)
+		sky_mat.ground_bottom_color = amb_col.darkened(0.86)
 		sky_mat.sun_angle_max = 32.0
 		sky.sky_material = sky_mat
 		env.sky = sky
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-		# Crisp sculpted contrast: restrained ambient fill so key sunlight & grounded contact shadows pop!
-		env.ambient_light_energy = clampf(float(_active_arena["ambient_energy"]) * (0.42 if use_low else 0.34), 0.20, 0.32)
+		# Restrained ambient fill so directional sunlight & cast drop shadows sculpt deep unmistakable 3D depth!
+		env.ambient_light_energy = clampf(float(_active_arena["ambient_energy"]) * (0.36 if use_low else 0.30), 0.16, 0.26)
 		env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
 		# Adaptive Hardware SSAO (deeper grounded contact occlusion under pawns, walls & tile bevels!)
-		env.ssao_enabled = (use_med or use_ultra)
-		env.ssao_radius = 0.72
-		env.ssao_intensity = 2.15 if use_ultra else 1.55
-		env.ssao_power = 1.55
-		env.ssao_detail = 0.75
+		env.ssao_enabled = bool(qprof["ssao_enabled"])
+		env.ssao_radius = 0.76
+		env.ssao_intensity = float(qprof.get("ssao_intensity", 1.85))
+		env.ssao_power = 1.60
+		env.ssao_detail = 0.78
 		env.ssao_horizon = 0.05
 
 		# Hardware SSIL & SSR (Ultra only)
-		env.ssil_enabled = use_ultra
+		env.ssil_enabled = bool(qprof["ssil_enabled"])
 		env.ssil_radius = 2.8
-		env.ssil_intensity = 0.65
+		env.ssil_intensity = 0.60
 		env.ssil_sharpness = 0.90
 
-		env.ssr_enabled = use_ultra
+		env.ssr_enabled = bool(qprof["ssr_enabled"])
 		env.ssr_max_steps = 48
 		env.ssr_fade_in = 0.14
 		env.ssr_fade_out = 1.65
 		env.ssr_depth_tolerance = 0.28
 
-		# Godot 4.5 AgX Filmic Color Science + High-Contrast Razor-Sharp Studio Grade!
+		# Godot 4.5 AgX Filmic Color Science + Punchy High-Contrast Readability!
 		env.tonemap_mode = Environment.TONE_MAPPER_AGX
-		env.tonemap_exposure = 1.05
+		env.tonemap_exposure = 1.04
 		env.adjustment_enabled = true
 		env.adjustment_brightness = 1.00
-		env.adjustment_contrast = 1.20
-		env.adjustment_saturation = 1.30
+		env.adjustment_contrast = 1.24
+		env.adjustment_saturation = 1.32
 
-		# Tight, disciplined HDR Glow (ONLY genuine emissives bloom — board & pawns stay 100% tack-sharp!)
-		env.glow_enabled = true
+		# Tight, disciplined HDR Glow (ONLY genuine emissives bloom — board, shadows & pawns stay 100% tack-sharp!)
+		env.glow_enabled = bool(qprof["glow_enabled"])
 		env.glow_normalized = true
-		env.glow_intensity = 0.20 if use_low else 0.26
-		env.glow_bloom = 0.02 if use_low else 0.035
-		env.glow_hdr_threshold = 1.35
+		env.glow_intensity = float(qprof["glow_intensity"])
+		env.glow_bloom = float(qprof["glow_bloom"])
+		env.glow_hdr_threshold = 1.38
 		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
-		env.set_glow_level(0, 0.22)
-		env.set_glow_level(1, 0.68)
-		env.set_glow_level(2, 0.80)
-		env.set_glow_level(3, 0.40 if not use_low else 0.0)
-		env.set_glow_level(4, 0.14 if use_ultra else 0.0)
+		env.set_glow_level(0, 0.20)
+		env.set_glow_level(1, 0.64)
+		env.set_glow_level(2, 0.74)
+		env.set_glow_level(3, 0.36 if not use_low else 0.0)
+		env.set_glow_level(4, 0.12 if use_ultra else 0.0)
 
-		# Disable volumetric/depth haze over the board so every tile, wall & backdrop stays 4K razor-sharp!
 		env.volumetric_fog_enabled = false
 		env.fog_enabled = false
 		world_env.environment = env
 
-	if dir_light != null:
-		dir_light.shadow_enabled = not use_low
+	# ReflectionProbe centered over the 9x9 arena (Medium / Ultra only)
+	var existing_rp := get_node_or_null("ArenaReflectionProbe")
+	if bool(qprof["reflection_probe"]):
+		if existing_rp == null:
+			var rp := ReflectionProbe.new()
+			rp.name = "ArenaReflectionProbe"
+			rp.size = Vector3(18.0, 12.0, 18.0)
+			rp.position = Vector3(0.0, 3.2, 0.0)
+			rp.intensity = 0.80
+			rp.box_projection = true
+			rp.update_mode = ReflectionProbe.UPDATE_ONCE
+			add_child(rp)
+	elif existing_rp != null:
+		existing_rp.queue_free()
 
-	# ReflectionProbe centered over the 9x9 arena so metallic trim, cyber-metal & glacier ice reflect the world!
-	if get_node_or_null("ArenaReflectionProbe") == null:
-		var rp := ReflectionProbe.new()
-		rp.name = "ArenaReflectionProbe"
-		rp.size = Vector3(18.0, 12.0, 18.0)
-		rp.position = Vector3(0.0, 3.2, 0.0)
-		rp.intensity = 0.85
-		rp.box_projection = true
-		rp.update_mode = ReflectionProbe.UPDATE_ONCE
-		add_child(rp)
-
-	# 2 Dramatic Volumetric Ceiling SpotLights slicing softly through the Forward+ Volumetric Fog!
-	if get_node_or_null("VolumetricSpotL") == null:
+	# 2 Subtle Accent Rim SpotLights (Medium / Ultra only — saves GPU passes on low-end devices!)
+	var sp_l := get_node_or_null("VolumetricSpotL")
+	var sp_r := get_node_or_null("VolumetricSpotR")
+	if bool(qprof["extra_spots"]) and sp_l == null:
 		var aid_v: String = ArenaCatalog.normalize_arena_id(str(_active_arena.get("id", "ciel_eternel")))
 		var beam_l_col := Color(0.32, 0.80, 1.0)
 		var beam_r_col := Color(1.0, 0.84, 0.42)
@@ -368,20 +377,23 @@ func _apply_arena_environment() -> void:
 			var sp := SpotLight3D.new()
 			sp.name = bspec[0]
 			sp.light_color = bspec[3]
-			# Subtle colored rim accent only — keeps directional sun shadows deep and sculpted!
-			sp.light_energy = 0.24
+			sp.light_energy = 0.22
 			sp.spot_range = 20.0
 			sp.spot_angle = 22.0
 			sp.spot_attenuation = 1.95
 			sp.shadow_enabled = false
 			add_child(sp)
 			sp.look_at_from_position(bspec[1], bspec[2], Vector3.UP)
+	elif not bool(qprof["extra_spots"]):
+		if sp_l != null:
+			sp_l.queue_free()
+		if sp_r != null:
+			sp_r.queue_free()
 
-	# Selective Far-Only Depth-of-Field: starts at 35m (well behind the 9x9 board which ends at ~27.5m)
-	# so the playable arena, walls & pawns remain 100% 4K tack-sharp while the distant world softly detaches!
+	# Selective Far-Only Depth-of-Field (starts at 35m behind the 9x9 board — disabled on Low/Eco for crisp speed!)
 	if camera != null:
 		var cam_attr := CameraAttributesPractical.new()
-		cam_attr.dof_blur_far_enabled = not use_low
+		cam_attr.dof_blur_far_enabled = bool(qprof["dof_enabled"])
 		cam_attr.dof_blur_far_distance = 35.0
 		cam_attr.dof_blur_far_transition = 24.0
 		cam_attr.dof_blur_amount = 0.075
@@ -389,28 +401,28 @@ func _apply_arena_environment() -> void:
 		camera.attributes = cam_attr
 
 	if dir_light != null:
-		# Crisp High-Definition 4096x4096 Sun Key Light — pronounced sunlit highlights & sculpted cast shadows!
-		dir_light.light_color = (_active_arena["dir_light_color"] as Color).lerp(Color(1.0, 0.985, 0.92), 0.40)
-		dir_light.light_energy = clampf(float(_active_arena["dir_light_energy"]) * 1.88, 1.85, 2.30)
-		dir_light.light_angular_distance = 0.65
-		dir_light.rotation_degrees = Vector3(-40.0, 38.0, 0.0)
-		dir_light.shadow_enabled = not use_low
-		dir_light.shadow_blur = 0.72
-		dir_light.shadow_opacity = 0.96
-		dir_light.shadow_bias = 0.012
-		dir_light.shadow_normal_bias = 0.52
-		dir_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-		dir_light.directional_shadow_max_distance = 22.0
-		dir_light.directional_shadow_blend_splits = true
+		# FULL-BOARD CRISP CAST SHADOWS (46m reach covers entire 9x9 board + walls + pawns + gifts + bleachers!)
+		dir_light.light_color = (_active_arena["dir_light_color"] as Color).lerp(Color(1.0, 0.98, 0.90), 0.42)
+		dir_light.light_energy = clampf(float(_active_arena["dir_light_energy"]) * 1.98, 2.05, 2.48)
+		dir_light.light_angular_distance = 0.55
+		dir_light.rotation_degrees = Vector3(-44.0, 36.0, 0.0)
+		dir_light.shadow_enabled = bool(qprof["shadow_enabled"])
+		dir_light.shadow_blur = float(qprof["shadow_blur"])
+		dir_light.shadow_opacity = float(qprof["shadow_opacity"])
+		dir_light.shadow_bias = 0.008
+		dir_light.shadow_normal_bias = 0.18
+		dir_light.directional_shadow_mode = int(qprof["shadow_mode"]) as DirectionalLight3D.ShadowMode
+		dir_light.directional_shadow_max_distance = float(qprof["shadow_max_distance"])
+		dir_light.directional_shadow_blend_splits = not use_low
 
-	# Low-angle studio rim light to carve hero silhouettes cleanly without filling cast shadows on the board
+	# Subtle back-rim directional accent carving hero silhouettes without washing out cast shadows
 	if get_node_or_null("ArenaRimLight") == null:
 		var rim := DirectionalLight3D.new()
 		rim.name = "ArenaRimLight"
 		rim.light_color = Color(0.84, 0.93, 1.0)
-		rim.light_energy = 0.24
+		rim.light_energy = 0.22
 		rim.shadow_enabled = false
-		rim.rotation_degrees = Vector3(-14, -142, 0)
+		rim.rotation_degrees = Vector3(-16, -142, 0)
 		add_child(rim)
 
 func _get_board_theme_index() -> int:
@@ -1135,20 +1147,8 @@ func _start_match() -> void:
 			tr_mi.scale = Vector3(1.0, 0.24, 1.0)
 			tr_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			pawn.add_child(tr_mi)
-		# High-contrast 3D geometric shape badge above pawn for Colorblind Accessibility Mode!
-		var cb_lbl := Label3D.new()
-		cb_lbl.text = GameState.get_colorblind_symbol(int(pl["id"]))
-		cb_lbl.font_size = 112
-		cb_lbl.pixel_size = 0.0065
-		cb_lbl.outline_size = 24
-		cb_lbl.modulate = Color.WHITE
-		cb_lbl.outline_modulate = Color(0.04, 0.04, 0.12)
-		cb_lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		cb_lbl.no_depth_test = true
-		cb_lbl.position = Vector3(0.0, 1.48, 0.0)
-		cb_lbl.visible = GameState.is_colorblind_enabled()
-		pawn.add_child(cb_lbl)
-		_colorblind_badges_3d[int(pl["id"])] = cb_lbl
+		# Clean uncluttered 3D character heads: NO ugly floating icons/badges above characters!
+		# (Colorblind geometric symbols remain cleanly displayed in the top HUD player cards.)
 		# Planche 07 Custom Spawn Entrance FX!
 		var norm_cos := CustomizationCatalog.normalize_loadout(cosmetics)
 		var sp_id: String = str(norm_cos.get("spawn_fx", "none"))
@@ -1237,6 +1237,22 @@ func _spawn_arena_special_visuals() -> void:
 				col = Color(0.22, 0.96, 0.34)
 			"star_portal":
 				col = Color(0.76, 0.26, 1.0)
+
+		# High-contrast dark obsidian backing collar so bright glowing specials POP on every tile!
+		var backing_m := CylinderMesh.new()
+		backing_m.top_radius = 0.44
+		backing_m.bottom_radius = 0.46
+		backing_m.height = 0.032
+		var backing_mat := StandardMaterial3D.new()
+		backing_mat.albedo_color = Color(0.06, 0.05, 0.14)
+		backing_mat.roughness = 0.42
+		backing_mat.metallic = 0.55
+		var bmi := MeshInstance3D.new()
+		bmi.mesh = backing_m
+		bmi.material_override = backing_mat
+		bmi.position = Vector3(0.0, -0.004, 0.0)
+		bmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		root.add_child(bmi)
 
 		var ring_m := TorusMesh.new()
 		ring_m.inner_radius = 0.29
@@ -1487,6 +1503,13 @@ func _begin_turn(player_id: int) -> void:
 		if not match_over and is_inside_tree():
 			_advance_to_next_player()
 		return
+
+	# Pass-and-Play Same-Device (2–4 local humans): show turn handoff & Fumigène stealth privacy curtain!
+	if not pl["is_bot"] and _get_local_human_count() >= 2:
+		if int(pl.get("stealth_turns", 0)) > 0:
+			_open_pass_privacy_curtain(pl)
+		else:
+			_show_action_hint("👤 À TOI DE JOUER : %s !" % str(pl["name"]).to_upper(), pl["accent"])
 
 	# Snappy, joyful turn-start pop on the active hero (ONLY if visible to current viewer!)
 	if pawn_nodes.has(current_player_id) and not logic.is_player_finished(current_player_id) and _is_pawn_visible_to_viewer(current_player_id):
@@ -1777,7 +1800,7 @@ func _process(delta: float) -> void:
 	_sync_recorder_anim_state()
 
 	# Turn countdown timer with escalating tick-tock urgency!
-	if not match_over and not is_busy and not get_tree().paused:
+	if not match_over and not is_busy and not get_tree().paused and not _pass_privacy_active:
 		turn_timer = maxf(0.0, turn_timer - delta)
 		var sec := int(ceilf(turn_timer))
 		if sec != last_tick_sec:
@@ -2070,7 +2093,7 @@ func _handle_board_tap(screen_pos: Vector2, is_touch: bool = false) -> void:
 		if active_power_id == "dynamite":
 			if logic.is_in_bounds(tile) and tile != logic.players[current_player_id]["pos"]:
 				_player_commit_power_trap(tile)
-		elif logic.can_place_trap_at(tile, current_player_id):
+		elif logic.can_place_trap_at(tile, current_player_id, active_power_id != "turret"):
 			_player_commit_power_trap(tile)
 	elif action_mode == ActionMode.POWER_RIVAL:
 		var rival_id := logic.get_player_at(tile)
@@ -2547,7 +2570,36 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 	if jumped_rival_id >= 0 and jumped_rival_id != player_id and not hidden_from_viewer:
 		_trigger_rivalry_exchange("jump_over", player_id, jumped_rival_id, "smug", "surprised", true)
 
-	# 1. Check Trap on landed tile (own traps & 2v2 ally traps NEVER trigger on teammates!)
+	# Spectators on the bleachers track the live move inside the arena!
+	var move_focus_world := grid_to_world(final_target)
+	for fin_pl in logic.players:
+		var fpid: int = int(fin_pl["id"])
+		if bool(fin_pl.get("finished", false)) and pawn_nodes.has(fpid):
+			pawn_nodes[fpid].spectate_watch_point(move_focus_world)
+
+	# 1A. Collect Mystery / Revealed Gift on landed tile FIRST (so a hidden trap planted UNDER the gift
+	#     is dramatically exposed and immediately springs on the greedy rival!)
+	var had_baited_gift := false
+	if logic.gifts.has(final_target):
+		had_baited_gift = logic.traps.has(final_target)
+		var preset_power: String = str(logic.gifts[final_target])
+		logic.gifts.erase(final_target)
+		_sync_gift_visuals()
+		var new_power := preset_power if preset_power != "" else logic.pick_random_power_id(GameState.POWER_KEYS)
+		var pinfo := GameState.get_power_info(new_power)
+		if pl["powers"].size() < GameState.MAX_POWERS_HELD:
+			pl["powers"].append(new_power)
+		else:
+			pl["powers"][0] = new_power
+		if player_id == 0:
+			GameState.record_stat("gifts_collected", 1)
+			_track_human_mission("gift_collected", 1)
+		AudioManager.play_sfx("gift")
+		_spawn_burst_vfx(grid_to_world(final_target), pinfo.get("color", Color(1.0, 0.84, 0.16)))
+		if not had_baited_gift and not hidden_from_viewer:
+			dialogue_director.propose_event("gift_grabbed", player_id, -1, logic.players, _build_banter_context())
+
+	# 1B. Check Trap on landed tile (including traps hidden UNDER a gift! Own & ally traps NEVER trigger on teammates!)
 	if logic.traps.has(final_target):
 		var trap: Dictionary = logic.traps[final_target]
 		var t_owner := int(trap["owner"])
@@ -2567,10 +2619,11 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 					GameState.record_stat("bananas_triggered", 1)
 				AudioManager.play_sfx("banana")
 				_trigger_camera_shake(0.14, 0.20)
-				_show_toast("Peau de banane ! %s glisse de 3 cases !" % pl["display_name"], Color(1.0, 0.86, 0.16))
-				_show_combo_callout("COUP BAS !", "Banane réussie par %s !" % logic.players[trap_owner]["name"], Color(1.0, 0.86, 0.16))
+				if had_baited_gift:
+					dialogue_director.propose_direct_line(trap_owner, "Cadeau piégé ! Surprise sous le ruban !", "smug", "Piège Cadeau", Color(1.0, 0.86, 0.16), DialogueDirector.Priority.P1_CRITICAL, logic.players, true)
+				else:
+					_trigger_rivalry_exchange("banana_slip", trap_owner, player_id, "happy", "dizzy", true)
 				_spawn_burst_vfx(grid_to_world(final_target), Color(1.0, 0.88, 0.18))
-				_trigger_rivalry_exchange("banana_slip", trap_owner, player_id, "happy", "dizzy", true)
 				var slip_target := logic.compute_banana_slip_target(player_id, 3)
 				pl["pos"] = slip_target
 				_release_tile_if_vacated(final_target, player_id)
@@ -2579,12 +2632,13 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 			elif ttype == "blackhole":
 				AudioManager.play_sfx("blackhole")
 				_trigger_camera_shake(0.24, 0.28)
-				_show_toast("Trou Noir ! %s retourne au départ !" % pl["display_name"], Color(0.84, 0.34, 1.0))
-				_show_combo_callout("COUP BAS !", "Trou Noir magistral de %s !" % logic.players[trap_owner]["name"], Color(0.84, 0.34, 1.0))
 				var bh_w := grid_to_world(final_target)
 				VFX_LAB.call("spawn_explosion_energy", vfx_root, bh_w, Color(0.76, 0.20, 1.0), Color(0.22, 0.84, 1.0), 1.05)
 				VFX_LAB.call("spawn_lightning_strike", vfx_root, bh_w + Vector3(0, 5.2, 0), bh_w, Color(0.96, 0.98, 1.0), Color(0.74, 0.18, 1.0))
-				_trigger_rivalry_exchange("black_hole", trap_owner, player_id, "smug", "surprised", true)
+				if had_baited_gift:
+					dialogue_director.propose_direct_line(trap_owner, "Trou Noir sous le cadeau ! Bon voyage !", "smug", "Piège Cadeau", Color(0.84, 0.34, 1.0), DialogueDirector.Priority.P1_CRITICAL, logic.players, true)
+				else:
+					_trigger_rivalry_exchange("black_hole", trap_owner, player_id, "smug", "surprised", true)
 				var warp_target := logic.compute_blackhole_target(player_id)
 				pl["pos"] = warp_target
 				_release_tile_if_vacated(final_target, player_id)
@@ -2597,9 +2651,9 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 		if not is_inside_tree():
 			return
 
-	# 3. Check Mystery / Revealed Gift tile on final landed tile
+	# 3. Check Mystery / Revealed Gift on final displaced tile (if pushed/slipped onto another gift!)
 	var cur_pos: Vector2i = pl["pos"]
-	if logic.gifts.has(cur_pos):
+	if cur_pos != final_target and logic.gifts.has(cur_pos):
 		var preset_power: String = str(logic.gifts[cur_pos])
 		logic.gifts.erase(cur_pos)
 		_sync_gift_visuals()
@@ -2867,9 +2921,14 @@ func _execute_power_trap(player_id: int, power_index: int, trap_type: String, ti
 	AudioManager.play_sfx("gift" if trap_type == "banana" else "blackhole")
 	GameState.trigger_haptic(22)
 	var pname: String = GameState.get_power_info(trap_type).get("name", "Piège")
-	_show_toast("%s a dissimulé un piège (%s) !" % [pl["display_name"], pname], Color(1.0, 0.80, 0.22))
+	var under_gift := logic.gifts.has(tile)
+	if under_gift and not bool(pl.get("is_bot", true)):
+		_show_action_hint("✓ %s dissimulé SOUS le cadeau ! Le prochain rival va tomber dedans !" % pname, Color(1.0, 0.86, 0.18))
 	var nearby := _find_nearest_rival(player_id, 5)
-	_trigger_rivalry_exchange("trap_placed", player_id, nearby, "smug", "surprised", false)
+	if under_gift:
+		dialogue_director.propose_direct_line(player_id, "Un petit cadeau surprise pour le prochain gourmand…", "smug", "Cadeau Piégé", Color(1.0, 0.84, 0.18), DialogueDirector.Priority.P2_IMPORTANT, logic.players, false)
+	else:
+		_trigger_rivalry_exchange("trap_placed", player_id, nearby, "smug", "surprised", false)
 	await get_tree().create_timer(0.28).timeout
 
 func _execute_power_turret(player_id: int, power_index: int, tile: Vector2i) -> void:
@@ -3342,7 +3401,8 @@ func _on_player_finished_camp(player_id: int) -> void:
 		await pawn.animate_hop_to(podium_pos, 0.28)
 		if not is_inside_tree():
 			return
-		pawn.set_initial_facing(Vector3(0.0, 0.11, 0.0))
+		# Lock facing strictly INWARD toward the arena center so arrived players watch the live match!
+		pawn.enter_spectator_bleachers(Vector3(0.0, 0.11, 0.0))
 		pawn.animate_victory_dance()
 
 	ReplayRecorder.record_event("finish_rank", player_id, "%s termine %s !" % [pl["display_name"], rank_lbl])
@@ -4050,44 +4110,38 @@ func _sync_gift_visuals() -> void:
 		gift_nodes[gpos] = gn
 
 		if preset_power != "":
-			# Directly revealed power-up tile
+			# Directly revealed power-up tile (crisp 3D crystal orb + cast shadow, ZERO ugly floating 2D Sprite3D!)
 			var pinfo := GameState.get_power_info(preset_power)
 			var pcol: Color = pinfo.get("color", Color(0.20, 0.92, 0.90))
 			var ped_mat := StandardMaterial3D.new()
 			ped_mat.albedo_color = pcol
+			ped_mat.roughness = 0.22
+			ped_mat.metallic = 0.35
 			ped_mat.emission_enabled = true
 			ped_mat.emission = pcol
 			ped_mat.emission_energy_multiplier = 1.15
 			var ring := MeshInstance3D.new()
 			var tm := TorusMesh.new()
 			tm.inner_radius = 0.24
-			tm.outer_radius = 0.34
+			tm.outer_radius = 0.35
 			ring.mesh = tm
 			ring.material_override = ped_mat
 			ring.position = Vector3(0, -0.20, 0)
 			ring.scale = Vector3(1.0, 0.32, 1.0)
-			ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			gn.add_child(ring)
 
-			var icon_path: String = pinfo.get("icon", "")
-			if ResourceLoader.exists(icon_path):
-				var spr := Sprite3D.new()
-				spr.texture = load(icon_path)
-				spr.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-				spr.pixel_size = 0.0028
-				spr.position = Vector3(0, 0.22, 0)
-				gn.add_child(spr)
-			else:
-				var orb := MeshInstance3D.new()
-				var sm := SphereMesh.new()
-				sm.radius = 0.24
-				sm.height = 0.48
-				orb.mesh = sm
-				orb.material_override = ped_mat
-				gn.add_child(orb)
+			var orb := MeshInstance3D.new()
+			var sm := SphereMesh.new()
+			sm.radius = 0.23
+			sm.height = 0.46
+			orb.mesh = sm
+			orb.material_override = ped_mat
+			orb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			gn.add_child(orb)
 		else:
-			# AAA Nintendo/Mario-style Beveled Radiant Mystery Gift Crate (?) with luminous gold ribbons!
-			var box_mat := _make_board_pbr_mat(Color(0.60, 0.16, 0.98), 0.28, 0.10, 0.24, 0.28, 34.0, 0.22)
+			# AAA Nintendo/Mario-style Beveled Radiant Mystery Gift Crate (?) with real cast shadows + grounded AO!
+			var box_mat := _make_board_pbr_mat(Color(0.56, 0.14, 0.96), 0.26, 0.12, 0.20, 0.24, 34.0, 0.22)
 			var ribbon_mat := ShaderMaterial.new()
 			ribbon_mat.shader = ACCESSORY_PBR_SHADER
 			ribbon_mat.set_shader_parameter("albedo_color", Color(1.0, 0.82, 0.12))
@@ -4101,16 +4155,19 @@ func _sync_gift_visuals() -> void:
 			var cube := MeshInstance3D.new()
 			cube.mesh = _build_beveled_box_mesh(Vector3(0.48, 0.48, 0.48), 0.055)
 			cube.material_override = box_mat
+			cube.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			gn.add_child(cube)
 
 			var r1 := MeshInstance3D.new()
 			r1.mesh = _build_beveled_box_mesh(Vector3(0.51, 0.51, 0.11), 0.018)
 			r1.material_override = ribbon_mat
+			r1.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			gn.add_child(r1)
 
 			var r2 := MeshInstance3D.new()
 			r2.mesh = _build_beveled_box_mesh(Vector3(0.11, 0.51, 0.51), 0.018)
 			r2.material_override = ribbon_mat
+			r2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			gn.add_child(r2)
 
 			var bow := MeshInstance3D.new()
@@ -4120,7 +4177,25 @@ func _sync_gift_visuals() -> void:
 			bow.mesh = bow_m
 			bow.material_override = ribbon_mat
 			bow.position = Vector3(0, 0.27, 0)
+			bow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			gn.add_child(bow)
+
+			# Grounded contact shadow directly beneath the hovering gift crate!
+			var gsh := MeshInstance3D.new()
+			var gsh_m := CylinderMesh.new()
+			gsh_m.top_radius = 0.34
+			gsh_m.bottom_radius = 0.34
+			gsh_m.height = 0.012
+			gsh_m.radial_segments = 20
+			var gsh_mat := StandardMaterial3D.new()
+			gsh_mat.albedo_color = Color(0.03, 0.02, 0.10, 0.36)
+			gsh_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			gsh_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			gsh.mesh = gsh_m
+			gsh.material_override = gsh_mat
+			gsh.position = Vector3(0.0, -0.30, 0.0)
+			gsh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			gn.add_child(gsh)
 
 func _spawn_turret_visual(tile: Vector2i, owner_col: Color, accent_col: Color) -> void:
 	_remove_turret_visual(tile)
@@ -4272,7 +4347,10 @@ func _build_ambient_motes() -> void:
 func _spawn_trap_visual(tile: Vector2i, trap_type: String, owner_col: Color) -> void:
 	_remove_trap_visual(tile)
 	var tn := Node3D.new()
-	tn.position = grid_to_world(tile) + Vector3(0, 0.04, 0)
+	var under_gift := logic.gifts.has(tile)
+	tn.position = grid_to_world(tile) + Vector3(0, 0.025 if under_gift else 0.04, 0)
+	if under_gift:
+		tn.scale = Vector3(0.92, 0.72, 0.92)
 	tn.set_meta("trap_type", trap_type)
 	traps_root.add_child(tn)
 	trap_nodes[tile] = tn
@@ -4451,15 +4529,20 @@ func _refresh_highlights() -> void:
 		for w in own_walls:
 			_add_wall_highlight(w["key"], w["horizontal"], Color(0.20, 0.94, 1.0))
 	elif action_mode == ActionMode.POWER_TILE:
+		var allow_gift := (active_power_id != "turret")
 		var col := Color(1.0, 0.32, 0.16) if active_power_id == "dynamite" else (Color(0.16, 0.94, 0.88) if active_power_id == "turret" else (Color(1.0, 0.86, 0.18) if active_power_id == "banana" else Color(0.84, 0.30, 1.0)))
 		for gx in range(BoardLogic.GRID_SIZE):
 			for gy in range(BoardLogic.GRID_SIZE):
 				var t := Vector2i(gx, gy)
 				if active_power_id == "dynamite":
 					if t != pl["pos"]:
-						_add_tile_highlight(t, col, 0.32)
-				elif logic.can_place_trap_at(t, current_player_id):
-					_add_tile_highlight(t, col, 0.38)
+						_add_tile_highlight(t, col, 0.42)
+				elif logic.can_place_trap_at(t, current_player_id, allow_gift):
+					# Highlight gift-bait tiles with extra bright golden emphasis so players know traps hide under gifts!
+					if logic.gifts.has(t):
+						_add_tile_highlight(t, Color(1.0, 0.92, 0.22), 0.78)
+					else:
+						_add_tile_highlight(t, col, 0.44)
 	elif action_mode == ActionMode.POWER_RIVAL:
 		for other in logic.players:
 			var oid: int = int(other["id"])
@@ -4472,21 +4555,43 @@ func _refresh_highlights() -> void:
 			_add_wall_highlight(w["key"], w["horizontal"], Color(1.0, 0.50, 0.14))
 
 func _add_tile_highlight(tile: Vector2i, col: Color, alpha: float = 0.65) -> void:
+	var holder := Node3D.new()
+	holder.position = grid_to_world(tile) + Vector3(0, 0.032, 0)
+	highlights_root.add_child(holder)
+
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
-	bm.size = Vector3(TILE_SPACING - 0.18, 0.05, TILE_SPACING - 0.18)
+	bm.size = Vector3(TILE_SPACING - 0.16, 0.045, TILE_SPACING - 0.16)
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(col.r, col.g, col.b, alpha * 0.78)
+	mat.albedo_color = Color(col.r, col.g, col.b, clampf(alpha * 0.88, 0.28, 0.86))
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.roughness = 0.32
+	mat.roughness = 0.25
 	mat.emission_enabled = true
 	mat.emission = col
-	mat.emission_energy_multiplier = 0.46
+	mat.emission_energy_multiplier = 0.72
 	mi.mesh = bm
 	mi.material_override = mat
-	mi.position = grid_to_world(tile) + Vector3(0, 0.03, 0)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	highlights_root.add_child(mi)
+	holder.add_child(mi)
+
+	# Crisp dark-contrasted neon border ring so valid tiles POP vividly on any arena floor!
+	var rim := MeshInstance3D.new()
+	var rm := TorusMesh.new()
+	rm.inner_radius = 0.36
+	rm.outer_radius = 0.43
+	rm.rings = 16
+	rm.ring_segments = 8
+	var rmat := StandardMaterial3D.new()
+	rmat.albedo_color = col.lightened(0.35)
+	rmat.emission_enabled = true
+	rmat.emission = col.lightened(0.25)
+	rmat.emission_energy_multiplier = 1.25
+	rim.mesh = rm
+	rim.material_override = rmat
+	rim.position = Vector3(0.0, 0.026, 0.0)
+	rim.scale = Vector3(1.0, 0.22, 1.0)
+	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(rim)
 
 func _add_wall_highlight(k: Vector2i, horizontal: bool, col: Color = Color(1.0, 0.50, 0.14)) -> void:
 	var mi := MeshInstance3D.new()
@@ -4639,6 +4744,7 @@ func _build_hud() -> void:
 	# AAA Circular Action Buttons matching Home Screen top-right design language!
 	var chat_btn := _make_hud_circle_btn("💬", 50, func():
 		AudioManager.play_sfx("click")
+		_rebuild_emotes_popup()
 		emotes_popup.visible = not emotes_popup.visible
 	)
 	top_bar.add_child(chat_btn)
@@ -4670,6 +4776,21 @@ func _build_hud() -> void:
 	# In-world sequential Speech Bubble anchored directly above the active speaker's 3D head!
 	speech_bubble = SpeechBubble3D.new()
 	bubble_layer.add_child(speech_bubble)
+
+	# Compact non-intrusive Action Feedback Hint Pill (explains button actions, gift-traps & Pass-and-Play turns!)
+	_action_hint_panel = PanelContainer.new()
+	_action_hint_panel.visible = false
+	_action_hint_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_action_hint_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_action_hint_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		Color(0.10, 0.06, 0.30, 0.96), UITheme.COL_BORDER_GOLD, 16, 2, 18, 7, 8
+	))
+	outer_vbox.add_child(_action_hint_panel)
+	_action_hint_lbl = Label.new()
+	_action_hint_lbl.text = ""
+	_action_hint_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UITheme.apply_label_style(_action_hint_lbl, 14, Color(1.0, 0.95, 0.72), true, 2)
+	_action_hint_panel.add_child(_action_hint_lbl)
 
 	# Floating Tactical Wall Detour Pill (ONLY visible while previewing a Wall or Laser Wall!)
 	_wall_tactic_pill = PanelContainer.new()
@@ -4775,9 +4896,65 @@ func _build_hud() -> void:
 	UITheme.style_gold_button(emote_btn, 17, 18)
 	emote_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
+		_rebuild_emotes_popup()
 		emotes_popup.visible = not emotes_popup.visible
 	)
 	dock_row.add_child(emote_btn)
+
+	# Pass-and-Play Anti-Peek Stealth Privacy Curtain (shown ONLY when 2–4 humans share 1 device & Fumigène is active!)
+	_pass_privacy_panel = Control.new()
+	_pass_privacy_panel.visible = false
+	_pass_privacy_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_pass_privacy_panel.theme = UITheme.build_theme()
+	hud_layer.add_child(_pass_privacy_panel)
+
+	var p_dim := ColorRect.new()
+	p_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	p_dim.color = Color(0.03, 0.01, 0.12, 0.92)
+	_pass_privacy_panel.add_child(p_dim)
+
+	var p_center := CenterContainer.new()
+	p_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_pass_privacy_panel.add_child(p_center)
+
+	var p_card := PanelContainer.new()
+	p_card.custom_minimum_size = Vector2(540, 260)
+	p_card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		Color(0.12, 0.06, 0.34, 0.99), UITheme.COL_BORDER_GOLD, 26, 3, 28, 22, 18
+	))
+	p_center.add_child(p_card)
+
+	var p_v := VBoxContainer.new()
+	p_v.alignment = BoxContainer.ALIGNMENT_CENTER
+	p_v.add_theme_constant_override("separation", 14)
+	p_card.add_child(p_v)
+
+	_pass_privacy_title = Label.new()
+	_pass_privacy_title.text = "🥷 PASSE L'APPAREIL"
+	_pass_privacy_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITheme.apply_label_style(_pass_privacy_title, 26, Color(1.0, 0.90, 0.28), true, 4)
+	p_v.add_child(_pass_privacy_title)
+
+	_pass_privacy_sub = Label.new()
+	_pass_privacy_sub.text = "Fumigène Ninja actif ! Seul le joueur concerné doit regarder l'écran."
+	_pass_privacy_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pass_privacy_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UITheme.apply_label_style(_pass_privacy_sub, 15, Color(0.88, 0.94, 1.0), false, 2)
+	p_v.add_child(_pass_privacy_sub)
+
+	var p_go := Button.new()
+	p_go.text = "✓  JE SUIS PRÊT — JOUER MON TOUR"
+	p_go.custom_minimum_size = Vector2(360, 56)
+	p_go.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	UITheme.style_gold_button(p_go, 17, 22)
+	p_go.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		_pass_privacy_active = false
+		_pass_privacy_panel.visible = false
+		_sync_stealth_visibility()
+		_sync_trap_visibility()
+	)
+	p_v.add_child(p_go)
 
 func _make_hud_circle_btn(label_txt: String, diameter: int, on_press: Callable) -> Button:
 	var btn := Button.new()
@@ -5149,10 +5326,10 @@ func _set_action_mode(new_mode: ActionMode) -> void:
 		if not logic.get_player_walls(current_player_id).is_empty():
 			new_mode = ActionMode.WALL_REMOVE
 		else:
-			_show_toast("Tu n'as plus de murs !", Color(1.0, 0.40, 0.30))
+			_show_action_hint("Tu n'as plus de murs en réserve !", Color(1.0, 0.40, 0.30))
 			return
 	if new_mode == ActionMode.WALL_REMOVE and logic.get_player_walls(current_player_id).is_empty():
-		_show_toast("Tu n'as aucun mur sur le plateau à récupérer !", Color(1.0, 0.50, 0.26))
+		_show_action_hint("Tu n'as aucun mur sur le plateau à récupérer !", Color(1.0, 0.50, 0.26))
 		return
 	AudioManager.play_sfx("click")
 	action_mode = new_mode
@@ -5204,6 +5381,12 @@ func _on_power_slot_clicked(idx: int) -> void:
 		action_mode = ActionMode.POWER_TILE
 		selected_wall_key = Vector2i(-1, -1)
 		wall_preview_node.visible = false
+		if pid == "banana" or pid == "blackhole":
+			_show_action_hint("Astuce : clique sur une case libre OU directement SOUS un cadeau (?) pour le piéger !", Color(1.0, 0.88, 0.22))
+		elif pid == "turret":
+			_show_action_hint("Choisis une case libre où déployer ta Mitrailleuse !", Color(0.18, 0.94, 0.88))
+		elif pid == "dynamite":
+			_show_action_hint("Choisis la case centrale à faire exploser à la Dynamite !", Color(1.0, 0.38, 0.18))
 		_update_hud()
 		_refresh_highlights()
 	elif target_mode == "wall":
@@ -5211,15 +5394,16 @@ func _on_power_slot_clicked(idx: int) -> void:
 		if adj.is_empty():
 			var all_adj := logic.get_adjacent_walls(cur["pos"], true)
 			if not all_adj.is_empty():
-				_show_toast("Mur Laser indestructible au Marteau ! Utilise une Dynamite.", Color(0.22, 0.94, 1.0))
+				_show_action_hint("Mur Laser indestructible au Marteau ! Utilise une Dynamite.", Color(0.22, 0.94, 1.0))
 			else:
-				_show_toast("Place-toi à côté d'un mur pour utiliser le Marteau !", Color(1.0, 0.52, 0.20))
+				_show_action_hint("Place-toi à côté d'un mur classique pour utiliser le Marteau !", Color(1.0, 0.52, 0.20))
 			return
 		active_power_index = idx
 		active_power_id = pid
 		action_mode = ActionMode.POWER_WALL
 		selected_wall_key = Vector2i(-1, -1)
 		wall_preview_node.visible = false
+		_show_action_hint("Clique sur un mur orange adjacent pour le fracasser !", Color(1.0, 0.54, 0.16))
 		_update_hud()
 		_refresh_highlights()
 	elif target_mode == "laser_wall":
@@ -5228,7 +5412,7 @@ func _on_power_slot_clicked(idx: int) -> void:
 		action_mode = ActionMode.POWER_LASER_WALL
 		selected_wall_key = Vector2i(-1, -1)
 		wall_preview_node.visible = false
-		_show_toast("⚡ Choisis où poser ton Mur Laser gratuit (3 tours) !", Color(0.14, 0.94, 1.0))
+		_show_action_hint("⚡ Choisis où poser ton Mur Laser gratuit (indestructible 3 tours) !", Color(0.14, 0.94, 1.0))
 		_update_hud()
 		_refresh_highlights()
 	elif target_mode == "rival":
@@ -5239,13 +5423,14 @@ func _on_power_slot_clicked(idx: int) -> void:
 				any_valid = true
 				break
 		if not any_valid:
-			_show_toast("Aucun rival échangeable (les joueurs à 1 case de la victoire sont protégés) !", Color(1.0, 0.74, 0.24))
+			_show_action_hint("Aucun rival échangeable (les joueurs à 1 case de la victoire sont protégés) !", Color(1.0, 0.74, 0.24))
 			return
 		active_power_index = idx
 		active_power_id = pid
 		action_mode = ActionMode.POWER_RIVAL
 		selected_wall_key = Vector2i(-1, -1)
 		wall_preview_node.visible = false
+		_show_action_hint("Clique sur un rival en surbrillance pour échanger vos positions !", Color(0.24, 0.94, 1.0))
 		_update_hud()
 		_refresh_highlights()
 
@@ -5570,12 +5755,50 @@ func _update_dialogue_system(delta: float) -> void:
 		speech_bubble.set_progress(dialogue_director.get_active_progress())
 		_position_speech_bubble()
 
+func _show_action_hint(msg: String, border_col: Color = Color(1.0, 0.86, 0.22)) -> void:
+	if _action_hint_panel == null or _action_hint_lbl == null:
+		return
+	_action_hint_lbl.text = msg
+	_action_hint_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		Color(0.10, 0.06, 0.30, 0.96), border_col, 16, 2, 18, 7, 8
+	))
+	_action_hint_panel.visible = true
+	_action_hint_panel.modulate.a = 1.0
+	if _action_hint_tween != null and _action_hint_tween.is_valid():
+		_action_hint_tween.kill()
+	_action_hint_tween = create_tween()
+	_action_hint_tween.tween_interval(2.4)
+	_action_hint_tween.tween_property(_action_hint_panel, "modulate:a", 0.0, 0.32)
+	_action_hint_tween.tween_callback(func():
+		if _action_hint_panel != null:
+			_action_hint_panel.visible = false
+	)
+
+func _get_local_human_count() -> int:
+	if OnlineMultiplayer != null and OnlineMultiplayer.is_online_match:
+		return 1
+	var n := 0
+	for pl in logic.players:
+		if not bool(pl.get("is_bot", true)) and not bool(pl.get("finished", false)):
+			n += 1
+	return n
+
+func _open_pass_privacy_curtain(pl: Dictionary) -> void:
+	if _pass_privacy_panel == null:
+		return
+	_pass_privacy_active = true
+	_pass_privacy_title.text = "🥷 PASSE L'APPAREIL À %s" % str(pl["name"]).to_upper()
+	_pass_privacy_sub.text = "Fumigène Ninja actif (%d tour(s)) ! Seul %s doit regarder l'écran pour déplacer son pion invisible." % [
+		int(pl.get("stealth_turns", 1)), str(pl["name"])
+	]
+	_pass_privacy_panel.visible = true
+
 func _show_combo_callout(_title_txt: String, _sub_txt: String, _border_col: Color) -> void:
 	# Commentary banners intentionally disabled — character speech bubbles ONLY!
 	return
 
 func _show_toast(_msg: String, _border_col: Color = Color(1.0, 0.82, 0.22)) -> void:
-	# Commentary toast lines intentionally disabled — character speech bubbles ONLY!
+	# Commentary toast lines intentionally disabled — direct user feedback uses _show_action_hint!
 	return
 
 # ==============================================================================
@@ -5721,6 +5944,38 @@ func _build_pause_menu() -> void:
 		AudioManager.play_sfx("click")
 	)
 	ch_row.add_child(ch_btn)
+
+	# Quick Graphics Quality Cycle inside Pause Menu (Éco / Équilibré / Ultra — live!)
+	var gq_row := HBoxContainer.new()
+	gq_row.add_theme_constant_override("separation", 12)
+	pv.add_child(gq_row)
+	var gq_lbl := Label.new()
+	gq_lbl.text = "Graphismes"
+	gq_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITheme.apply_label_style(gq_lbl, 17, Color.WHITE, false, 2)
+	gq_row.add_child(gq_lbl)
+	var gq_btn := Button.new()
+	gq_btn.custom_minimum_size = Vector2(148, 38)
+	var _sync_pause_gq := func():
+		var cur_gq := GraphicsQualityManager.normalize_quality(str(GameState.app_settings.get("fx_quality", "medium")))
+		gq_btn.text = GraphicsQualityManager.get_label(cur_gq)
+		if cur_gq == "high":
+			UITheme.style_gold_button(gq_btn, 14, 18)
+		elif cur_gq == "medium":
+			UITheme.style_cyan_button(gq_btn, 14, 18)
+		else:
+			UITheme.style_green_button(gq_btn, 14, 18)
+	_sync_pause_gq.call()
+	gq_btn.pressed.connect(func():
+		var cur_gq := GraphicsQualityManager.normalize_quality(str(GameState.app_settings.get("fx_quality", "medium")))
+		var nxt_gq := "medium" if cur_gq == "high" else ("low" if cur_gq == "medium" else "high")
+		GameState.app_settings["fx_quality"] = nxt_gq
+		GameState.save_app_settings()
+		_apply_arena_environment()
+		_sync_pause_gq.call()
+		AudioManager.play_sfx("click")
+	)
+	gq_row.add_child(gq_btn)
 
 	# Quick Character Voices Toggle
 	var v_row := HBoxContainer.new()

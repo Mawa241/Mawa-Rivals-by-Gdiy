@@ -239,10 +239,10 @@ func _build_ui() -> void:
 	_portrait_3d_vp = SubViewport.new()
 	_portrait_3d_vp.transparent_bg = true
 	_portrait_3d_vp.own_world_3d = true
-	_portrait_3d_vp.msaa_3d = Viewport.MSAA_4X
 	_portrait_3d_vp.use_taa = false
-	_portrait_3d_vp.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
-	_portrait_3d_vp.size = Vector2i(128, 128)
+	var fq := str(GameState.app_settings.get("fx_quality", "medium")) if GameState != null else "medium"
+	GraphicsQualityManager.apply_to_subviewport(_portrait_3d_vp, 128, fq)
+	_portrait_3d_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_portrait_3d_container.add_child(_portrait_3d_vp)
 
 	var p_root := Node3D.new()
@@ -303,6 +303,7 @@ func _build_ui() -> void:
 	_mood_badge.size = Vector2(22, 22)
 	_mood_badge.position = Vector2(AVATAR_DIAM - 18.0, AVATAR_DIAM - 18.0)
 	_mood_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_mood_badge.visible = false
 	_avatar_root.add_child(_mood_badge)
 
 	# 4. 3 compact yellow comic/manga accent sparks at the top-right
@@ -381,9 +382,19 @@ func show_message(
 	_name_pill.add_theme_stylebox_override("panel", _make_name_pill_style())
 	_name_pill.reset_size()
 
-	# Live 3D Talking Close-Up Face-Cam Portrait wearing the speaker's exact cosmetics & expression!
+	# Live 3D Talking Close-Up Face-Cam Portrait (uses ultra-light cached 3D portrait on Eco/Low mode!)
 	_has_portrait = false
-	if not char_id.is_empty() and _portrait_3d_pawn != null:
+	var low_mode := (GameState != null and str(GameState.app_settings.get("fx_quality", "medium")) == "low")
+	var cached_p := PortraitCache3D.get_cached_portrait(char_id) if (low_mode and not char_id.is_empty()) else null
+	if low_mode and cached_p != null:
+		_portrait_tex.texture = cached_p
+		_portrait_tex.visible = true
+		if _portrait_3d_container != null:
+			_portrait_3d_container.visible = false
+		if _portrait_3d_vp != null:
+			_portrait_3d_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		_has_portrait = true
+	elif not char_id.is_empty() and _portrait_3d_pawn != null:
 		var ch := GameState.get_character_by_id(char_id)
 		var eff_cos := cosmetics if not cosmetics.is_empty() else GameState.get_default_outfit_for_char(char_id)
 		if _portrait_3d_char_id != str(ch["char_id"]):
@@ -396,6 +407,8 @@ func show_message(
 		_portrait_3d_pawn.rotation.y = -0.18
 		_portrait_3d_pawn.start_talking(expr, 3.0)
 		_portrait_3d_container.visible = true
+		if _portrait_3d_vp != null:
+			_portrait_3d_vp.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 		_portrait_tex.visible = false
 		_has_portrait = true
 	elif not char_id.is_empty():
@@ -522,7 +535,11 @@ func hide_bubble() -> void:
 	_tween.set_parallel(true)
 	_tween.tween_property(self, "modulate:a", 0.0, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	_tween.tween_property(self, "scale", Vector2(0.84, 0.84), 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	_tween.chain().tween_callback(func(): visible = false)
+	_tween.chain().tween_callback(func():
+		visible = false
+		if _portrait_3d_vp != null:
+			_portrait_3d_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	)
 
 func update_head_anchor(head_screen_pos: Vector2, vp_size: Vector2) -> void:
 	if size.x < 40.0 or size.y < 36.0:

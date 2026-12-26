@@ -230,10 +230,11 @@ func _build() -> void:
 		GameState.app_settings["large_text"] = not bool(GameState.app_settings.get("large_text", false))
 		_sync_from_state()
 	)
-	_fx_qual_btn = _add_toggle_row(rv, "Graphismes & VFX", func():
-		var cur_q := str(GameState.app_settings.get("fx_quality", "high"))
+	_fx_qual_btn = _add_toggle_row(rv, "Graphismes & GPU", func():
+		var cur_q := GraphicsQualityManager.normalize_quality(str(GameState.app_settings.get("fx_quality", "medium")))
 		var nxt_q := "medium" if cur_q == "high" else ("low" if cur_q == "medium" else "high")
 		GameState.app_settings["fx_quality"] = nxt_q
+		GameState.save_app_settings()
 		_sync_from_state()
 	)
 
@@ -422,8 +423,9 @@ func _sync_from_state() -> void:
 	UITheme.style_toggle_button(_cb_btn, bool(GameState.app_settings.get("colorblind_mode", false)), "ON", "OFF", 13)
 	UITheme.style_toggle_button(_large_txt_btn, bool(GameState.app_settings.get("large_text", false)), "ON", "OFF", 13)
 	if _fx_qual_btn != null:
-		var fq := str(GameState.app_settings.get("fx_quality", "high"))
-		_fx_qual_btn.text = "Ultra" if fq == "high" else ("Moyen" if fq == "medium" else "Mobile")
+		var fq := GraphicsQualityManager.normalize_quality(str(GameState.app_settings.get("fx_quality", "medium")))
+		_fx_qual_btn.text = GraphicsQualityManager.get_label(fq)
+		_fx_qual_btn.tooltip_text = str(GraphicsQualityManager.get_profile(fq).get("desc", ""))
 		UITheme.style_cyan_button(_fx_qual_btn, 13, 14)
 	if _audio_hdr != null:
 		_audio_hdr.text = Localization.t("set_audio", "AUDIO & CONTRÔLES")

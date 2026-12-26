@@ -40,24 +40,49 @@ func _ready() -> void:
 	stretch = true
 	mouse_filter = Control.MOUSE_FILTER_STOP if _allow_drag else Control.MOUSE_FILTER_IGNORE
 	_build_stage()
+	if GameState != null and not GameState.settings_changed.is_connected(_apply_quality_budget):
+		GameState.settings_changed.connect(_apply_quality_budget)
+
+func _exit_tree() -> void:
+	if GameState != null and GameState.settings_changed.is_connected(_apply_quality_budget):
+		GameState.settings_changed.disconnect(_apply_quality_budget)
 
 func configure_preview(size_px: int = 320, allow_drag: bool = true, allow_zoom: bool = false) -> void:
 	_viewport_size_px = clampi(size_px, 96, 640)
 	_allow_drag = allow_drag
 	_allow_zoom = allow_zoom
 	mouse_filter = Control.MOUSE_FILTER_STOP if (_allow_drag or _allow_zoom) else Control.MOUSE_FILTER_IGNORE
-	if _viewport != null:
-		_viewport.size = Vector2i(_viewport_size_px, _viewport_size_px)
+	_apply_quality_budget()
+
+func _apply_quality_budget() -> void:
+	if _viewport == null:
+		return
+	var fq := str(GameState.app_settings.get("fx_quality", "medium")) if GameState != null else "medium"
+	GraphicsQualityManager.apply_to_subviewport(_viewport, _viewport_size_px, fq)
+	_sync_viewport_update_mode(true)
+
+func _sync_viewport_update_mode(force_render_once: bool = false) -> void:
+	if _viewport == null:
+		return
+	if not is_visible_in_tree():
+		_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		return
+	var is_static := (not _auto_spin and not _allow_drag and not _allow_zoom and not _home_hero_mode)
+	if is_static:
+		if force_render_once:
+			_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	else:
+		_viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 
 func _build_stage() -> void:
 	_viewport = SubViewport.new()
 	_viewport.transparent_bg = true
 	_viewport.own_world_3d = true
-	_viewport.msaa_3d = Viewport.MSAA_4X
 	# CRITICAL FOR VULKAN FORWARD+ ALPHA: NEVER enable use_taa/ssao/BG_COLOR on a transparent SubViewport (causes opaque black square!)
 	_viewport.use_taa = false
+	var fq := str(GameState.app_settings.get("fx_quality", "medium")) if GameState != null else "medium"
+	GraphicsQualityManager.apply_to_subviewport(_viewport, _viewport_size_px, fq)
 	_viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
-	_viewport.size = Vector2i(_viewport_size_px, _viewport_size_px)
 	add_child(_viewport)
 
 	_world_root = Node3D.new()
@@ -166,6 +191,7 @@ func set_preview_character(char_id: String, cosmetics: Dictionary = {}, show_rin
 		_pawn.setup(0, ch["char_id"], ch["color"], ch["accent"], float(ch.get("anim_tempo", 1.0)), cosmetics)
 	_pawn.set_active_turn(false)
 	_pawn.set_ring_visible(show_ring)
+	_sync_viewport_update_mode(true)
 
 func set_zoom(dist: float) -> void:
 	_cam_target_dist = clampf(dist, _cam_dist_min, _cam_dist_max)
@@ -260,6 +286,7 @@ func set_portrait_mode() -> void:
 	_apply_camera_transform()
 	if _pawn != null:
 		_pawn.rotation.y = -0.16
+	_sync_viewport_update_mode(true)
 
 func set_home_hero_mode() -> void:
 	# Heroic AAA Brawl-Stars center podium framing with grounded contact shadow & confident sway!
@@ -277,17 +304,27 @@ func set_home_hero_mode() -> void:
 	_apply_camera_transform()
 	if _pawn != null:
 		_pawn.rotation.y = -0.16
+	_sync_viewport_update_mode(true)
 
 func set_expression(expr: String, duration: float = 2.2) -> void:
 	if _pawn != null:
 		_pawn.set_expression(expr, duration)
+	_sync_viewport_update_mode(true)
 
 func get_pawn() -> Pawn3D:
 	return _pawn
 
 func _process(delta: float) -> void:
-	if _pawn == null or not is_visible_in_tree():
+	if _pawn == null:
 		return
+	var vis := is_visible_in_tree()
+	if not vis:
+		if _viewport != null and _viewport.render_target_update_mode != SubViewport.UPDATE_DISABLED:
+			_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		return
+	var is_static := (not _auto_spin and not _allow_drag and not _allow_zoom and not _home_hero_mode)
+	if not is_static and _viewport != null and _viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED:
+		_viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	var k := clampf(delta * 10.0, 0.0, 1.0)
 	if absf(_cam_dist - _cam_target_dist) > 0.002 or absf(_cam_y - _cam_target_y) > 0.002 or absf(_cam_look_y - _cam_target_look_y) > 0.002:
 		_cam_dist = lerpf(_cam_dist, _cam_target_dist, k)

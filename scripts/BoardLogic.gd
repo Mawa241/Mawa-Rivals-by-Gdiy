@@ -911,13 +911,15 @@ func compute_blackhole_target(player_id: int, max_pullback: int = 5) -> Vector2i
 					return cand
 	return start
 
-func can_place_trap_at(tile: Vector2i, viewer_id: int = -2) -> bool:
+func can_place_trap_at(tile: Vector2i, viewer_id: int = -2, allow_under_gift: bool = true) -> bool:
 	if not is_in_bounds(tile):
 		return false
 	# Ignore hidden stealthed ninjas when viewer_id >= 0 so trap hovering NEVER leaks ninja position!
 	if is_tile_occupied(tile, -1, viewer_id):
 		return false
-	if traps.has(tile) or gifts.has(tile) or turrets.has(tile) or arena_specials.has(tile):
+	if traps.has(tile) or turrets.has(tile) or arena_specials.has(tile):
+		return false
+	if not allow_under_gift and gifts.has(tile):
 		return false
 	return true
 

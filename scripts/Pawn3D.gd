@@ -118,6 +118,8 @@ var _blink_timer: float = 2.6
 var _blink_elapsed: float = -1.0
 var _is_animating: bool = false
 var _is_victory_dancing: bool = false
+var is_spectating_arena: bool = false
+var _spectate_arena_center: Vector3 = Vector3(0.0, 0.11, 0.0)
 var is_panicking: bool = false
 var _panic_time: float = 0.0
 var _facing_yaw: float = 0.0
@@ -798,14 +800,14 @@ func _build_character() -> void:
 	_halo_root = null
 	_flame_aura_root = null
 
-	# Whisper-subtle sole-contact crease occlusion (ZERO fake round black dot — REAL 4K PCSS directional shadows + SSAO cast the full character silhouette!)
+	# Grounded soft contact shadow under planted feet (works seamlessly with 4K directional cast shadows AND on low-end GPUs!)
 	var sh_quad := QuadMesh.new()
-	sh_quad.size = Vector2(0.62, 0.56)
+	sh_quad.size = Vector2(0.84, 0.76)
 	_shadow_mat = ShaderMaterial.new()
 	_shadow_mat.shader = SOFT_SHADOW_SHADER
-	_shadow_mat.set_shader_parameter("shadow_color", Color(0.03, 0.02, 0.08, 0.16))
-	_shadow_mat.set_shader_parameter("softness", 5.8)
-	_shadow_disc = _add_mesh(self, sh_quad, _shadow_mat, Vector3(0, 0.003, 0.02), Vector3(-90, 0, 0), Vector3.ONE, false)
+	_shadow_mat.set_shader_parameter("shadow_color", Color(0.03, 0.02, 0.09, 0.38))
+	_shadow_mat.set_shader_parameter("softness", 3.6)
+	_shadow_disc = _add_mesh(self, sh_quad, _shadow_mat, Vector3(0, 0.004, 0.02), Vector3(-90, 0, 0), Vector3.ONE, false)
 	if _stealth_entries.size() > 0 and _stealth_entries[_stealth_entries.size() - 1]["mesh"] == _shadow_disc:
 		_stealth_entries.pop_back()
 
@@ -2930,12 +2932,12 @@ func _update_ground_shadow() -> void:
 		return
 	var air_h := maxf(0.0, _visual_root.position.y)
 	# Subtle sole contact AO fades cleanly when jumping while real 4K PCSS shadow moves naturally across the board!
-	var height_atten := 1.0 / (1.0 + air_h * 4.5)
+	var height_atten := 1.0 / (1.0 + air_h * 3.2)
 	var body_w := clampf(_body_pivot.scale.x, 0.84, 1.24)
-	_shadow_disc.scale = Vector3(body_w * height_atten, body_w * height_atten, 1.0)
-	var stealth_mult := 0.25 if is_stealth else 1.0
-	var alpha := clampf(0.16 * height_atten * stealth_mult, 0.0, 0.20)
-	_shadow_mat.set_shader_parameter("shadow_color", Color(0.03, 0.02, 0.08, alpha))
+	_shadow_disc.scale = Vector3(body_w * lerpf(0.62, 1.0, height_atten), body_w * lerpf(0.62, 1.0, height_atten), 1.0)
+	var stealth_mult := 0.20 if is_stealth else 1.0
+	var alpha := clampf(0.38 * height_atten * stealth_mult, 0.0, 0.42)
+	_shadow_mat.set_shader_parameter("shadow_color", Color(0.03, 0.02, 0.09, alpha))
 
 func _get_active_mouth_node() -> Node3D:
 	for m in [_mouth_open, _mouth_angry, _mouth_grin, _mouth_smirk, _mouth_smile, _mouth_frown, _mouth_shock, _mouth_cry, _mouth_dizzy]:
@@ -2947,6 +2949,10 @@ func start_talking(expr: String, duration: float = 2.4, look_target: Vector3 = V
 	_talk_timer = maxf(0.6, duration)
 	_talk_phase = 0.0
 	set_expression(expr, maxf(duration, 1.8))
+	if is_spectating_arena:
+		# Spectators on the bleachers ALWAYS watch the arena — NEVER turn their back to the match!
+		spectate_watch_point(_spectate_arena_center)
+		return
 	if look_target != Vector3.ZERO and _visual_root != null and not _is_animating:
 		if not _has_saved_talk_yaw:
 			_saved_yaw_before_talk = _visual_root.rotation.y
@@ -3324,11 +3330,40 @@ func _start_anim_tween() -> Tween:
 	return _active_tween
 
 func set_initial_facing(target_world: Vector3) -> void:
+	if _turn_tween != null and _turn_tween.is_valid():
+		_turn_tween.kill()
+	_has_saved_talk_yaw = false
 	var dir := target_world - position
 	dir.y = 0.0
 	if dir.length() > 0.05 and _visual_root != null:
 		_facing_yaw = atan2(dir.x, dir.z)
 		_visual_root.rotation.y = _facing_yaw
+
+func enter_spectator_bleachers(arena_center: Vector3) -> void:
+	is_spectating_arena = true
+	_spectate_arena_center = arena_center
+	set_initial_facing(arena_center)
+
+func spectate_watch_point(world_pos: Vector3) -> void:
+	if not is_spectating_arena or _visual_root == null or _is_animating:
+		return
+	var to_center := _spectate_arena_center - position
+	to_center.y = 0.0
+	if to_center.length() < 0.05:
+		return
+	var base_yaw := atan2(to_center.x, to_center.z)
+	var to_focus := world_pos - position
+	to_focus.y = 0.0
+	var desired_yaw := base_yaw
+	if to_focus.length() > 0.15:
+		var focus_yaw := atan2(to_focus.x, to_focus.z)
+		var delta := clampf(wrapf(focus_yaw - base_yaw, -PI, PI), -0.68, 0.68)
+		desired_yaw = base_yaw + delta
+	_facing_yaw = _visual_root.rotation.y + wrapf(desired_yaw - _visual_root.rotation.y, -PI, PI)
+	if _turn_tween != null and _turn_tween.is_valid():
+		_turn_tween.kill()
+	_turn_tween = create_tween()
+	_turn_tween.tween_property(_visual_root, "rotation:y", _facing_yaw, 0.22).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
 func _face_toward(target_world: Vector3) -> void:
 	var dir := target_world - position
@@ -3745,7 +3780,10 @@ func _play_signature_victory_dance() -> void:
 		if not is_instance_valid(self) or _visual_root == null or _body_pivot == null:
 			return
 		_visual_root.position = Vector3.ZERO
-		_visual_root.rotation.y = start_yaw
+		if is_spectating_arena:
+			set_initial_facing(_spectate_arena_center)
+		else:
+			_visual_root.rotation.y = start_yaw
 		_body_pivot.scale = Vector3.ONE
 		_body_pivot.rotation_degrees = Vector3.ZERO
 		_update_ground_shadow()

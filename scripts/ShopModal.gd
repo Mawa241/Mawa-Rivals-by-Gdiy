@@ -33,10 +33,16 @@ func _build_ui() -> void:
 	var dim := ColorRect.new()
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.color = Color(0.03, 0.01, 0.12, 0.84)
+	dim.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			AudioManager.play_sfx("click")
+			visible = false
+	)
 	add_child(dim)
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(center)
 
 	var card := PanelContainer.new()
@@ -259,9 +265,7 @@ func _make_item_card(item: Dictionary) -> Control:
 	if owned:
 		var eq := GameState.get_equipped_cosmetics()
 		var slot_key := str(item.get("slot", ""))
-		var slots_d: Dictionary = eq.get("slots", {}) if eq.get("slots") is Dictionary else {}
-		var cur_entry: Variant = slots_d.get(slot_key, {})
-		var is_eq := (cur_entry is Dictionary and str((cur_entry as Dictionary).get("item_id", "")) == item_id)
+		var is_eq := (str(eq.get(slot_key, "none")) == item_id)
 		act.text = "✓ ÉQUIPÉ" if is_eq else "ÉQUIPER"
 		if is_eq:
 			UITheme.style_green_button(act, 14, 14)
@@ -269,11 +273,9 @@ func _make_item_card(item: Dictionary) -> Control:
 			UITheme.style_cyan_button(act, 14, 14)
 		act.pressed.connect(func():
 			AudioManager.play_sfx("gift")
-			var cur := GameState.get_equipped_cosmetics()
-			var apply_res := CustomizationCatalog.apply_item_with_rules(cur, slot_key, item_id)
-			GameState.player_profile["equipped_cosmetics"] = apply_res.get("loadout", cur)
-			GameState.save_player_profile()
-			_status_lbl.text = "✓ %s équipé sur ton héros 3D !" % str(item.get("name", ""))
+			var eq_res := GameState.equip_cosmetic(slot_key, item_id)
+			var msg := str(eq_res.get("message", ""))
+			_status_lbl.text = "✓ %s" % (msg if not msg.is_empty() else ("%s équipé sur ton héros 3D !" % str(item.get("name", ""))))
 			_refresh_shop()
 			shop_updated.emit()
 		)
@@ -288,10 +290,7 @@ func _make_item_card(item: Dictionary) -> Control:
 			if bool(res.get("ok", false)):
 				AudioManager.play_sfx("victory", 0.05, 0.85)
 				var slot_key := str(item.get("slot", ""))
-				var cur := GameState.get_equipped_cosmetics()
-				var apply_res := CustomizationCatalog.apply_item_with_rules(cur, slot_key, item_id)
-				GameState.player_profile["equipped_cosmetics"] = apply_res.get("loadout", cur)
-				GameState.save_player_profile()
+				GameState.equip_cosmetic(slot_key, item_id)
 				GameState.sync_profile_to_cloud_now()
 				_status_lbl.text = "✓ %s acheté et équipé sur ton héros !" % str(item.get("name", ""))
 				_refresh_shop()

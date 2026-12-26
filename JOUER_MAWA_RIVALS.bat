@@ -6,6 +6,10 @@ if not exist "%GODOT_EXE%" (
     pause
     exit /b 1
 )
+rem Premiere execution apres clone GitHub : genere le cache de classes Godot automatiquement
+if not exist "%~dp0.godot\global_script_class_cache.cfg" (
+    "%GODOT_EXE%" --headless --import --path "%~dp0." >nul 2>&1
+)
 rem Enregistre silencieusement le protocole mawarivals:// pour l'utilisateur courant (zero admin requis)
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\register_protocol.ps1" >nul 2>&1
 if "%~1"=="" (

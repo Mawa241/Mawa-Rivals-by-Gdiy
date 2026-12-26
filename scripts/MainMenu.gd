@@ -151,9 +151,8 @@ var _mm_modal: Control
 var _mm_status_lbl: Label
 var _notifications_modal: Control
 var _notif_list_box: VBoxContainer
-var _missions_modal: Control
-var _missions_list_box: VBoxContainer
-var _missions_sub_lbl: Label
+var _missions_rewards_modal: MissionRewardsModal
+var _local_party_modal: LocalPartySetupModal
 var _history_modal: Control
 var _history_list_box: VBoxContainer
 var _toast_panel: PanelContainer
@@ -254,8 +253,25 @@ func _build_ui() -> void:
 
 	_build_play_mode_modal()
 	_build_notifications_modal()
-	_build_missions_modal()
 	_build_history_modal()
+
+	_missions_rewards_modal = MissionRewardsModal.new()
+	_missions_rewards_modal.rewards_updated.connect(func(msg: String):
+		_refresh_all_views()
+		if not msg.is_empty():
+			_show_toast(msg)
+	)
+	_missions_rewards_modal.daily_spin_requested.connect(func():
+		if _daily_spin_modal != null:
+			_daily_spin_modal.open_modal()
+	)
+	add_child(_missions_rewards_modal)
+
+	_local_party_modal = LocalPartySetupModal.new()
+	_local_party_modal.local_party_launch_requested.connect(func(title_banner: String):
+		_start_loading_to_arena(title_banner)
+	)
+	add_child(_local_party_modal)
 
 	_daily_spin_modal = DailySpinModal.new()
 	_daily_spin_modal.spin_completed.connect(func(reward: Dictionary):
@@ -771,7 +787,9 @@ func _build_home_view() -> Control:
 		"Récompenses", "Connecte-toi et gagne !", "ico_aaa_gift_box.png", false,
 		func():
 			AudioManager.play_sfx("click")
-			if _daily_spin_modal != null:
+			if _missions_rewards_modal != null:
+				_missions_rewards_modal.open_modal("rewards")
+			elif _daily_spin_modal != null:
 				_daily_spin_modal.open_modal()
 	)
 	_home_reward_dot = _make_red_count_badge()
@@ -803,10 +821,19 @@ func _build_home_view() -> Control:
 	tournoi_wrap.offset_bottom = 250.0
 	root.add_child(tournoi_wrap)
 
-	var t_panel := PanelContainer.new()
+	var t_panel := Button.new()
 	t_panel.position = Vector2(20, 22)
 	t_panel.size = Vector2(252, 214)
-	t_panel.add_theme_stylebox_override("panel", UITheme.make_aaa_9slice("card_tournoi.png", 34.0, 34.0, 12.0, 12.0, 12.0, 12.0))
+	t_panel.focus_mode = Control.FOCUS_NONE
+	t_panel.add_theme_stylebox_override("normal", UITheme.make_aaa_9slice("card_tournoi.png", 34.0, 34.0, 12.0, 12.0, 12.0, 12.0))
+	t_panel.add_theme_stylebox_override("hover", UITheme.make_aaa_9slice("card_tournoi.png", 34.0, 34.0, 12.0, 12.0, 12.0, 12.0))
+	t_panel.add_theme_stylebox_override("pressed", UITheme.make_aaa_9slice("card_tournoi.png", 34.0, 34.0, 12.0, 12.0, 12.0, 12.0))
+	t_panel.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	t_panel.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		if _events_modal != null:
+			_events_modal.open_modal("tournoi")
+	)
 	tournoi_wrap.add_child(t_panel)
 
 	# Floating golden crown perched right onto the top rim of the Tournament card
@@ -1113,8 +1140,11 @@ func _on_home_dock_tab(tab_id: String) -> void:
 	AudioManager.play_sfx("click")
 	match tab_id:
 		"accueil":
+			if _play_mode_modal != null:
+				_play_mode_modal.visible = false
 			if _home_hero_preview != null:
 				_home_hero_preview.play_equip_reaction("happy")
+			_show_toast("Accueil MAWA RIVALS — Prêt pour l'arène !")
 		"solo":
 			_open_play_mode_modal()
 		"collection":
@@ -1341,7 +1371,8 @@ func _refresh_home() -> void:
 		_home_missions_badge.text = str(claimable)
 
 	if _home_reward_dot != null:
-		_home_reward_dot.visible = GameState.is_daily_spin_available()
+		var st_rew := ProgressionSecurity.get_daily_streak_status(GameState.player_profile)
+		_home_reward_dot.visible = GameState.is_daily_spin_available() or not bool(st_rew["claimed_today"])
 
 	if _home_tournoi_timer_lbl != null:
 		_home_tournoi_timer_lbl.text = EventsModal.format_weekly_tournament_countdown()
@@ -2867,12 +2898,18 @@ func _refresh_online_waiting_lobby() -> void:
 		bar.color = ch["color"] if (is_occupied_human or is_bot) else Color(0.44, 0.40, 0.62)
 		rh.add_child(bar)
 
-		var av_3d := PawnPreview3D.new()
-		av_3d.configure_preview(128, false)
-		av_3d.custom_minimum_size = Vector2(58, 58)
-		rh.add_child(av_3d)
-		var r_cos: Dictionary = r.get("cosmetics", {}) if r.get("cosmetics") is Dictionary else {}
-		av_3d.set_preview_character(str(ch["char_id"]), CustomizationCatalog.normalize_loadout(r_cos), false, false)
+		var use_low_av := (str(GameState.app_settings.get("fx_quality", "medium")) == "low")
+		var cached_p := PortraitCache3D.get_cached_portrait(str(ch["char_id"]))
+		if use_low_av and cached_p != null:
+			var av_tr := _make_sized_tex(cached_p, Vector2(58, 58))
+			rh.add_child(av_tr)
+		else:
+			var av_3d := PawnPreview3D.new()
+			av_3d.configure_preview(128, false)
+			av_3d.custom_minimum_size = Vector2(58, 58)
+			rh.add_child(av_3d)
+			var r_cos: Dictionary = r.get("cosmetics", {}) if r.get("cosmetics") is Dictionary else {}
+			av_3d.set_preview_character(str(ch["char_id"]), CustomizationCatalog.normalize_loadout(r_cos), false, false)
 
 		var nv := VBoxContainer.new()
 		nv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3960,12 +3997,24 @@ func _build_play_mode_modal() -> void:
 
 	var modal_foot := HBoxContainer.new()
 	modal_foot.alignment = BoxContainer.ALIGNMENT_CENTER
-	modal_foot.add_theme_constant_override("separation", 12)
+	modal_foot.add_theme_constant_override("separation", 10)
 	mv.add_child(modal_foot)
 
+	var local4_btn := Button.new()
+	local4_btn.text = "👥 Même appareil (1–4J)"
+	local4_btn.custom_minimum_size = Vector2(228, 42)
+	UITheme.style_cyan_button(local4_btn, 14, 18)
+	local4_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		_play_mode_modal.visible = false
+		if _local_party_modal != null:
+			_local_party_modal.open_modal(true)
+	)
+	modal_foot.add_child(local4_btn)
+
 	var adv_salon_btn := Button.new()
-	adv_salon_btn.text = "⚙ Salon personnalisé (avancé)"
-	adv_salon_btn.custom_minimum_size = Vector2(246, 42)
+	adv_salon_btn.text = "⚙ Salon personnalisé"
+	adv_salon_btn.custom_minimum_size = Vector2(204, 42)
 	UITheme.style_button(adv_salon_btn, Color(0.18, 0.11, 0.42), Color(0.54, 0.42, 0.90), 18, 14)
 	adv_salon_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
@@ -3976,8 +4025,8 @@ func _build_play_mode_modal() -> void:
 
 	_play_mode_cancel_btn = Button.new()
 	_play_mode_cancel_btn.text = "ANNULER"
-	_play_mode_cancel_btn.custom_minimum_size = Vector2(180, 42)
-	UITheme.style_purple_button(_play_mode_cancel_btn, 16, 20)
+	_play_mode_cancel_btn.custom_minimum_size = Vector2(146, 42)
+	UITheme.style_purple_button(_play_mode_cancel_btn, 15, 18)
 	_play_mode_cancel_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		_play_mode_modal.visible = false
@@ -4091,142 +4140,9 @@ func _open_play_mode_modal() -> void:
 	_refresh_play_mode_modal()
 	_play_mode_modal.visible = true
 
-func _build_missions_modal() -> void:
-	_missions_modal = Control.new()
-	_missions_modal.visible = false
-	_missions_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(_missions_modal)
-
-	var dim := ColorRect.new()
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.04, 0.02, 0.14, 0.80)
-	_missions_modal.add_child(dim)
-
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_missions_modal.add_child(center)
-
-	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(720, 460)
-	card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
-		Color(0.12, 0.06, 0.34, 0.98), UITheme.COL_BORDER_GOLD, 26, 3, 24, 18, 18
-	))
-	center.add_child(card)
-
-	var mv := VBoxContainer.new()
-	mv.add_theme_constant_override("separation", 12)
-	card.add_child(mv)
-
-	mv.add_child(UITheme.make_banner_header(Localization.t("missions_title_a", "MISSIONS &"), Localization.t("missions_title_b", "DÉFIS DE MATCH"), 25))
-
-	_missions_sub_lbl = Label.new()
-	_missions_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UITheme.apply_label_style(_missions_sub_lbl, 14, Color(0.84, 0.92, 1.0), false, 1)
-	mv.add_child(_missions_sub_lbl)
-
-	_missions_list_box = VBoxContainer.new()
-	_missions_list_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_missions_list_box.add_theme_constant_override("separation", 10)
-	mv.add_child(_missions_list_box)
-
-	var close_btn := Button.new()
-	close_btn.text = Localization.t("btn_close", "FERMER")
-	close_btn.custom_minimum_size = Vector2(200, 46)
-	close_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	UITheme.style_gold_button(close_btn, 18, 22)
-	close_btn.pressed.connect(func():
-		AudioManager.play_sfx("click")
-		_missions_modal.visible = false
-	)
-	mv.add_child(close_btn)
-
-func _open_missions_modal() -> void:
-	_refresh_missions_list()
-	_missions_modal.visible = true
-
-func _refresh_missions_list() -> void:
-	if _missions_list_box == null:
-		return
-	_missions_sub_lbl.text = Localization.t("missions_sub")
-	for c in _missions_list_box.get_children():
-		c.queue_free()
-	var missions := GameState.get_active_missions()
-	for i in range(missions.size()):
-		var m: Dictionary = missions[i]
-		var def := MissionManager.get_mission_def(str(m.get("id", "")))
-		if def.is_empty():
-			continue
-		var prog := int(m.get("progress", 0))
-		var goal := int(def.get("goal", 1))
-		var can_claim := prog >= goal and not bool(m.get("claimed", false))
-		var mcol: Color = def.get("color", UITheme.COL_CYAN_TOP)
-
-		var row_card := PanelContainer.new()
-		row_card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
-			Color(0.22, 0.14, 0.54, 0.96) if can_claim else Color(0.15, 0.09, 0.38, 0.92),
-			UITheme.COL_BORDER_GOLD if can_claim else mcol,
-			16, 3 if can_claim else 2, 14, 10, 6
-		))
-		_missions_list_box.add_child(row_card)
-
-		var rh := HBoxContainer.new()
-		rh.add_theme_constant_override("separation", 12)
-		row_card.add_child(rh)
-
-		var ico := TextureRect.new()
-		var ipath := str(def.get("icon", "res://assets/ui/icon_trophy.png"))
-		if ResourceLoader.exists(ipath):
-			ico.texture = load(ipath)
-		ico.custom_minimum_size = Vector2(46, 46)
-		ico.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		rh.add_child(ico)
-
-		var tv := VBoxContainer.new()
-		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tv.add_theme_constant_override("separation", 4)
-		rh.add_child(tv)
-
-		var tl := Label.new()
-		tl.text = "%s  •  💰 +%d  •  ⭐ +%d XP" % [MissionManager.get_localized_title(def), int(def["coins"]), int(def["xp"])]
-		UITheme.apply_label_style(tl, 15, Color(1.0, 0.90, 0.30) if can_claim else Color.WHITE, true, 2)
-		tv.add_child(tl)
-
-		var dl := Label.new()
-		dl.text = MissionManager.get_localized_desc(def, prog)
-		UITheme.apply_label_style(dl, 13, Color(0.88, 0.92, 1.0), false, 1)
-		tv.add_child(dl)
-
-		var pbar := ProgressBar.new()
-		pbar.min_value = 0.0
-		pbar.max_value = float(goal)
-		pbar.value = float(mini(prog, goal))
-		pbar.show_percentage = false
-		pbar.custom_minimum_size = Vector2(0, 10)
-		tv.add_child(pbar)
-
-		var act_btn := Button.new()
-		act_btn.custom_minimum_size = Vector2(138, 44)
-		act_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		if can_claim:
-			act_btn.text = Localization.t("missions_claim", "🎁 RÉCLAMER")
-			UITheme.style_gold_button(act_btn, 14, 16)
-			var idx_c := i
-			act_btn.pressed.connect(func():
-				AudioManager.play_sfx("victory")
-				GameState.trigger_haptic(35)
-				var res := GameState.claim_mission(idx_c)
-				if bool(res.get("ok", false)):
-					_show_toast(Localization.tf("missions_claimed_toast", [int(res["coins"]), int(res["xp"])]))
-				_refresh_missions_list()
-				_refresh_all_views()
-			)
-		else:
-			act_btn.text = "%d / %d" % [prog, goal]
-			act_btn.disabled = true
-			UITheme.style_purple_button(act_btn, 14, 16)
-		rh.add_child(act_btn)
+func _open_missions_modal(tab: String = "daily") -> void:
+	if _missions_rewards_modal != null:
+		_missions_rewards_modal.open_modal(tab)
 
 func _build_notifications_modal() -> void:
 	_notifications_modal = Control.new()
@@ -4337,9 +4253,15 @@ func _refresh_notifications_list() -> void:
 			if act == "join_salon":
 				ab.text = "REJOINDRE"
 				UITheme.style_green_button(ab, 14, 16)
-			elif act == "open_collection":
+			elif act == "open_rewards":
+				ab.text = "OUVRIR"
+				UITheme.style_gold_button(ab, 14, 16)
+			elif act == "open_studio" or act == "open_collection":
 				ab.text = "VOIR"
 				UITheme.style_cyan_button(ab, 14, 16)
+			elif act == "open_local4":
+				ab.text = "CONFIGURER"
+				UITheme.style_green_button(ab, 13, 16)
 			else:
 				ab.text = "JOUER"
 				UITheme.style_gold_button(ab, 14, 16)
@@ -4350,7 +4272,18 @@ func _refresh_notifications_list() -> void:
 				_notifications_modal.visible = false
 				_refresh_home()
 				if act == "join_salon":
-					_enter_lobby_with_code(str(notif_ref.get("code", "K7MA")))
+					var c_str := str(notif_ref.get("code", "")).strip_edges()
+					if not c_str.is_empty():
+						_enter_lobby_with_code(c_str)
+					else:
+						_switch_view(ScreenView.JOIN_SALON)
+				elif act == "open_rewards":
+					_open_missions_modal("rewards")
+				elif act == "open_studio":
+					_switch_view(ScreenView.PROFIL)
+				elif act == "open_local4":
+					if _local_party_modal != null:
+						_local_party_modal.open_modal(true)
 				elif act == "open_collection":
 					_switch_view(ScreenView.COLLECTION)
 				else:

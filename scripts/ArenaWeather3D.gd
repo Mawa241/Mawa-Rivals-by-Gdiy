@@ -46,6 +46,7 @@ func setup(arena_id: String, corner_lights: Array[OmniLight3D] = [], rim_glow_ma
 			"phase": 1.1,
 		})
 
+	var fq_id := str(GameState.app_settings.get("fx_quality", "medium")) if GameState != null else "medium"
 	match _arena_id:
 		"ciel_eternel":
 			_build_ciel_eternel()
@@ -61,6 +62,15 @@ func setup(arena_id: String, corner_lights: Array[OmniLight3D] = [], rim_glow_ma
 			_build_arene_galactique()
 		_:
 			_build_ciel_eternel()
+	# Adaptive Low/Medium GPU Budget: trim atmospheric particle count smoothly without losing arena identity!
+	var pmult := GraphicsQualityManager.get_particle_scale(fq_id)
+	if pmult < 0.99 and not _particles.is_empty():
+		var keep_n := maxi(4, int(roundf(float(_particles.size()) * pmult)))
+		while _particles.size() > keep_n:
+			var dropped: Dictionary = _particles.pop_back()
+			var dn: Node = dropped.get("node", null)
+			if dn != null and is_instance_valid(dn):
+				dn.queue_free()
 
 func _make_unshaded_mat(col: Color, emission_boost: float = 1.0, additive: bool = false) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()

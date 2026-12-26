@@ -1941,28 +1941,27 @@ var app_settings: Dictionary = DEFAULT_APP_SETTINGS.duplicate(true)
 var match_history: Array[Dictionary] = []
 var notifications: Array[Dictionary] = [
 	{
-		"id": "invite_m4wa",
-		"title": "Invitation de Salon",
-		"body": "NinjaAlex t'invite à rejoindre le salon K7MA !",
-		"time": "À l'instant",
-		"action": "join_salon",
-		"code": "K7MA",
+		"id": "notif_daily_rewards",
+		"title": "Bonus quotidien & Roue",
+		"body": "Récupère ta récompense quotidienne sécurisée et lance ta Roue gratuite !",
+		"time": "Aujourd'hui",
+		"action": "open_rewards",
 		"read": false,
 	},
 	{
 		"id": "reward_welcome",
-		"title": "Cosmétiques prêts !",
-		"body": "Équipe tes Lunettes, Couronne, Collier et Bracelets dans ton Profil !",
-		"time": "Il y a 5 min",
-		"action": "open_collection",
+		"title": "Cosmétiques 3D prêts",
+		"body": "Équipe tes Lunettes, Couronne, Collier et Bracelets dans le Studio 3D !",
+		"time": "Aujourd'hui",
+		"action": "open_studio",
 		"read": false,
 	},
 	{
 		"id": "league_tip",
-		"title": "Saison Arène Néon",
-		"body": "Personnalise ton héros et grimpe dans le classement mondial !",
+		"title": "Multijoueur & Même Appareil",
+		"body": "Crée un salon en ligne en 1 clic ou joue jusqu'à 4 sur cet appareil !",
 		"time": "Aujourd'hui",
-		"action": "open_ranked",
+		"action": "open_local4",
 		"read": false,
 	},
 ]
@@ -2092,11 +2091,20 @@ func _load_profiles() -> void:
 			slooks = CustomizationCatalog.get_default_saved_looks()
 		pdata["saved_looks"] = slooks
 		pdata["missions"] = MissionManager.normalize_missions(praw.get("missions", null))
+		pdata["weekly_missions"] = MissionManager.normalize_weekly_missions(praw.get("weekly_missions", null))
+		if praw.get("claimed_reward_keys") is Dictionary:
+			pdata["claimed_reward_keys"] = (praw["claimed_reward_keys"] as Dictionary).duplicate(true)
+		pdata["daily_streak_day"] = clampi(int(praw.get("daily_streak_day", 0)), 0, 7)
+		pdata["daily_streak_last_date"] = str(praw.get("daily_streak_last_date", ""))
+		pdata["last_seen_utc_day"] = str(praw.get("last_seen_utc_day", ""))
+		pdata["security_ver"] = int(praw.get("security_ver", 0))
+		pdata["security_sig"] = str(praw.get("security_sig", ""))
 		pdata["tutorial_completed"] = bool(praw.get("tutorial_completed", false))
-		pdata["schemaVersion"] = 8
+		pdata["schemaVersion"] = 9
 	else:
 		pdata["saved_looks"] = CustomizationCatalog.get_default_saved_looks()
 		pdata["missions"] = MissionManager.get_default_active_missions()
+		pdata["weekly_missions"] = MissionManager.get_default_weekly_missions()
 		pdata["tutorial_completed"] = false
 	if _profile_modified_locally:
 		pdata["avatar_index"] = player_profile.get("avatar_index", pdata["avatar_index"])
@@ -2107,11 +2115,14 @@ func _load_profiles() -> void:
 			pdata["saved_looks"] = (player_profile["saved_looks"] as Array).duplicate(true)
 		if player_profile.get("missions") is Array and not (player_profile["missions"] as Array).is_empty():
 			pdata["missions"] = MissionManager.normalize_missions(player_profile["missions"])
+		if player_profile.get("weekly_missions") is Array and not (player_profile["weekly_missions"] as Array).is_empty():
+			pdata["weekly_missions"] = MissionManager.normalize_weekly_missions(player_profile["weekly_missions"])
 		pdata["tutorial_completed"] = bool(player_profile.get("tutorial_completed", pdata.get("tutorial_completed", false)))
 		pdata["mawa_coins"] = int(player_profile.get("mawa_coins", pdata.get("mawa_coins", 1200)))
 		if player_profile.get("owned_cosmetics") is Array:
 			pdata["owned_cosmetics"] = (player_profile["owned_cosmetics"] as Array).duplicate(true)
 	player_profile = pdata
+	ProgressionSecurity.verify_and_sanitize(player_profile, ranked_profile)
 
 	var sres: Dictionary = await PillowfortStorage.get_value("app_settings", null)
 	var sdata: Dictionary = DEFAULT_APP_SETTINGS.duplicate(true)
@@ -2135,14 +2146,21 @@ func _load_profiles() -> void:
 		if cl in ["discret", "equilibre", "tres_bavard"]:
 			sdata["chatter_level"] = cl
 		sdata["character_voices"] = bool(sraw.get("character_voices", true))
-		var fxq := str(sraw.get("fx_quality", "high"))
+		var fxq := str(sraw.get("fx_quality", ""))
 		if fxq in ["low", "medium", "high"]:
 			sdata["fx_quality"] = fxq
+		else:
+			sdata["fx_quality"] = GraphicsQualityManager.detect_recommended_quality()
 		var bdiff := str(sraw.get("bot_difficulty", "stratege"))
 		if BOT_DIFFICULTIES.has(bdiff):
 			sdata["bot_difficulty"] = bdiff
+	else:
+		# First launch: auto-select optimal quality for this device's GPU & CPU!
+		sdata["fx_quality"] = GraphicsQualityManager.detect_recommended_quality()
 	app_settings = sdata
 	bot_difficulty = str(app_settings.get("bot_difficulty", "stratege"))
+	if get_viewport() != null:
+		GraphicsQualityManager.apply_to_viewport(get_viewport(), str(app_settings.get("fx_quality", "medium")))
 	_sync_audio_from_settings()
 
 	var hres: Dictionary = await PillowfortStorage.get_value("match_history", null)
@@ -2178,6 +2196,8 @@ func save_app_settings() -> void:
 	app_settings["character_voices"] = character_voices_enabled
 	app_settings["bot_difficulty"] = bot_difficulty
 	PillowfortStorage.set_value("app_settings", app_settings.duplicate(true))
+	if get_viewport() != null:
+		GraphicsQualityManager.apply_to_viewport(get_viewport(), str(app_settings.get("fx_quality", "medium")))
 	if AudioManager != null:
 		AudioManager.apply_audio_settings()
 	dialogue_settings_changed.emit()
@@ -2206,14 +2226,26 @@ func trigger_haptic(duration_ms: int = 24) -> void:
 	Input.vibrate_handheld(clampi(duration_ms, 8, 120))
 
 func get_active_missions() -> Array[Dictionary]:
-	var cur := MissionManager.normalize_missions(player_profile.get("missions", null))
+	var dk := ProgressionSecurity.get_effective_utc_day(player_profile)
+	var cur := MissionManager.normalize_missions(player_profile.get("missions", null), dk)
 	player_profile["missions"] = cur
+	return cur
+
+func get_weekly_missions() -> Array[Dictionary]:
+	var wk := ProgressionSecurity.get_utc_week_key()
+	var cur := MissionManager.normalize_weekly_missions(player_profile.get("weekly_missions", null), wk)
+	player_profile["weekly_missions"] = cur
 	return cur
 
 func record_mission_event(event_key: String, amount: int = 1) -> Array[Dictionary]:
 	var missions := get_active_missions()
+	var weekly := get_weekly_missions()
 	var completed := MissionManager.record_event(missions, event_key, amount)
+	var w_comp := MissionManager.record_event(weekly, event_key, amount)
+	for wc in w_comp:
+		completed.append(wc)
 	player_profile["missions"] = missions
+	player_profile["weekly_missions"] = weekly
 	_profile_modified_locally = true
 	save_player_profile()
 	missions_changed.emit()
@@ -2221,28 +2253,57 @@ func record_mission_event(event_key: String, amount: int = 1) -> Array[Dictionar
 
 func claim_mission(index: int) -> Dictionary:
 	var missions := get_active_missions()
-	var res := MissionManager.claim_and_rotate(missions, index)
+	var res := MissionManager.claim_mission_strict(missions, index, player_profile, "daily")
 	if bool(res.get("ok", false)):
 		player_profile["missions"] = missions
-		player_profile["mawa_coins"] = get_mawa_coins() + int(res.get("coins", 0))
-		player_profile["xp"] = int(player_profile.get("xp", 250)) + int(res.get("xp", 0))
+		_profile_modified_locally = true
+		save_player_profile()
+		missions_changed.emit()
+	return res
+
+func claim_weekly_mission(index: int) -> Dictionary:
+	var weekly := get_weekly_missions()
+	var res := MissionManager.claim_mission_strict(weekly, index, player_profile, "weekly")
+	if bool(res.get("ok", false)):
+		player_profile["weekly_missions"] = weekly
+		_profile_modified_locally = true
+		save_player_profile()
+		missions_changed.emit()
+	return res
+
+func claim_career_milestone(milestone_id: String) -> Dictionary:
+	var res := MissionManager.claim_career_milestone_strict(milestone_id, player_profile, ranked_profile)
+	if bool(res.get("ok", false)):
+		_profile_modified_locally = true
+		save_player_profile()
+		missions_changed.emit()
+	return res
+
+func claim_daily_login_bonus() -> Dictionary:
+	var res := ProgressionSecurity.claim_daily_login_reward(player_profile)
+	if bool(res.get("ok", false)):
 		_profile_modified_locally = true
 		save_player_profile()
 		missions_changed.emit()
 	return res
 
 func get_claimable_missions_count() -> int:
-	return MissionManager.get_claimable_count(get_active_missions())
+	var total := MissionManager.get_claimable_count(get_active_missions())
+	total += MissionManager.get_claimable_count(get_weekly_missions())
+	total += MissionManager.get_claimable_career_count(player_profile, ranked_profile)
+	var st := ProgressionSecurity.get_daily_streak_status(player_profile)
+	if not bool(st["claimed_today"]):
+		total += 1
+	return total
 
 func is_tutorial_completed() -> bool:
 	return bool(player_profile.get("tutorial_completed", false))
 
 func complete_tutorial(award_coins: bool = true) -> bool:
-	var first_time := not is_tutorial_completed()
+	var first_time := not is_tutorial_completed() and not ProgressionSecurity.has_claimed(player_profile, "tutorial:v1")
 	player_profile["tutorial_completed"] = true
 	if first_time and award_coins:
-		player_profile["mawa_coins"] = get_mawa_coins() + 100
-		player_profile["xp"] = int(player_profile.get("xp", 250)) + 60
+		ProgressionSecurity.record_claim(player_profile, "tutorial:v1", 100, 60)
 	_profile_modified_locally = true
 	save_player_profile()
 	missions_changed.emit()
@@ -2325,11 +2386,13 @@ func ensure_unique_slot_characters() -> void:
 		used.append(ci)
 
 func save_ranked_profile() -> void:
+	ProgressionSecurity.sign_profile(player_profile, ranked_profile)
 	PillowfortStorage.set_value("ranked_profile", ranked_profile.duplicate(true))
 
 func save_player_profile() -> void:
 	_profile_modified_locally = true
 	sync_profile_to_slot0()
+	ProgressionSecurity.sign_profile(player_profile, ranked_profile)
 	PillowfortStorage.set_value("player_profile", player_profile.duplicate(true))
 
 func sync_profile_to_cloud_now() -> Dictionary:
@@ -2687,17 +2750,25 @@ func add_hero_mastery_xp(char_id: String, amount: int) -> Dictionary:
 	}
 
 func is_daily_spin_available() -> bool:
-	return str(player_profile.get("daily_spin_date", "")) != MasteryManager.get_today_key()
+	if ProgressionSecurity.is_clock_rollback_detected(player_profile):
+		return false
+	var today := ProgressionSecurity.get_effective_utc_day(player_profile)
+	return str(player_profile.get("daily_spin_date", "")) != today and not ProgressionSecurity.has_claimed(player_profile, "spin:" + today)
 
 func claim_daily_spin_slice(slice_index: int) -> Dictionary:
+	if not is_daily_spin_available():
+		return {"ok": false, "slice": {}, "message": "Tour quotidien déjà utilisé ou horloge incohérente."}
 	var idx := posmod(slice_index, MasteryManager.SPIN_SLICES.size())
 	var sl: Dictionary = MasteryManager.SPIN_SLICES[idx]
-	player_profile["daily_spin_date"] = MasteryManager.get_today_key()
+	var today := ProgressionSecurity.get_effective_utc_day(player_profile)
 	var stype := str(sl.get("type", "coins"))
 	var amt := int(sl.get("amount", 150))
+	var claim_coins := amt if stype == "coins" else 0
+	if not ProgressionSecurity.record_claim(player_profile, "spin:" + today, claim_coins, 0):
+		return {"ok": false, "slice": sl, "message": "Tour quotidien déjà enregistré."}
+	player_profile["daily_spin_date"] = today
 	var msg := ""
 	if stype == "coins":
-		player_profile["mawa_coins"] = get_mawa_coins() + amt
 		msg = "+%d Mawa Coins ajoutés à ton coffre !" % amt
 	elif stype == "mastery":
 		var cid := str(get_character(int(player_profile.get("avatar_index", 0)))["char_id"])
@@ -2715,7 +2786,7 @@ func claim_daily_spin_slice(slice_index: int) -> Dictionary:
 			player_profile["owned_cosmetics"].append(str(won["id"]))
 			msg = "Style 3D débloqué : %s !" % str(won["name"])
 		else:
-			player_profile["mawa_coins"] = get_mawa_coins() + amt
+			player_profile["mawa_coins"] = mini(ProgressionSecurity.MAX_COINS, get_mawa_coins() + amt)
 			msg = "Collection complète ! Bonus +%d Mawa Coins !" % amt
 	save_player_profile()
 	missions_changed.emit()
