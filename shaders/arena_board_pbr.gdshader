@@ -59,7 +59,7 @@ float vnoise3(vec3 p) {
 }
 
 float nyquist_fade(float pixel_footprint, float freq) {
-	return 1.0 - smoothstep(0.14, 0.40, pixel_footprint * freq);
+	return 1.0 - smoothstep(0.08, 0.24, pixel_footprint * freq);
 }
 
 float fbm3_filtered(vec3 p, float fw) {
@@ -103,42 +103,32 @@ void fragment() {
 	vec3 stone_p = vec3(rot_xz.x + cell_rnd * 17.3, wp.y, rot_xz.y + cell_rnd * 31.7);
 
 	float macro_n = fbm3_filtered(stone_p * 1.35, fw_w * 1.35);
-	float g_scale = grain_scale * 0.58;
+	float g_scale = grain_scale * 0.45;
 	float w_grain = nyquist_fade(fw_w, g_scale);
 	vec3 stone_p_rot = vec3(stone_p.x * 0.7986 - stone_p.z * 0.6018, stone_p.y, stone_p.x * 0.6018 + stone_p.z * 0.7986);
-	float fine_n = mix(0.5, 0.55 * vnoise3(stone_p * g_scale) + 0.45 * vnoise3(stone_p_rot * (g_scale * 1.37) + vec3(5.3, 1.7, 9.1)), w_grain);
+	float fine_n = mix(0.5, 0.55 * vnoise3(stone_p * g_scale) + 0.45 * vnoise3(stone_p_rot * (g_scale * 1.31) + vec3(5.3, 1.7, 9.1)), w_grain);
 
-	// Domain-warped ridged FBM branching marble veins & irregular stone fissures (ZERO parallel sine stripes!)
+	// Analytically fwidth-filtered branching marble veins & stone fissures (100% shimmer-free at every angle!)
 	vec3 warp_p = stone_p + vec3(
 		(macro_n - 0.5) * 1.55,
 		0.0,
 		(vnoise3(stone_p_rot * 1.6 + vec3(11.4, 5.2, 19.8)) - 0.5) * 1.55
 	);
 	float ridge_a = abs(vnoise3(warp_p * 1.75) - 0.5);
-	float ridge_b = abs(vnoise3(warp_p * 3.15 + vec3(7.9, 3.1, 14.6)) - 0.5);
-	float broad_vein = (1.0 - smoothstep(0.015, 0.135, ridge_a)) * nyquist_fade(fw_w, 2.4);
-	float hairline_crack = (1.0 - smoothstep(0.004, 0.042, ridge_b)) * nyquist_fade(fw_w, 3.8);
-
-	// Gentle honed-stone micro-chisel normal relief ONLY along fissures (zero corduroy grain aliasing!)
-	if (w_grain > 0.04) {
-		float eps = max(0.022, fw_w * 1.1);
-		float h0 = 0.5 * vnoise3(stone_p * g_scale) + 0.5 * vnoise3(stone_p_rot * g_scale) - hairline_crack * 0.28;
-		float hx = 0.5 * vnoise3((stone_p + vec3(eps, 0.0, 0.0)) * g_scale) + 0.5 * vnoise3((stone_p_rot + vec3(eps, 0.0, 0.0)) * g_scale);
-		float hz = 0.5 * vnoise3((stone_p + vec3(0.0, 0.0, eps)) * g_scale) + 0.5 * vnoise3((stone_p_rot + vec3(0.0, 0.0, eps)) * g_scale);
-		vec3 grad_w = clamp(vec3(hx - h0, 0.0, hz - h0) / eps, vec3(-5.0), vec3(5.0));
-		vec3 world_n = normalize(mat3(MODEL_MATRIX) * v_obj_norm);
-		grad_w -= world_n * dot(grad_w, world_n);
-		vec3 pert_view = normalize((VIEW_MATRIX * vec4(normalize(world_n - grad_w * (relief_strength * 0.015 * w_grain)), 0.0)).xyz);
-		NORMAL = normalize(mix(NORMAL, pert_view, 0.24 * w_grain));
-	}
+	float ridge_b = abs(vnoise3(warp_p * 2.95 + vec3(7.9, 3.1, 14.6)) - 0.5);
+	float fw_ra = max(fwidth(ridge_a), 0.018);
+	float fw_rb = max(fwidth(ridge_b), 0.022);
+	float broad_vein = (1.0 - smoothstep(0.016, max(0.135, 0.016 + fw_ra * 2.2), ridge_a)) * nyquist_fade(fw_w, 2.0);
+	float hairline_crack = (1.0 - smoothstep(0.008, max(0.044, 0.008 + fw_rb * 2.4), ridge_b)) * nyquist_fade(fw_w, 3.0);
 
 	// Natural quarry color variation across slabs + rich branching marble veins + hairline stone cracks
+	// (Clean mesh chamfer normals preserved with ZERO micro-normal perturbation -> zero specular pixel sparkle!)
 	vec3 col = albedo_color.rgb * (0.955 + (cell_rnd - 0.5) * 0.085);
 	col = mix(col, vein_color.rgb, clamp(broad_vein * 0.52 + (macro_n - 0.5) * 0.24, 0.0, 0.72));
 	// Secondary mineral vein & dark stone fissure
-	col = mix(col, mix(vein_color.rgb, min(col * 1.18 + vec3(0.05), vec3(0.98)), step(0.48, cell_rnd)), hairline_crack * 0.38);
-	col *= 1.0 - hairline_crack * 0.20 * step(cell_rnd, 0.48);
-	col *= 0.96 + (fine_n - 0.5) * 0.08;
+	col = mix(col, mix(vein_color.rgb, min(col * 1.18 + vec3(0.05), vec3(0.98)), step(0.48, cell_rnd)), hairline_crack * 0.36);
+	col *= 1.0 - hairline_crack * 0.18 * step(cell_rnd, 0.48);
+	col *= 0.97 + (fine_n - 0.5) * 0.05;
 
 	float rough = clamp(base_roughness + (macro_n - 0.5) * 0.10 + (fine_n - 0.5) * 0.06, 0.58, 0.90);
 	float metal = clamp(metallic_val, 0.0, 0.25);
@@ -157,11 +147,11 @@ void fragment() {
 		vec2 norm_xz = abs(v_obj_pos.xz) / tile_half_size;
 		float edge_d = max(norm_xz.x, norm_xz.y);
 		float corner_d = min(norm_xz.x, norm_xz.y);
-		float fw_e = max(fwidth(edge_d), 0.012);
+		float fw_e = max(fwidth(edge_d), 0.016);
 
-		float inset_groove = exp(-pow((edge_d - 0.84) / max(0.024, fw_e * 1.35), 2.0)) * is_top;
-		float corner_wear = smoothstep(0.78, 0.95, edge_d) * smoothstep(0.78, 0.95, corner_d) * is_top;
-		float bevel_catch = smoothstep(0.86, 0.95, edge_d) * (1.0 - smoothstep(0.96, 1.02, edge_d)) * smoothstep(0.30, 0.95, v_obj_norm.y);
+		float inset_groove = exp(-pow((edge_d - 0.84) / max(0.032, fw_e * 2.0), 2.0)) * is_top;
+		float corner_wear = smoothstep(0.76, 0.95, edge_d) * smoothstep(0.76, 0.95, corner_d) * is_top;
+		float bevel_catch = smoothstep(0.84, 0.94, edge_d) * (1.0 - smoothstep(0.96, 1.04, edge_d)) * smoothstep(0.30, 0.95, v_obj_norm.y);
 		float side_shadow = is_side * smoothstep(0.12, -0.14, v_obj_pos.y);
 
 		if (board_theme == 0) {
@@ -222,11 +212,11 @@ void fragment() {
 	}
 
 	ALBEDO = clamp(col, vec3(0.0), vec3(0.97));
-	float aa_rough = clamp(fw_w * 0.32, 0.0, 0.06);
-	ROUGHNESS = clamp(rough + aa_rough, 0.54, 0.92);
-	METALLIC = clamp(metal, 0.0, 0.32);
-	// Honed natural stone IOR (~1.48) -> soft matte diffuse bounce, ZERO harsh specular hotspots!
-	SPECULAR = 0.20;
+	float aa_rough = clamp(fw_w * 0.45, 0.0, 0.08);
+	ROUGHNESS = clamp(rough + aa_rough, 0.58, 0.92);
+	METALLIC = clamp(metal, 0.0, 0.28);
+	// Honed natural stone IOR -> calm matte diffuse bounce, ZERO specular shimmer!
+	SPECULAR = 0.16;
 	AO = clamp(edge_ao * (0.90 + 0.10 * fine_n), 0.36, 1.0);
 	vec3 total_emit = theme_emit;
 	if (emission_strength > 0.001) {

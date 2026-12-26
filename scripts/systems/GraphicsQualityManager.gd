@@ -76,7 +76,7 @@ const PROFILES: Dictionary = {
 		"shadow_opacity": 0.85,
 		"ssao_enabled": true,
 		"ssao_intensity": 1.55,
-		"ssil_enabled": true,
+		"ssil_enabled": false,
 		"ssr_enabled": false,
 		"dof_enabled": false,
 		"glow_enabled": true,

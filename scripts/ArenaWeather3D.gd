@@ -307,27 +307,20 @@ func _build_sanctuaire_sakura() -> void:
 func _process(delta: float) -> void:
 	_time += delta
 
-	# Dynamic lighting & emissive pulses
+	# Calm, steady corner light warmth (ZERO rapid strobe flicker on board tiles!)
 	for i in range(_pulse_lights.size()):
 		var lt := _pulse_lights[i]
 		if not is_instance_valid(lt):
 			continue
 		var base_e := _pulse_light_bases[i]
-		if _arena_id == "mont_volcanique":
-			lt.light_energy = base_e * (0.86 + 0.26 * sin(_time * 6.5 + float(i) * 1.7) + 0.10 * cos(_time * 13.0 + float(i)))
-		elif _arena_id == "neo_metropolis":
-			lt.light_energy = base_e * (0.82 + 0.30 * sin(_time * 4.2 + float(i) * 1.57))
-		elif _arena_id == "royaume_glace":
-			lt.light_energy = base_e * (0.90 + 0.16 * sin(_time * 2.4 + float(i) * 1.2))
-		else:
-			lt.light_energy = base_e * (0.92 + 0.12 * sin(_time * 3.0 + float(i) * 1.5))
+		lt.light_energy = base_e * (0.985 + 0.015 * sin(_time * 1.4 + float(i) * 1.5))
 
 	for pm in _pulse_materials:
 		var mat: StandardMaterial3D = pm["mat"]
 		if mat != null:
 			mat.emission_energy_multiplier = float(pm["base"]) + float(pm["amp"]) * sin(_time * float(pm["speed"]) + float(pm["phase"]))
 
-	# Animate particles
+	# Animate particles smoothly (NO rapid scale blinking / twinkling shimmer!)
 	for p in _particles:
 		var n: Node3D = p["node"]
 		var kind: String = str(p["kind"])
@@ -336,16 +329,14 @@ func _process(delta: float) -> void:
 		match kind:
 			"rise_sway":
 				n.position.y += spd * delta
-				n.position.x = float(p["base_x"]) + sin(_time * 1.4 + ph) * float(p["sway"])
-				n.position.z = float(p["base_z"]) + cos(_time * 1.1 + ph) * (float(p["sway"]) * 0.65)
-				var sc := 0.72 + 0.35 * sin(_time * 2.6 + ph)
-				n.scale = Vector3.ONE * sc
+				n.position.x = float(p["base_x"]) + sin(_time * 0.9 + ph) * float(p["sway"])
+				n.position.z = float(p["base_z"]) + cos(_time * 0.8 + ph) * (float(p["sway"]) * 0.65)
 				if n.position.y > float(p["y_max"]):
 					n.position.y = float(p["y_min"])
 			"wind_petal":
 				n.position.x += spd * delta
 				n.position.y -= spd * 0.24 * delta
-				n.position.z = float(p["base_z"]) + sin(_time * 1.8 + ph) * 0.75
+				n.position.z = float(p["base_z"]) + sin(_time * 1.2 + ph) * 0.75
 				n.rotation.x += float(p["spin"]) * delta
 				n.rotation.z += float(p["spin"]) * 0.7 * delta
 				if n.position.x > 11.5 or n.position.y < 0.2:
@@ -353,10 +344,8 @@ func _process(delta: float) -> void:
 					n.position.y = randf_range(3.2, 6.8)
 			"ember":
 				n.position.y += spd * delta
-				n.position.x = float(p["base_x"]) + sin(_time * 2.6 + ph) * float(p["sway"])
-				n.position.z = float(p["base_z"]) + cos(_time * 2.2 + ph) * float(p["sway"])
-				var flick := 0.55 + 0.55 * absf(sin(_time * 5.2 + ph))
-				n.scale = Vector3.ONE * flick
+				n.position.x = float(p["base_x"]) + sin(_time * 1.5 + ph) * float(p["sway"])
+				n.position.z = float(p["base_z"]) + cos(_time * 1.3 + ph) * float(p["sway"])
 				if n.position.y > float(p["y_max"]):
 					n.position.y = float(p["y_min"])
 			"ash":
@@ -375,25 +364,21 @@ func _process(delta: float) -> void:
 					n.position.x = float(p["base_x"]) - 1.2
 			"data_mote":
 				n.position.y += spd * delta
-				n.rotation.y = _time * 1.8 + ph
-				var pulse := 0.75 + 0.35 * sin(_time * 4.0 + ph)
-				n.scale = Vector3.ONE * pulse
+				n.rotation.y = _time * 1.2 + ph
 				if n.position.y > 5.4:
 					n.position.y = 0.0
 			"snow":
 				n.position.y -= spd * delta
-				n.position.x = float(p["base_x"]) + sin(_time * 1.5 + ph) * float(p["sway"])
-				n.position.z = float(p["base_z"]) + cos(_time * 1.2 + ph) * (float(p["sway"]) * 0.5)
-				var tw := 0.72 + 0.38 * sin(_time * 3.8 + ph)
-				n.scale = Vector3.ONE * tw
+				n.position.x = float(p["base_x"]) + sin(_time * 1.1 + ph) * float(p["sway"])
+				n.position.z = float(p["base_z"]) + cos(_time * 0.9 + ph) * (float(p["sway"]) * 0.5)
 				if n.position.y < -0.6:
 					n.position.y = 7.6
 			"firefly":
-				n.position.x = float(p["base_x"]) + sin(_time * spd + ph) * 0.95
-				n.position.y = float(p["base_y"]) + sin(_time * spd * 1.7 + ph) * 0.55
-				n.position.z = float(p["base_z"]) + cos(_time * spd * 0.85 + ph) * 0.85
-				var blink := 0.35 + 0.85 * pow(0.5 + 0.5 * sin(_time * 3.2 + ph), 2.0)
-				n.scale = Vector3.ONE * blink
+				n.position.x = float(p["base_x"]) + sin(_time * spd * 0.75 + ph) * 0.85
+				n.position.y = float(p["base_y"]) + sin(_time * spd * 1.1 + ph) * 0.45
+				n.position.z = float(p["base_z"]) + cos(_time * spd * 0.65 + ph) * 0.75
+				var glow_sc := 0.86 + 0.14 * sin(_time * 1.6 + ph)
+				n.scale = Vector3.ONE * glow_sc
 			"leaf":
 				n.position.y -= spd * delta
 				n.position.x = float(p["base_x"]) + sin(_time * 1.8 + ph) * 1.15

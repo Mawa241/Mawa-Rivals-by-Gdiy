@@ -59,6 +59,7 @@ var _cam_focus_world: Vector3 = Vector3.ZERO
 var _cam_focus_timer: float = 0.0
 var _cam_focus_duration: float = 0.55
 var _cam_focus_strength: float = 0.0
+var _cam_transform_dirty: bool = true
 var _wall_tactic_pill: PanelContainer
 var _wall_tactic_lbl: Label
 var _colorblind_badges_3d: Dictionary = {} # player_id -> Label3D
@@ -303,10 +304,8 @@ func _apply_arena_environment() -> void:
 		env.ssao_detail = 0.72
 		env.ssao_horizon = 0.06
 
-		env.ssil_enabled = bool(qprof["ssil_enabled"])
-		env.ssil_radius = 2.4
-		env.ssil_intensity = 0.32
-		env.ssil_sharpness = 0.92
+		# Disable stochastic SSIL to guarantee zero temporal pixel noise/shimmer on matte stone tiles!
+		env.ssil_enabled = false
 
 		# Strictly disable wet-floor Screen-Space Reflections on honed matte stone!
 		env.ssr_enabled = false
@@ -2024,36 +2023,32 @@ func _process(delta: float) -> void:
 	anim_time += delta
 	_update_sky_backdrop_scale()
 
-	# Living diorama parallax + dynamic cinematic micro-zoom focus + impact shake!
-	var sway_off := Vector3(
-		sin(anim_time * 0.34) * 0.22,
-		sin(anim_time * 0.48) * 0.09,
-		cos(anim_time * 0.28) * 0.14
-	)
-	var focus_t := 0.0
-	if _cam_focus_timer > 0.0:
-		_cam_focus_timer = maxf(0.0, _cam_focus_timer - delta)
-		var norm := 1.0 - (_cam_focus_timer / maxf(0.01, _cam_focus_duration))
-		# Fast punch-in (first 25%) + smooth glide back to tactical overview!
-		var env_curve := sin(clampf(norm, 0.0, 1.0) * PI)
-		focus_t = env_curve * _cam_focus_strength
-	var focus_cam_pos := _cam_base_pos.lerp(_cam_focus_world + Vector3(0.0, 9.2, 6.8), focus_t)
-	var focus_look := _cam_base_look.lerp(_cam_focus_world, focus_t * 0.65)
-	if _cam_shake_time > 0.0:
-		_cam_shake_time = maxf(0.0, _cam_shake_time - delta)
-		var amt := _cam_shake_strength * (_cam_shake_time / _cam_shake_duration)
-		camera.position = focus_cam_pos + sway_off + Vector3(randf_range(-amt, amt), randf_range(-amt, amt), randf_range(-amt, amt))
-		if _cam_shake_time <= 0.0:
-			_cam_shake_strength = 0.0
-	else:
-		camera.position = focus_cam_pos + sway_off
-	camera.look_at(focus_look, Vector3.UP)
+	# Rock-solid static camera when idle -> eliminates shadow-cascade swimming, bevel crawl & arena shimmer!
+	# Only updates transform during active cinematic focus zoom or impact shake, then snaps cleanly to base.
+	if _cam_focus_timer > 0.0 or _cam_shake_time > 0.0 or _cam_transform_dirty:
+		var focus_t := 0.0
+		if _cam_focus_timer > 0.0:
+			_cam_focus_timer = maxf(0.0, _cam_focus_timer - delta)
+			var norm := 1.0 - (_cam_focus_timer / maxf(0.01, _cam_focus_duration))
+			focus_t = sin(clampf(norm, 0.0, 1.0) * PI) * _cam_focus_strength
+		var focus_cam_pos := _cam_base_pos.lerp(_cam_focus_world + Vector3(0.0, 9.2, 6.8), focus_t)
+		var focus_look := _cam_base_look.lerp(_cam_focus_world, focus_t * 0.65)
+		if _cam_shake_time > 0.0:
+			_cam_shake_time = maxf(0.0, _cam_shake_time - delta)
+			var amt := _cam_shake_strength * (_cam_shake_time / _cam_shake_duration)
+			camera.position = focus_cam_pos + Vector3(randf_range(-amt, amt), randf_range(-amt, amt), randf_range(-amt, amt))
+			if _cam_shake_time <= 0.0:
+				_cam_shake_strength = 0.0
+		else:
+			camera.position = focus_cam_pos
+		camera.look_at(focus_look, Vector3.UP)
+		_cam_transform_dirty = (_cam_focus_timer > 0.0 or _cam_shake_time > 0.0)
 
-	# Animate torch flames
+	# Calm, organic torch flame breathing (gentle natural sway, zero jitter!)
 	for i in range(torch_flames.size()):
 		var f := torch_flames[i]
-		var s := 1.0 + 0.14 * sin(anim_time * 9.0 + float(i) * 1.7)
-		f.scale = Vector3(s, 1.0 + 0.18 * cos(anim_time * 11.0 + float(i)), s)
+		var s := 1.0 + 0.045 * sin(anim_time * 3.6 + float(i) * 1.7)
+		f.scale = Vector3(s, 1.0 + 0.065 * cos(anim_time * 4.2 + float(i)), s)
 
 	# Animate Living Arena Special Tiles (portals, wind spirals, erupting geysers!)
 	for stile in _special_nodes:
@@ -2119,23 +2114,12 @@ func _process(delta: float) -> void:
 		else:
 			dn.position.y = float(d["base_y"]) + sin(anim_time * 1.4 + float(d["phase"])) * float(d["amp"])
 
-	# Subtle pulse on highlighted move tiles / walls
-	var hi_pulse := 1.0 + 0.04 * sin(anim_time * 6.0)
+	# Calm, subtle breath on highlighted move tiles / walls (zero shimmer)
+	var hi_pulse := 1.0 + 0.015 * sin(anim_time * 2.4)
 	for h in highlights_root.get_children():
 		h.scale = Vector3(hi_pulse, 1.0, hi_pulse)
 
-	# Keep goal camp stone matte — ultra-subtle breathing only on active player's goal row!
-	var camp_pulse := 0.5 * (1.0 + sin(anim_time * 3.4))
-	for pid in _goal_camp_pulse_mats:
-		var mats: Array = _goal_camp_pulse_mats[pid]
-		var is_cur := (int(pid) == current_player_id)
-		if mats.size() >= 3:
-			var r_mat: ShaderMaterial = mats[0]
-			var ta_mat: ShaderMaterial = mats[1]
-			var tb_mat: ShaderMaterial = mats[2]
-			r_mat.set_shader_parameter("emission_strength", (0.015 + 0.025 * camp_pulse) if is_cur else 0.0)
-			ta_mat.set_shader_parameter("emission_strength", (0.015 + 0.025 * camp_pulse) if is_cur else 0.0)
-			tb_mat.set_shader_parameter("emission_strength", (0.010 + 0.020 * camp_pulse) if is_cur else 0.0)
+	# Goal camp stone slabs stay 100% calm matte (zero continuous emission flicker!)
 
 	# Update Rivalry Broadcast Dialogue Banner & tiny 3D speaking indicator
 	_update_dialogue_system(delta)
@@ -4136,179 +4120,30 @@ func _trigger_match_end() -> void:
 
 func _spawn_laser_wall_visual(wx: int, wy: int, horizontal: bool, owner_col: Color) -> void:
 	var tag := BoardLogic.make_wall_tag(Vector2i(wx, wy), horizontal)
-	var root := Node3D.new()
+	var wall_len := TILE_SPACING * 2.0 - 0.14
+	var root := WallVisualBuilder.build_laser_wall(wall_len, horizontal, owner_col)
 	root.position = wall_to_world(wx, wy)
 	walls_root.add_child(root)
 	wall_nodes[tag] = root
 
-	var wall_len := TILE_SPACING * 2.0 - 0.16
-	var neon_col := Color(0.12, 0.94, 1.0).lerp(owner_col, 0.22)
-	var post_mat := ShaderMaterial.new()
-	post_mat.shader = ACCESSORY_PBR_SHADER
-	post_mat.set_shader_parameter("albedo_color", Color(0.14, 0.16, 0.24))
-	post_mat.set_shader_parameter("material_class", 4)
-	post_mat.set_shader_parameter("pattern_scale", 130.0)
-	post_mat.set_shader_parameter("relief_strength", 0.06)
-	post_mat.set_shader_parameter("roughness_val", 0.26)
-	post_mat.set_shader_parameter("metallic_val", 0.92)
-
-	var core_mat := StandardMaterial3D.new()
-	core_mat.albedo_color = Color(neon_col.r, neon_col.g, neon_col.b, 0.38)
-	core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	core_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	core_mat.emission_enabled = true
-	core_mat.emission = neon_col
-	core_mat.emission_energy_multiplier = 2.2
-	core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-
-	var beam_mat := StandardMaterial3D.new()
-	beam_mat.albedo_color = Color(0.86, 0.99, 1.0)
-	beam_mat.emission_enabled = true
-	beam_mat.emission = neon_col.lightened(0.32)
-	beam_mat.emission_energy_multiplier = 3.2
-	beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-
-	# Translucent laser energy curtain
-	var curtain := MeshInstance3D.new()
-	var cm := BoxMesh.new()
-	cm.size = Vector3(wall_len - 0.14, 0.56, 0.06) if horizontal else Vector3(0.06, 0.56, wall_len - 0.14)
-	curtain.mesh = cm
-	curtain.material_override = core_mat
-	curtain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(curtain)
-
-	# 3 crisp horizontal laser emitter beams
-	var beam_m := CylinderMesh.new()
-	beam_m.top_radius = 0.022
-	beam_m.bottom_radius = 0.022
-	beam_m.height = wall_len - 0.12
-	for by in [-0.18, 0.02, 0.22]:
-		var bm := MeshInstance3D.new()
-		bm.mesh = beam_m
-		bm.material_override = beam_mat
-		bm.position = Vector3(0, float(by), 0)
-		bm.rotation_degrees = Vector3(0, 0, 90) if horizontal else Vector3(90, 0, 0)
-		bm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(bm)
-
-	# Armored Cyber Laser Emitter End-Posts with glowing tops
-	var post_m := CylinderMesh.new()
-	post_m.top_radius = 0.11
-	post_m.bottom_radius = 0.13
-	post_m.height = 0.72
-	var cap_m := SphereMesh.new()
-	cap_m.radius = 0.08
-	cap_m.height = 0.14
-	for end_s in [-1.0, 1.0]:
-		var es: float = float(end_s)
-		var ppos := Vector3(es * (wall_len * 0.48), 0.02, 0.0) if horizontal else Vector3(0.0, 0.02, es * (wall_len * 0.48))
-		var post := MeshInstance3D.new()
-		post.mesh = post_m
-		post.material_override = post_mat
-		post.position = ppos
-		root.add_child(post)
-		var cap := MeshInstance3D.new()
-		cap.mesh = cap_m
-		cap.material_override = beam_mat
-		cap.position = ppos + Vector3(0, 0.36, 0)
-		cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(cap)
-
+	var laser_col := Color(1.0, 0.18, 0.38).lerp(owner_col, 0.28)
 	root.scale = Vector3(1.0, 0.08, 1.0)
 	var tw := create_tween()
 	tw.tween_property(root, "scale", Vector3.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	VFX_LAB.call("spawn_shockwave", vfx_root, Vector3(root.position.x, 0.14, root.position.z), neon_col, 1.65, 0.34)
+	VFX_LAB.call("spawn_shockwave", vfx_root, Vector3(root.position.x, 0.14, root.position.z), laser_col, 1.55, 0.32)
 
 func _spawn_wall_visual(wx: int, wy: int, horizontal: bool, col: Color, accent: Color) -> void:
 	var tag := ("h_%d_%d" if horizontal else "v_%d_%d") % [wx, wy]
-	var root := Node3D.new()
+	var wall_len := TILE_SPACING * 2.0 - 0.14
+	var aid: String = str(_active_arena.get("id", "ciel_eternel"))
+	var seed_v := float(wx * 13 + wy * 7 + (1 if horizontal else 3))
+	var root := WallVisualBuilder.build_themed_wall(aid, wall_len, horizontal, col, accent, seed_v)
 	root.position = wall_to_world(wx, wy)
 	walls_root.add_child(root)
 	wall_nodes[tag] = root
 
-	var wall_len := TILE_SPACING * 2.0 - 0.16
-	var main_sz := Vector3(wall_len, 0.62, 0.19) if horizontal else Vector3(0.19, 0.62, wall_len)
-
-	# Translucent Crystalline Energy Barrier matching Image 2 (clean semi-transparent slab + crisp glowing edges + internal crystal veins + real cast shadow!)
-	var crystal_col := col.lerp(accent, 0.35)
-	var slab_mat := StandardMaterial3D.new()
-	slab_mat.albedo_color = Color(crystal_col.r, crystal_col.g, crystal_col.b, 0.56)
-	slab_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	slab_mat.roughness = 0.32
-	slab_mat.metallic = 0.08
-	slab_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	slab_mat.emission_enabled = true
-	slab_mat.emission = crystal_col
-	slab_mat.emission_energy_multiplier = 0.36
-
-	var edge_col := accent.lightened(0.38)
-	var edge_mat := StandardMaterial3D.new()
-	edge_mat.albedo_color = Color(edge_col.r, edge_col.g, edge_col.b, 0.92)
-	edge_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	edge_mat.roughness = 0.28
-	edge_mat.emission_enabled = true
-	edge_mat.emission = edge_col
-	edge_mat.emission_energy_multiplier = 0.72
-
-	var shoe_mat := _make_antique_bronze_mat(Color(0.58, 0.50, 0.36), 0.54, 0.48)
-
-	var mi := MeshInstance3D.new()
-	mi.mesh = _build_beveled_box_mesh(main_sz, 0.032)
-	mi.material_override = slab_mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	root.add_child(mi)
-
-	# Crisp top & bottom luminous crystal frame edges
-	var h_bar_sz := Vector3(wall_len - 0.02, 0.042, 0.20) if horizontal else Vector3(0.20, 0.042, wall_len - 0.02)
-	for ry in [-0.29, 0.29]:
-		var hbar := MeshInstance3D.new()
-		hbar.mesh = _build_beveled_box_mesh(h_bar_sz, 0.012)
-		hbar.material_override = edge_mat
-		hbar.position = Vector3(0, float(ry), 0)
-		hbar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(hbar)
-
-	# Vertical end edges + grounded bronze anchor shoes
-	var v_bar_m := _build_beveled_box_mesh(Vector3(0.045, 0.62, 0.20), 0.012)
-	var shoe_m := _build_beveled_box_mesh(Vector3(0.18, 0.10, 0.24), 0.020)
-	for end_s in [-1.0, 1.0]:
-		var es: float = float(end_s)
-		var end_off := Vector3(es * (wall_len * 0.49), 0.0, 0.0) if horizontal else Vector3(0.0, 0.0, es * (wall_len * 0.49))
-		var vbar := MeshInstance3D.new()
-		vbar.mesh = v_bar_m
-		vbar.material_override = edge_mat
-		vbar.position = end_off
-		if not horizontal:
-			vbar.rotation_degrees.y = 90.0
-		vbar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(vbar)
-
-		var shoe := MeshInstance3D.new()
-		shoe.mesh = shoe_m
-		shoe.material_override = shoe_mat
-		shoe.position = end_off + Vector3(0, -0.28, 0)
-		if not horizontal:
-			shoe.rotation_degrees.y = 90.0
-		root.add_child(shoe)
-
-	# Delicate internal diagonal crystalline energy veins
-	var vein_m := BoxMesh.new()
-	vein_m.size = Vector3(0.56, 0.026, 0.04)
-	for vspec in [[-0.44, 0.05, 26.0], [0.02, -0.04, -22.0], [0.46, 0.06, 24.0]]:
-		var vn := MeshInstance3D.new()
-		vn.mesh = vein_m
-		vn.material_override = edge_mat
-		if horizontal:
-			vn.position = Vector3(float(vspec[0]), float(vspec[1]), 0.0)
-			vn.rotation_degrees = Vector3(0.0, 0.0, float(vspec[2]))
-		else:
-			vn.position = Vector3(0.0, float(vspec[1]), float(vspec[0]))
-			vn.rotation_degrees = Vector3(0.0, 90.0, float(vspec[2]))
-		vn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(vn)
-
 	var final_pos := root.position
-	root.position = final_pos + Vector3(0.0, 1.35, 0.0)
+	root.position = final_pos + Vector3(0.0, 1.32, 0.0)
 	root.scale = Vector3(0.94, 1.14, 0.94)
 	var tw := create_tween()
 	tw.set_parallel(true)
@@ -4317,7 +4152,7 @@ func _spawn_wall_visual(wx: int, wy: int, horizontal: bool, col: Color, accent: 
 	tw.chain().tween_callback(func() -> void:
 		if is_inside_tree():
 			_spawn_landing_dust_vfx(Vector3(final_pos.x, 0.13, final_pos.z), col, 1.25)
-			VFX_LAB.call("spawn_shockwave", vfx_root, Vector3(final_pos.x, 0.12, final_pos.z), crystal_col, 1.40, 0.28)
+			VFX_LAB.call("spawn_shockwave", vfx_root, Vector3(final_pos.x, 0.12, final_pos.z), accent, 1.38, 0.28)
 	)
 	tw.tween_property(root, "scale", Vector3.ONE, 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
