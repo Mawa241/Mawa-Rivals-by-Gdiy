@@ -1,0 +1,164 @@
+extends Node
+class_name MawaFacialController
+
+var _root: Node3D
+var _skeleton: Skeleton3D
+var _eye_l: Node3D
+var _eye_r: Node3D
+var _eye_laugh_l: Node3D
+var _eye_laugh_r: Node3D
+var _eye_hurt_l: Node3D
+var _eye_hurt_r: Node3D
+var _brow_l: Node3D
+var _brow_r: Node3D
+var _mouth_smile: Node3D
+var _mouth_det: Node3D
+var _mouth_laugh: Node3D
+var _mouth_hurt: Node3D
+var _mouth_attack: Node3D
+var _sweat_drops: Node3D
+
+var _brow_l_idx: int = -1
+var _brow_r_idx: int = -1
+var _current_expr: int = MawaAccessoryData.ExpressionType.IDLE
+var _idle_mood: StringName = &"cool"
+
+func setup(model_root: Node3D, skeleton: Skeleton3D = null) -> void:
+	_root = model_root
+	_skeleton = skeleton
+	if _root == null:
+		return
+	if _skeleton == null:
+		_skeleton = _find_skeleton(_root)
+
+	_eye_l = _find_node("Face_Eye_L")
+	_eye_r = _find_node("Face_Eye_R")
+	_eye_laugh_l = _find_node("Face_EyeLaugh_L")
+	_eye_laugh_r = _find_node("Face_EyeLaugh_R")
+	_eye_hurt_l = _find_node("Face_EyeHurt_L")
+	_eye_hurt_r = _find_node("Face_EyeHurt_R")
+	_brow_l = _find_node("Face_Brow_L")
+	_brow_r = _find_node("Face_Brow_R")
+	_mouth_smile = _find_node("Face_Mouth_Smile")
+	_mouth_det = _find_node("Face_Mouth_Determined")
+	_mouth_laugh = _find_node("Face_Mouth_Laugh")
+	_mouth_hurt = _find_node("Face_Mouth_Hurt")
+	_mouth_attack = _find_node("Face_Mouth_Attack")
+	_sweat_drops = _find_node("Face_SweatDrops")
+
+	if _skeleton != null:
+		_brow_l_idx = _skeleton.find_bone("Bone_Brow_L")
+		_brow_r_idx = _skeleton.find_bone("Bone_Brow_R")
+
+	set_expression(_current_expr)
+
+func _find_skeleton(node: Node) -> Skeleton3D:
+	if node is Skeleton3D:
+		return node as Skeleton3D
+	for c in node.get_children():
+		var f := _find_skeleton(c)
+		if f != null:
+			return f
+	return null
+
+func _find_node(node_name: String) -> Node3D:
+	if _root == null:
+		return null
+	return _root.find_child(node_name, true, false) as Node3D
+
+func set_idle_mood(mood: StringName) -> void:
+	_idle_mood = mood
+	if _current_expr == MawaAccessoryData.ExpressionType.IDLE:
+		set_expression(MawaAccessoryData.ExpressionType.IDLE)
+
+func set_brow_color(col: Color) -> void:
+	for n in [_brow_l, _brow_r, _eye_laugh_l, _eye_laugh_r, _eye_hurt_l, _eye_hurt_r]:
+		if n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			var mat := StandardMaterial3D.new()
+			mat.albedo_color = col
+			mat.roughness = 0.22
+			mat.metallic = 0.04
+			mi.material_override = mat
+
+func _set_vis(n: Node3D, v: bool) -> void:
+	if n != null:
+		n.visible = v
+
+func set_expression(expr: int) -> void:
+	_current_expr = expr
+
+	_set_vis(_eye_l, false)
+	_set_vis(_eye_r, false)
+	_set_vis(_eye_laugh_l, false)
+	_set_vis(_eye_laugh_r, false)
+	_set_vis(_eye_hurt_l, false)
+	_set_vis(_eye_hurt_r, false)
+	_set_vis(_mouth_smile, false)
+	_set_vis(_mouth_det, false)
+	_set_vis(_mouth_laugh, false)
+	_set_vis(_mouth_hurt, false)
+	_set_vis(_mouth_attack, false)
+	_set_vis(_sweat_drops, false)
+
+	match expr:
+		MawaAccessoryData.ExpressionType.IDLE:
+			_set_vis(_eye_l, true)
+			_set_vis(_eye_r, true)
+			if _idle_mood == &"determined":
+				_set_vis(_mouth_det, true)
+				# Determined heroic V-brow (\ /) matching Rouge & Vert!
+				_pose_brows(Vector3(0.0, -0.016, 0.0), 20.0)
+			else:
+				_set_vis(_mouth_smile, true)
+				# Confident subtle cool V-brow above sunglasses matching Bleu & Jaune!
+				_pose_brows(Vector3(0.0, -0.004, 0.0), 12.0)
+
+		MawaAccessoryData.ExpressionType.LAUGH_VICTORY:
+			# Joyful closed curved happy eyes (^ ^) + big D-shaped open laugh + happy arched brows!
+			_set_vis(_eye_laugh_l, true)
+			_set_vis(_eye_laugh_r, true)
+			_set_vis(_mouth_laugh, true)
+			_pose_brows(Vector3(0.0, 0.026, 0.0), -10.0)
+
+		MawaAccessoryData.ExpressionType.HURT_DAMAGE:
+			# Wincing eyes + clenched wavy grimace teeth + worried slanted brows (/ \) + sweat drops!
+			_set_vis(_eye_hurt_l, true)
+			_set_vis(_eye_hurt_r, true)
+			_set_vis(_mouth_hurt, true)
+			_set_vis(_sweat_drops, true)
+			_pose_brows(Vector3(0.0, 0.014, 0.0), -20.0)
+
+		MawaAccessoryData.ExpressionType.ATTACK_HYPE:
+			# Intense eyes + wide battle roar mouth + deep furious V-brows (\ /)!
+			_set_vis(_eye_l, true)
+			_set_vis(_eye_r, true)
+			_set_vis(_mouth_attack, true)
+			_pose_brows(Vector3(0.0, -0.024, 0.0), 26.0)
+
+func _pose_brows(body_pos_delta: Vector3, inner_down_deg: float) -> void:
+	# Pivot strictly around Bone_Brow_L (+X, viewer RIGHT) and Bone_Brow_R (-X, viewer LEFT)
+	# in Body space (+Z forward toward camera, +Y up, +X viewer-right):
+	# Positive inner_down_deg creates heroic V (\ on left, / on right):
+	#   Bone_Brow_L (+X): +inner_down_deg around +Z -> '/'
+	#   Bone_Brow_R (-X): -inner_down_deg around +Z -> '\'
+	if _skeleton == null:
+		return
+	var body_idx := _skeleton.find_bone("Body")
+	var body_rest_basis: Basis = _skeleton.get_bone_global_rest(body_idx).basis if body_idx >= 0 else Basis.IDENTITY
+	var body_to_world_rot: Quaternion = body_rest_basis.get_rotation_quaternion()
+
+	_apply_brow_bone(_brow_l_idx, body_pos_delta, inner_down_deg, body_to_world_rot)
+	_apply_brow_bone(_brow_r_idx, body_pos_delta, -inner_down_deg, body_to_world_rot)
+
+func _apply_brow_bone(b_idx: int, world_pos_delta: Vector3, world_z_deg: float, parent_global_rot: Quaternion) -> void:
+	if b_idx < 0:
+		return
+	var rest: Transform3D = _skeleton.get_bone_rest(b_idx)
+	var rest_q: Quaternion = rest.basis.get_rotation_quaternion()
+	var world_q: Quaternion = Quaternion(Vector3.BACK, deg_to_rad(world_z_deg)) # +Z = Vector3.BACK in Godot!
+	# Convert world-space rotation around +Z into bone's parent-local rotation delta cleanly
+	var local_q: Quaternion = parent_global_rot.inverse() * world_q * parent_global_rot * rest_q
+	var local_pos_delta: Vector3 = parent_global_rot.inverse() * world_pos_delta
+	_skeleton.set_bone_pose_position(b_idx, rest.origin + local_pos_delta)
+	_skeleton.set_bone_pose_rotation(b_idx, local_q.normalized())

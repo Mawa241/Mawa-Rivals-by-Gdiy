@@ -1,0 +1,27 @@
+[gd_resource type="Resource" script_class="MawaAccessoryData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://characters/core/MawaAccessoryData.gd" id="1_script"]
+[ext_resource type="PackedScene" path="res://assets/characters/accessories/glasses_angular.glb" id="2_mesh"]
+
+[resource]
+script = ExtResource("1_script")
+id = &"glasses_angular"
+display_name = "Lunettes Anguleuses"
+slot = 3
+mesh_scene = ExtResource("2_mesh")
+exclusive_tags = Array[StringName]([&"eyewear"])
+hide_on_expressions = Array[int]([1])
+expression_offset_overrides = {
+2: {
+"pos": Vector3(-0.015, -0.022, 0.018),
+"rot_deg": Vector3(0.0, 0.0, -14.0)
+}
+}
+recolorable_zones = {}
+local_offset = Vector3(0, 0, 0)
+local_rotation_deg = Vector3(0, 0, 0)
+local_scale = Vector3(1, 1, 1)
+tucks_crown_spikes = false
+uses_led_pulse = false
+led_color = Color(0, 0.898, 1, 1)
+hide_neck_chain_if_equipped = false

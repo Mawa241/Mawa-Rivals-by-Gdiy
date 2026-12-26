@@ -1,0 +1,32 @@
+[gd_resource type="Resource" script_class="MawaCharacterConfig" load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://characters/core/MawaCharacterConfig.gd" id="1_cfg"]
+[ext_resource type="Resource" path="res://characters/accessories/headphones_dj.tres" id="2_dj"]
+[ext_resource type="Resource" path="res://characters/accessories/glasses_angular.tres" id="3_glasses"]
+[ext_resource type="Resource" path="res://characters/accessories/wristband_gold.tres" id="4_wrist"]
+[ext_resource type="Resource" path="res://characters/accessories/sneakers_hightop.tres" id="5_feet"]
+
+[resource]
+script = ExtResource("1_cfg")
+character_id = &"jaune_beatmaster"
+display_name = "JAUNE — THE BEATMASTER"
+skin_primary_color = Color(1, 0.823529, 0, 1)
+skin_shadow_color = Color(0.898039, 0.596078, 0, 1)
+skin_roughness = 0.35
+brow_color = Color(0.0941176, 0.0941176, 0.101961, 1)
+spikes_enabled = true
+spike_scale = 1.0
+sneaker_upper_color = Color(1, 0.823529, 0, 1)
+sneaker_stripe_color = Color(1, 1, 1, 1)
+sneaker_laces_color = Color(1, 1, 1, 1)
+sneaker_sole_color = Color(1, 1, 1, 1)
+sneaker_stripe_metallic = 0.0
+default_pose = &"idle_crossed_arms"
+default_expression = 0
+idle_mood = &"cool"
+accessories = {
+2: ExtResource("2_dj"),
+3: ExtResource("3_glasses"),
+7: ExtResource("4_wrist"),
+8: ExtResource("5_feet")
+}

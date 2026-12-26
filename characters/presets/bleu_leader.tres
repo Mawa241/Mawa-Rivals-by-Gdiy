@@ -1,0 +1,34 @@
+[gd_resource type="Resource" script_class="MawaCharacterConfig" load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://characters/core/MawaCharacterConfig.gd" id="1_cfg"]
+[ext_resource type="Resource" path="res://characters/accessories/glasses_pixel.tres" id="2_glasses"]
+[ext_resource type="Resource" path="res://characters/accessories/chain_gold.tres" id="3_chain"]
+[ext_resource type="Resource" path="res://characters/accessories/pendant_crown.tres" id="4_pend"]
+[ext_resource type="Resource" path="res://characters/accessories/wristband_gold.tres" id="5_wrist"]
+[ext_resource type="Resource" path="res://characters/accessories/sneakers_hightop.tres" id="6_feet"]
+
+[resource]
+script = ExtResource("1_cfg")
+character_id = &"bleu_leader"
+display_name = "BLEU — THE BLUE LEADER"
+skin_primary_color = Color(0, 0.482353, 1, 1)
+skin_shadow_color = Color(0, 0.227451, 0.607843, 1)
+skin_roughness = 0.35
+brow_color = Color(0.0784314, 0.0784314, 0.0941176, 1)
+spikes_enabled = true
+spike_scale = 1.0
+sneaker_upper_color = Color(0, 0.482353, 1, 1)
+sneaker_stripe_color = Color(1, 1, 1, 1)
+sneaker_laces_color = Color(1, 1, 1, 1)
+sneaker_sole_color = Color(1, 1, 1, 1)
+sneaker_stripe_metallic = 0.0
+default_pose = &"idle_crossed_arms"
+default_expression = 0
+idle_mood = &"cool"
+accessories = {
+3: ExtResource("2_glasses"),
+4: ExtResource("3_chain"),
+5: ExtResource("4_pend"),
+7: ExtResource("5_wrist"),
+8: ExtResource("6_feet")
+}

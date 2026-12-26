@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="MawaAccessoryData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://characters/core/MawaAccessoryData.gd" id="1_script"]
+[ext_resource type="PackedScene" path="res://assets/characters/accessories/pendant_crown.glb" id="2_mesh"]
+
+[resource]
+script = ExtResource("1_script")
+id = &"pendant_crown"
+display_name = "Pendentif Couronne"
+slot = 5
+mesh_scene = ExtResource("2_mesh")
+exclusive_tags = Array[StringName]([&"neck_pendant"])
+hide_on_expressions = Array[int]([])
+expression_offset_overrides = {}
+recolorable_zones = {}
+local_offset = Vector3(0, 0, 0)
+local_rotation_deg = Vector3(0, 0, 0)
+local_scale = Vector3(1, 1, 1)
+tucks_crown_spikes = false
+uses_led_pulse = false
+led_color = Color(0, 0.898, 1, 1)
+hide_neck_chain_if_equipped = false

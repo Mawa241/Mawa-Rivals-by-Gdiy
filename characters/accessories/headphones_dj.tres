@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="MawaAccessoryData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://characters/core/MawaAccessoryData.gd" id="1_script"]
+[ext_resource type="PackedScene" path="res://assets/characters/accessories/headphones_dj.glb" id="2_mesh"]
+
+[resource]
+script = ExtResource("1_script")
+id = &"headphones_dj"
+display_name = "Casque DJ Cyan LED"
+slot = 2
+mesh_scene = ExtResource("2_mesh")
+exclusive_tags = Array[StringName]([&"top_arch", &"ears_audio"])
+hide_on_expressions = Array[int]([])
+expression_offset_overrides = {}
+recolorable_zones = {}
+local_offset = Vector3(0, 0, 0)
+local_rotation_deg = Vector3(0, 0, 0)
+local_scale = Vector3(1, 1, 1)
+tucks_crown_spikes = false
+uses_led_pulse = true
+led_color = Color(0, 0.898, 1, 1)
+hide_neck_chain_if_equipped = false
