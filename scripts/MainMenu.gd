@@ -19,6 +19,7 @@ var _lobby_return_view: ScreenView = ScreenView.CREATE_SALON
 
 # Home dynamic refs (AAA Stadium Home Redesign)
 var _bg_tint: ColorRect
+var _bg_shader_mat: ShaderMaterial
 var _home_avatar_preview: PawnPreview3D
 var _home_account_dot: PanelContainer
 var _home_level_lbl: Label
@@ -161,6 +162,7 @@ var _toast_tween: Tween
 
 func _ready() -> void:
 	PillowfortGamepad.clear_controls()
+	TimeOfDaySystem.randomize_for_scene(-1)
 	AudioManager.play_menu_bgm()
 	theme = UITheme.build_theme()
 	_build_ui()
@@ -231,6 +233,8 @@ func _exit_tree() -> void:
 
 func _process(delta: float) -> void:
 	_anim_time += delta
+	TimeOfDaySystem.advance(delta)
+	UITheme.apply_stadium_time_of_day(_bg_shader_mat)
 	if _current_view == ScreenView.HOME and _home_tournoi_timer_lbl != null:
 		if int(_anim_time) != int(_anim_time - delta):
 			_home_tournoi_timer_lbl.text = EventsModal.format_weekly_tournament_countdown()
@@ -238,6 +242,7 @@ func _process(delta: float) -> void:
 func _build_ui() -> void:
 	var bg_refs := UITheme.build_stadium_backdrop(self, 0.0)
 	_bg_tint = bg_refs.get("tint", null)
+	_bg_shader_mat = bg_refs.get("shader_mat", null)
 
 	_views[ScreenView.HOME] = _build_home_view()
 	_views[ScreenView.CREATE_SALON] = _build_create_salon_view()

@@ -10,6 +10,12 @@ var _world_root: Node3D
 var _camera: Camera3D
 var _pawn: Pawn3D
 var _shadow_disc: MeshInstance3D
+var _studio_env: Environment
+var _studio_sky_mat: ProceduralSkyMaterial
+var _key_light: DirectionalLight3D
+var _fill_light: DirectionalLight3D
+var _rim_light: DirectionalLight3D
+var _last_tod_phase: float = -1.0
 var _rot_angle: float = 0.25
 var _auto_spin: bool = true
 var _home_hero_mode: bool = false
@@ -114,6 +120,8 @@ func _build_stage() -> void:
 	env.adjustment_contrast = 1.14
 	env.adjustment_saturation = 1.28
 	we.environment = env
+	_studio_env = env
+	_studio_sky_mat = sky_mat
 	_world_root.add_child(we)
 
 	# Dominant upper-left warm studio key softbox (pronounced crisp contrast!)
@@ -128,6 +136,7 @@ func _build_stage() -> void:
 	key_light.shadow_normal_bias = 0.65
 	key_light.directional_shadow_max_distance = 8.0
 	key_light.rotation_degrees = Vector3(-36, 38, 0)
+	_key_light = key_light
 	_world_root.add_child(key_light)
 
 	# Vibrant cool-cyan studio fill light
@@ -136,6 +145,7 @@ func _build_stage() -> void:
 	fill_light.light_energy = 0.34
 	fill_light.shadow_enabled = false
 	fill_light.rotation_degrees = Vector3(-12, -68, 0)
+	_fill_light = fill_light
 	_world_root.add_child(fill_light)
 
 	# Electric warm-gold back-rim contour separation
@@ -144,7 +154,9 @@ func _build_stage() -> void:
 	rim_light.light_energy = 0.56
 	rim_light.shadow_enabled = false
 	rim_light.rotation_degrees = Vector3(-18, -145, 0)
+	_rim_light = rim_light
 	_world_root.add_child(rim_light)
+	_apply_time_of_day_lighting()
 
 	# Virtual ~80mm portrait studio lens (FOV 25 deg)
 	_camera = Camera3D.new()
@@ -314,6 +326,27 @@ func set_expression(expr: String, duration: float = 2.2) -> void:
 func get_pawn() -> Pawn3D:
 	return _pawn
 
+func _apply_time_of_day_lighting() -> void:
+	var p := TimeOfDaySystem.get_phase_01()
+	if _last_tod_phase >= 0.0 and absf(p - _last_tod_phase) < 0.0005:
+		return
+	_last_tod_phase = p
+	var st := TimeOfDaySystem.sample_studio_lighting()
+	if _key_light != null:
+		_key_light.light_color = st["key_color"]
+		_key_light.light_energy = float(st["key_energy"])
+	if _fill_light != null:
+		_fill_light.light_color = st["fill_color"]
+		_fill_light.light_energy = float(st["fill_energy"])
+	if _rim_light != null:
+		_rim_light.light_color = st["rim_color"]
+		_rim_light.light_energy = float(st["rim_energy"])
+	if _studio_sky_mat != null:
+		_studio_sky_mat.sky_top_color = st["sky_top"]
+		_studio_sky_mat.sky_horizon_color = st["sky_horizon"]
+	if _studio_env != null:
+		_studio_env.ambient_light_energy = float(st["ambient_energy"])
+
 func _process(delta: float) -> void:
 	if _pawn == null:
 		return
@@ -323,8 +356,10 @@ func _process(delta: float) -> void:
 			_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		return
 	var is_static := (not _auto_spin and not _allow_drag and not _allow_zoom and not _home_hero_mode)
-	if not is_static and _viewport != null and _viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED:
-		_viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	if not is_static:
+		_apply_time_of_day_lighting()
+		if _viewport != null and _viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED:
+			_viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	var k := clampf(delta * 10.0, 0.0, 1.0)
 	if absf(_cam_dist - _cam_target_dist) > 0.002 or absf(_cam_y - _cam_target_y) > 0.002 or absf(_cam_look_y - _cam_target_look_y) > 0.002:
 		_cam_dist = lerpf(_cam_dist, _cam_target_dist, k)

@@ -2,6 +2,7 @@ extends Control
 
 var _hero_preview: PawnPreview3D
 var _partner_preview: PawnPreview3D
+var _bg_shader_mat: ShaderMaterial
 var _hero_trophy: TextureRect
 var _anim_time: float = 0.0
 var _hero_base_y: float = 12.0
@@ -34,6 +35,7 @@ var _toast_tween: Tween
 
 func _ready() -> void:
 	PillowfortGamepad.clear_controls()
+	TimeOfDaySystem.randomize_for_scene(-1)
 	theme = UITheme.build_theme()
 	AudioManager.play_sfx("victory", 0.0)
 	_build_ui()
@@ -43,6 +45,8 @@ func _exit_tree() -> void:
 
 func _process(delta: float) -> void:
 	_anim_time += delta
+	TimeOfDaySystem.advance(delta)
+	UITheme.apply_stadium_time_of_day(_bg_shader_mat)
 	if _hero_trophy != null and is_instance_valid(_hero_trophy):
 		var bob := sin(_anim_time * 3.8) * 5.0
 		_hero_trophy.position.y = _hero_base_y + 20.0 + bob
@@ -69,7 +73,8 @@ func _build_ui() -> void:
 	var ranked_res: Dictionary = stats.get("ranked_result", {})
 	var is_ranked: bool = (str(stats.get("game_mode", "local")) == "ranked" and not ranked_res.is_empty())
 
-	UITheme.build_stadium_backdrop(self)
+	var bg_refs := UITheme.build_stadium_backdrop(self)
+	_bg_shader_mat = bg_refs.get("shader_mat", null)
 
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

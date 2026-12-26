@@ -22,6 +22,7 @@ uniform float bevel_ao_strength : hint_range(0.0, 0.75) = 0.42;
 uniform float grain_scale = 20.0;
 uniform float relief_strength : hint_range(0.0, 0.18) = 0.042;
 uniform float emission_strength : hint_range(0.0, 1.2) = 0.0;
+uniform mat4 board_inv_xform = mat4(1.0);
 
 varying vec3 v_world_pos;
 varying vec3 v_obj_pos;
@@ -87,7 +88,8 @@ float hex_edge(vec2 p) {
 void vertex() {
 	v_obj_pos = VERTEX;
 	v_obj_norm = normalize(NORMAL);
-	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	// Lock stone veining & quarry seed to board_root local space so gentle board floating NEVER swims or shimmers!
+	v_world_pos = (board_inv_xform * MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
 void fragment() {

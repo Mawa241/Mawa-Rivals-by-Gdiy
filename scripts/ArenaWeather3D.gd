@@ -392,13 +392,14 @@ func _build_steampunk_sparks() -> void:
 func _process(delta: float) -> void:
 	_time += delta
 
-	# Calm, steady corner light warmth (ZERO rapid strobe flicker on board tiles!)
+	# Calm, steady corner light warmth scaled dynamically by the adaptive Day/Night cycle!
 	for i in range(_pulse_lights.size()):
 		var lt := _pulse_lights[i]
 		if not is_instance_valid(lt):
 			continue
 		var base_e := _pulse_light_bases[i]
-		lt.light_energy = base_e * (0.985 + 0.015 * sin(_time * 1.4 + float(i) * 1.5))
+		var tod_mul := float(lt.get_meta("tod_mul", 1.0))
+		lt.light_energy = base_e * tod_mul * (0.985 + 0.015 * sin(_time * 1.4 + float(i) * 1.5))
 
 	for pm in _pulse_materials:
 		var mat: StandardMaterial3D = pm["mat"]

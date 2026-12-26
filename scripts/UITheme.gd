@@ -33,6 +33,7 @@ const COL_CYAN_BOT := Color(0.04, 0.40, 0.76, 1.0)
 const COL_PINK_BTN := Color(0.98, 0.20, 0.68, 1.0)
 const COL_PINK_TOP := Color(1.0, 0.68, 0.90, 1.0)
 const COL_PINK_BOT := Color(0.62, 0.06, 0.38, 1.0)
+const UI_DAY_NIGHT_SHADER: Shader = preload("res://shaders/ui_day_night_backdrop.gdshader")
 
 static var _display_font: FontVariation = null
 static var _body_font: FontVariation = null
@@ -386,6 +387,10 @@ static func build_stadium_backdrop(parent: Control, dim_alpha: float = 0.0) -> D
 		bg_tex.texture = load("res://assets/ui/aaa/bg_stadium_aaa.png")
 	elif ResourceLoader.exists("res://assets/ui/bg_stadium.png"):
 		bg_tex.texture = load("res://assets/ui/bg_stadium.png")
+	var bg_mat := ShaderMaterial.new()
+	bg_mat.shader = UI_DAY_NIGHT_SHADER
+	bg_tex.material = bg_mat
+	apply_stadium_time_of_day(bg_mat)
 	parent.add_child(bg_tex)
 
 	# Controllable tint overlay: 0.0 on AAA Home screen (100% electric vivid stadium!), ~0.34 on sub-views
@@ -394,7 +399,15 @@ static func build_stadium_backdrop(parent: Control, dim_alpha: float = 0.0) -> D
 	tint.color = Color(0.06, 0.03, 0.18, clampf(dim_alpha, 0.0, 0.85))
 	tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(tint)
-	return {"bg": bg_tex, "tint": tint}
+	return {"bg": bg_tex, "tint": tint, "shader_mat": bg_mat}
+
+static func apply_stadium_time_of_day(bg_mat: ShaderMaterial) -> void:
+	if bg_mat == null:
+		return
+	var g := TimeOfDaySystem.sample_stadium_grade()
+	bg_mat.set_shader_parameter("day_boost", float(g["day_boost"]))
+	bg_mat.set_shader_parameter("sunset_amount", float(g["sunset_amount"]))
+	bg_mat.set_shader_parameter("night_amount", float(g["night_amount"]))
 
 static func build_theme() -> Theme:
 	if _cached_theme != null:

@@ -93,6 +93,14 @@ var _goal_camps_root: Node3D
 var _goal_camp_pulse_mats: Dictionary = {} # player_id -> Array[ShaderMaterial]
 var _tile_meshes: Dictionary = {} # Vector2i -> MeshInstance3D
 var _tile_base_mats: Array[ShaderMaterial] = []
+var _floating_board_mats: Array[ShaderMaterial] = []
+var _corner_emissive_mats: Array[Dictionary] = []
+var _arena_env: Environment
+var _arena_sky_mat: ProceduralSkyMaterial
+var _arena_rim_light: DirectionalLight3D
+var _sky_backdrop_mat: ShaderMaterial
+var _tod_btn: Button
+var _last_tod_icon: String = ""
 var _tile_depressed_state: Dictionary = {} # Vector2i -> bool
 var _tile_tweens: Dictionary = {} # Vector2i -> Tween
 var _last_emotes_char_id: String = ""
@@ -206,6 +214,7 @@ func _ready() -> void:
 	dialogue_director.bubble_requested.connect(_on_director_bubble_requested)
 	dialogue_director.bubble_ended.connect(_on_director_bubble_ended)
 	dialogue_director.silent_reaction_requested.connect(_on_director_silent_reaction)
+	TimeOfDaySystem.randomize_for_scene(-1)
 	_apply_arena_environment()
 	_init_containers()
 	_build_board_3d()
@@ -213,6 +222,7 @@ func _ready() -> void:
 	_build_ambient_motes()
 	_build_hud()
 	_build_pause_menu()
+	_apply_time_of_day_lighting()
 	if not GameState.settings_changed.is_connected(_on_runtime_settings_changed):
 		GameState.settings_changed.connect(_on_runtime_settings_changed)
 	if OnlineMultiplayer != null:
@@ -254,6 +264,8 @@ func _exit_tree() -> void:
 	_goal_camp_pulse_mats.clear()
 	_tile_meshes.clear()
 	_tile_base_mats.clear()
+	_floating_board_mats.clear()
+	_corner_emissive_mats.clear()
 	torch_flames.clear()
 	_ambient_motes.clear()
 	_decor_orbiters.clear()
@@ -334,6 +346,8 @@ func _apply_arena_environment() -> void:
 		env.volumetric_fog_enabled = false
 		env.fog_enabled = false
 		world_env.environment = env
+		_arena_env = env
+		_arena_sky_mat = sky_mat
 
 	# Subtle low-intensity ReflectionProbe for natural antique-bronze & crystal wall sheen (zero wet floor glare)
 	var existing_rp := get_node_or_null("ArenaReflectionProbe")
@@ -392,6 +406,8 @@ func _apply_arena_environment() -> void:
 	rim.light_energy = 0.08
 	rim.shadow_enabled = false
 	rim.look_at_from_position(Vector3(7.4, 6.2, 8.0), Vector3.ZERO, Vector3.UP)
+	_arena_rim_light = rim
+	_apply_time_of_day_lighting()
 
 func _get_board_theme_index() -> int:
 	var aid: String = ArenaCatalog.normalize_arena_id(str(_active_arena.get("id", "ciel_eternel")))
@@ -438,6 +454,9 @@ func _make_board_pbr_mat(col: Color, rough: float = 0.74, metal: float = 0.0, ha
 	sm.set_shader_parameter("grain_scale", grain)
 	sm.set_shader_parameter("relief_strength", 0.042)
 	sm.set_shader_parameter("emission_strength", emit)
+	if board_root != null:
+		sm.set_shader_parameter("board_inv_xform", board_root.global_transform.affine_inverse())
+	_floating_board_mats.append(sm)
 	return sm
 
 func _make_antique_bronze_mat(albedo: Color = Color(0.76, 0.58, 0.25), rough: float = 0.45, metal: float = 0.68) -> ShaderMaterial:
@@ -620,6 +639,8 @@ func _build_board_3d() -> void:
 	torch_flames.clear()
 	_decor_orbiters.clear()
 	_corner_lights.clear()
+	_floating_board_mats.clear()
+	_corner_emissive_mats.clear()
 	_rim_glow_mat = null
 
 	# Deep matte recessed mortar bed under the 9x9 stone slabs
@@ -650,12 +671,10 @@ func _build_board_3d() -> void:
 	board_root.add_child(under_mi_1)
 
 	var under_cornice := MeshInstance3D.new()
-	var under_style: String = str(arena.get("under_style", "standard"))
-	var cornice_span := (TILE_SPACING * 9.0 + 1.34) if under_style == "temple_beams" else (TILE_SPACING * 9.0 + 0.82)
-	var cornice_h := 0.50 if under_style == "temple_beams" else 0.34
-	under_cornice.mesh = _build_beveled_box_mesh(Vector3(cornice_span, cornice_h, cornice_span), 0.045)
+	var cornice_span := TILE_SPACING * 9.0 + 0.62
+	under_cornice.mesh = _build_beveled_box_mesh(Vector3(cornice_span, 0.24, cornice_span), 0.042)
 	under_cornice.material_override = deck_low_mat
-	under_cornice.position = Vector3(0, -0.96 if under_style == "temple_beams" else -0.84, 0)
+	under_cornice.position = Vector3(0, -0.78, 0)
 	board_root.add_child(under_cornice)
 
 	# 9x9 Honed Natural Veined Stone Slabs — warm cream travertine vs weathered mineral-veined slate!
@@ -742,10 +761,8 @@ func _build_board_3d() -> void:
 		Vector3(-half_span - 0.14, 0.0, half_span + 0.14),
 		Vector3(half_span + 0.14, 0.0, half_span + 0.14),
 	]
-	var col_shaft_mesh := _build_beveled_box_mesh(Vector3(0.86, 7.4, 0.86), 0.048)
-	var col_cap_hi_mesh := _build_beveled_box_mesh(Vector3(0.98, 0.24, 0.98), 0.038)
-	var col_cap_lo_mesh := _build_beveled_box_mesh(Vector3(0.92, 0.22, 0.92), 0.034)
-	var col_band_mesh := _build_beveled_box_mesh(Vector3(0.92, 0.20, 0.92), 0.030)
+	var col_cap_hi_mesh := _build_beveled_box_mesh(Vector3(0.96, 0.28, 0.96), 0.038)
+	var col_cap_lo_mesh := _build_beveled_box_mesh(Vector3(0.84, 0.20, 0.84), 0.032)
 
 	var flame_halo_mat := StandardMaterial3D.new()
 	flame_halo_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -759,60 +776,14 @@ func _build_board_3d() -> void:
 	shoji_glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	shoji_glow_mat.albedo_color = Color(1.24, 0.92, 0.40, 1.0)
 
-	# Bespoke Under-Deck Classical Marble Colonnade (La Concorde) or Redwood Temple Struts (Sanctuaire Sakura)
-	if under_style == "colonnade":
-		var cyl_col_m := CylinderMesh.new()
-		cyl_col_m.top_radius = 0.24
-		cyl_col_m.bottom_radius = 0.27
-		cyl_col_m.height = 1.65
-		cyl_col_m.radial_segments = 16
-		var doric_cap_m := _build_beveled_box_mesh(Vector3(0.62, 0.14, 0.62), 0.024)
-		var stylo_m := _build_beveled_box_mesh(Vector3(1.96, 0.22, 0.72), 0.032)
-		for z_s in [-1.0, 1.0]:
-			var z_pos := float(z_s) * (half_span - 0.42)
-			for grp_x in [-2.35, 2.35]:
-				var stylo := MeshInstance3D.new()
-				stylo.mesh = stylo_m
-				stylo.material_override = deck_low_mat
-				stylo.position = Vector3(float(grp_x), -2.52, z_pos)
-				board_root.add_child(stylo)
-				for sub_x in [-0.62, 0.62]:
-					var cx := float(grp_x) + float(sub_x)
-					var c_shaft := MeshInstance3D.new()
-					c_shaft.mesh = cyl_col_m
-					c_shaft.material_override = pillar_mat
-					c_shaft.position = Vector3(cx, -1.62, z_pos)
-					board_root.add_child(c_shaft)
-					for cy in [-0.82, -2.38]:
-						var dcap := MeshInstance3D.new()
-						dcap.mesh = doric_cap_m
-						dcap.material_override = pillar_dark_mat
-						dcap.position = Vector3(cx, float(cy), z_pos)
-						board_root.add_child(dcap)
-	elif under_style == "temple_beams":
-		var strut_m := _build_beveled_box_mesh(Vector3(0.24, 0.46, 0.26), 0.022)
-		for side_s in [-1.0, 1.0]:
-			var edge_d := float(side_s) * (half_span - 0.10)
-			for lat_p in [-3.15, -1.05, 1.05, 3.15]:
-				var st_fb := MeshInstance3D.new()
-				st_fb.mesh = strut_m
-				st_fb.material_override = deck_mat
-				st_fb.position = Vector3(float(lat_p), -0.66, edge_d)
-				board_root.add_child(st_fb)
-				var st_lr := MeshInstance3D.new()
-				st_lr.mesh = strut_m
-				st_lr.material_override = deck_mat
-				st_lr.position = Vector3(edge_d, -0.66, float(lat_p))
-				board_root.add_child(st_lr)
-
-	var neck_disc_m := CylinderMesh.new()
-	neck_disc_m.top_radius = 0.15
-	neck_disc_m.bottom_radius = 0.15
-	neck_disc_m.height = 0.045
-	neck_disc_m.radial_segments = 16
+	# Register corner emissives so braziers, street lamps, pagoda lanterns & armillary orbs glow warmly at Dusk/Night!
+	_corner_emissive_mats.append({"mat": flame_outer_mat, "base": flame_outer_mat.albedo_color, "alpha_boost": 0.08})
+	_corner_emissive_mats.append({"mat": flame_core_mat, "base": flame_core_mat.albedo_color, "alpha_boost": 0.04})
+	_corner_emissive_mats.append({"mat": flame_halo_mat, "base": flame_halo_mat.albedo_color, "alpha_boost": 0.22})
+	_corner_emissive_mats.append({"mat": shoji_glow_mat, "base": shoji_glow_mat.albedo_color, "alpha_boost": 0.0})
 
 	for cpos in corners:
-		# 1. Architectural Carved Stone Support Column descending beneath each corner!
+		# 1. Clean Floating Corner Base Cap (NO long legs descending beneath the plateau!)
 		var cap_hi := MeshInstance3D.new()
 		cap_hi.mesh = col_cap_hi_mesh
 		cap_hi.material_override = pillar_mat
@@ -824,62 +795,6 @@ func _build_board_3d() -> void:
 		cap_lo.material_override = pillar_dark_mat
 		cap_lo.position = cpos + Vector3(0, -0.45, 0)
 		board_root.add_child(cap_lo)
-
-		var shaft := MeshInstance3D.new()
-		shaft.mesh = col_shaft_mesh
-		shaft.material_override = pillar_mat
-		shaft.position = cpos + Vector3(0, -4.22, 0)
-		board_root.add_child(shaft)
-
-		for by in [-2.15, -3.55]:
-			var band := MeshInstance3D.new()
-			band.mesh = col_band_mesh
-			band.material_override = pillar_dark_mat
-			band.position = cpos + Vector3(0, float(by), 0)
-			board_root.add_child(band)
-
-		# Prominent engraved dark-bronze & antique-gold runic inset plaques on front (+Z/-Z) and outer (+X/-X) column faces
-		var sx_sign := 1.0 if cpos.x > 0.0 else -1.0
-		var sz_sign := 1.0 if cpos.z > 0.0 else -1.0
-		for face_dir in [Vector3(0, 0, sz_sign), Vector3(sx_sign, 0, 0)]:
-			if under_style in ["colonnade", "temple_beams"]:
-				var med_disc := MeshInstance3D.new()
-				med_disc.mesh = neck_disc_m
-				med_disc.material_override = bronze_mat
-				med_disc.position = cpos + Vector3(0, -0.45, 0) + face_dir * 0.455
-				if absf(face_dir.x) > 0.5:
-					med_disc.rotation_degrees = Vector3(0.0, 0.0, 90.0)
-				else:
-					med_disc.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-				board_root.add_child(med_disc)
-
-			var plaque_holder := Node3D.new()
-			plaque_holder.position = cpos + Vector3(0, -1.32, 0) + face_dir * 0.425
-			if absf(face_dir.x) > 0.5:
-				plaque_holder.rotation_degrees.y = 90.0 if face_dir.x > 0.0 else -90.0
-			elif face_dir.z < 0.0:
-				plaque_holder.rotation_degrees.y = 180.0
-			board_root.add_child(plaque_holder)
-
-			var p_frame := MeshInstance3D.new()
-			p_frame.mesh = _build_beveled_box_mesh(Vector3(0.46, 1.38, 0.052), 0.016)
-			p_frame.material_override = bronze_mat
-			plaque_holder.add_child(p_frame)
-
-			var p_back := MeshInstance3D.new()
-			p_back.mesh = BoxMesh.new()
-			(p_back.mesh as BoxMesh).size = Vector3(0.34, 1.24, 0.060)
-			p_back.material_override = dark_bronze_mat
-			plaque_holder.add_child(p_back)
-
-			for ry in [-0.42, -0.21, 0.0, 0.21, 0.42]:
-				var rune := MeshInstance3D.new()
-				rune.mesh = BoxMesh.new()
-				(rune.mesh as BoxMesh).size = Vector3(0.20, 0.068, 0.072)
-				rune.material_override = rune_gold_mat
-				rune.position = Vector3(0.0, float(ry), 0.0)
-				rune.rotation_degrees.z = 26.0 if int(roundf(float(ry) * 100.0)) % 2 == 0 else -26.0
-				plaque_holder.add_child(rune)
 
 		# 2. Square Carved Stone Corner Capital Plinth + Recessed Stone Seat
 		var plinth := MeshInstance3D.new()
@@ -1294,16 +1209,18 @@ func _build_board_3d() -> void:
 		var light := OmniLight3D.new()
 		light.light_color = arena["corner_light_color"]
 		light.light_energy = clampf(float(arena["corner_light_energy"]), 0.30, 0.52)
-		light.omni_range = 3.8
+		light.set_meta("base_energy", light.light_energy)
+		light.set_meta("tod_mul", 1.0)
+		light.omni_range = 3.9
 		light.position = cpos + Vector3(0, 1.18, 0)
 		board_root.add_child(light)
 		_corner_lights.append(light)
 
 	_build_arena_decor_3d(half_span, arena)
 
-	# Frame camera so the 9x9 board, 4 corner braziers, front stone columns & surrounding world islands breathe harmoniously!
-	_cam_base_pos = Vector3(0.0, 18.6, 14.1)
-	_cam_base_look = Vector3(0.0, -0.42, 0.74)
+	# Frame camera so the legless floating 9x9 plateau hovers gracefully over the surrounding DoF world!
+	_cam_base_pos = Vector3(0.0, 18.2, 13.7)
+	_cam_base_look = Vector3(0.0, -0.18, 0.42)
 	camera.position = _cam_base_pos
 	camera.fov = 38.0
 	camera.look_at(_cam_base_look, Vector3.UP)
@@ -1338,6 +1255,7 @@ func _build_sky_backdrop_3d() -> void:
 	mat.set_shader_parameter("uv_scale", _active_arena.get("backdrop_uv_scale", Vector2.ONE))
 	mat.set_shader_parameter("uv_offset", _active_arena.get("backdrop_uv_offset", Vector2.ZERO))
 
+	_sky_backdrop_mat = mat
 	_sky_backdrop_quad = MeshInstance3D.new()
 	_sky_backdrop_quad.name = "SkyBackdropQuad"
 	_sky_backdrop_quad.mesh = quad
@@ -1347,6 +1265,7 @@ func _build_sky_backdrop_3d() -> void:
 	camera.add_child(_sky_backdrop_quad)
 	_sky_backdrop_last_vp = Vector2.ZERO
 	_update_sky_backdrop_scale()
+	_apply_time_of_day_lighting()
 
 func _update_sky_backdrop_scale() -> void:
 	if _sky_backdrop_quad == null:
@@ -2216,7 +2135,7 @@ func _trigger_camera_shake(strength: float = 0.22, duration: float = 0.26) -> vo
 	_cam_shake_time = duration
 
 func _trigger_cam_focus(world_pos: Vector3, strength: float = 0.28, duration: float = 0.56) -> void:
-	_cam_focus_world = world_pos
+	_cam_focus_world = board_root.to_global(world_pos) if board_root != null else world_pos
 	_cam_focus_strength = clampf(strength, 0.0, 0.42)
 	_cam_focus_duration = maxf(0.20, duration)
 	_cam_focus_timer = _cam_focus_duration
@@ -2229,9 +2148,100 @@ func _trigger_hitstop(duration_sec: float = 0.042) -> void:
 	if is_inside_tree():
 		Engine.time_scale = 1.0
 
+func _cycle_time_of_day_manual() -> void:
+	AudioManager.play_sfx("click")
+	var w := TimeOfDaySystem.step_next_phase()
+	_apply_time_of_day_lighting()
+	_show_toast("%s Ambiance : %s" % [str(w["icon"]), str(w["label"])], Color(0.98, 0.86, 0.42) if str(w["name"]) != "night" else Color(0.56, 0.78, 1.0))
+
+func _apply_time_of_day_lighting() -> void:
+	if _active_arena.is_empty():
+		return
+	var aid: String = str(_active_arena.get("id", "ciel_eternel"))
+	var tod := TimeOfDaySystem.sample_arena_lighting(
+		aid,
+		_active_arena.get("dir_light_color", Color.WHITE),
+		float(_active_arena.get("dir_light_energy", 1.38)),
+		_active_arena.get("ambient_color", Color(0.92, 0.90, 0.86)),
+		float(_active_arena.get("ambient_energy", 0.44))
+	)
+	var w: Dictionary = tod["weights"]
+
+	if dir_light != null:
+		dir_light.light_color = tod["dir_color"]
+		dir_light.light_energy = float(tod["dir_energy"])
+		dir_light.look_at_from_position(tod["dir_pos"], Vector3.ZERO, Vector3.UP)
+
+	if _arena_sky_mat != null:
+		_arena_sky_mat.sky_top_color = tod["sky_top"]
+		_arena_sky_mat.sky_horizon_color = tod["sky_horizon"]
+	if _arena_env != null:
+		_arena_env.ambient_light_energy = float(tod["ambient_energy"])
+		_arena_env.tonemap_exposure = float(tod["exposure"])
+	if _arena_rim_light != null:
+		_arena_rim_light.light_color = tod["rim_color"]
+		_arena_rim_light.light_energy = float(tod["rim_energy"])
+
+	# Adaptive corner firelights, street lamps, pagoda lanterns & armillary orbs blaze brightly at night!
+	var c_mul: float = float(tod["corner_energy_mul"])
+	var c_rng: float = float(tod["corner_range"])
+	for lt in _corner_lights:
+		if is_instance_valid(lt):
+			lt.set_meta("tod_mul", c_mul)
+			lt.omni_range = c_rng
+			var base_e := float(lt.get_meta("base_energy", 0.44))
+			lt.light_energy = base_e * c_mul
+
+	var f_br: float = float(tod["flame_brightness"])
+	var n_amt: float = float(w["night"])
+	for em_rec in _corner_emissive_mats:
+		var m: StandardMaterial3D = em_rec["mat"]
+		if m != null:
+			var bc: Color = em_rec["base"]
+			var ab: float = float(em_rec["alpha_boost"])
+			m.albedo_color = Color(bc.r * f_br, bc.g * f_br, bc.b * f_br, clampf(bc.a + ab * n_amt, 0.0, 1.0))
+
+	# Adaptive world backdrop Day-for-Night & Golden-Hour shader grading
+	if _sky_backdrop_mat != null:
+		_sky_backdrop_mat.set_shader_parameter("night_amount", float(tod["bg_night"]))
+		_sky_backdrop_mat.set_shader_parameter("sunset_amount", float(tod["bg_sunset"]))
+		_sky_backdrop_mat.set_shader_parameter("star_strength", float(tod["bg_stars"]))
+		_sky_backdrop_mat.set_shader_parameter("warm_light_boost", float(tod["bg_warm_boost"]))
+
+	# Gently lift goal-camp arrow strips at night so target camps remain effortlessly readable!
+	var n_emit: float = float(tod["night_emissive_boost"])
+	for pid_k in _goal_camp_pulse_mats:
+		for gm in (_goal_camp_pulse_mats[pid_k] as Array):
+			if gm is ShaderMaterial:
+				(gm as ShaderMaterial).set_shader_parameter("emission_strength", 0.08 + n_emit)
+
+	# Keep HUD Day/Night pill icon synchronized
+	if _tod_btn != null and is_instance_valid(_tod_btn):
+		var icon_s: String = str(w["icon"])
+		if icon_s != _last_tod_icon:
+			_last_tod_icon = icon_s
+			_tod_btn.text = icon_s
+			_tod_btn.tooltip_text = "Cycle Jour/Nuit : %s (cliquer pour changer)" % str(w["label"])
+
 func _process(delta: float) -> void:
 	anim_time += delta
 	_update_sky_backdrop_scale()
+
+	# Smooth organic random Day / Golden Sunset / Moonlit Night cycle
+	TimeOfDaySystem.advance(delta)
+	_apply_time_of_day_lighting()
+
+	# Gentle enchanting floating levitation on the arena plateau (textures locked via board_inv_xform -> ZERO shimmer!)
+	if board_root != null:
+		var fl_y := sin(anim_time * 0.90) * 0.145 + sin(anim_time * 0.45) * 0.032
+		var fl_rx := sin(anim_time * 0.62) * 0.48
+		var fl_rz := cos(anim_time * 0.51) * 0.56
+		board_root.position.y = fl_y
+		board_root.rotation_degrees = Vector3(fl_rx, 0.0, fl_rz)
+		var inv_board := board_root.global_transform.affine_inverse()
+		for bm in _floating_board_mats:
+			if bm != null:
+				bm.set_shader_parameter("board_inv_xform", inv_board)
 
 	# Rock-solid static camera when idle -> eliminates shadow-cascade swimming, bevel crawl & arena shimmer!
 	# Only updates transform during active cinematic focus zoom or impact shake, then snaps cleanly to base.
@@ -2502,12 +2512,16 @@ func _unhandled_input(event: InputEvent) -> void:
 func _screen_to_board_point(screen_pos: Vector2) -> Dictionary:
 	var ray_origin := camera.project_ray_origin(screen_pos)
 	var ray_dir := camera.project_ray_normal(screen_pos)
-	if absf(ray_dir.y) < 0.0001:
+	# Transform ray into floating board_root local space so tile & wall picking stays 100% pixel-exact!
+	var inv_xf := board_root.global_transform.affine_inverse() if board_root != null else Transform3D.IDENTITY
+	var local_origin := inv_xf * ray_origin
+	var local_dir := (inv_xf.basis * ray_dir).normalized()
+	if absf(local_dir.y) < 0.0001:
 		return {"hit": false}
-	var t := (0.11 - ray_origin.y) / ray_dir.y
+	var t := (0.11 - local_origin.y) / local_dir.y
 	if t <= 0.0:
 		return {"hit": false}
-	var pt := ray_origin + ray_dir * t
+	var pt := local_origin + local_dir * t
 	return {"hit": true, "point": pt}
 
 func _show_wall_preview_at_key(wx: int, wy: int) -> void:
@@ -5392,7 +5406,13 @@ func _build_hud() -> void:
 	timer_bar.add_theme_stylebox_override("fill", t_fill)
 	tv.add_child(timer_bar)
 
-	# 3 Matte Frosted Dark-Slate Circular Utility Buttons (Chat/Emotes, Pause, Settings/Options)
+	# 4 Matte Frosted Dark-Slate Circular Utility Buttons (Day/Night Cycle, Chat/Emotes, Pause, Settings/Options)
+	var tod_w := TimeOfDaySystem.get_phase_weights()
+	_tod_btn = _make_hud_circle_btn(str(tod_w["icon"]), 46, _cycle_time_of_day_manual)
+	_tod_btn.tooltip_text = "Cycle Jour/Nuit : %s (cliquer pour changer)" % str(tod_w["label"])
+	_last_tod_icon = str(tod_w["icon"])
+	top_bar.add_child(_tod_btn)
+
 	var chat_btn := _make_hud_circle_btn("💬", 46, func():
 		AudioManager.play_sfx("click")
 		_rebuild_emotes_popup()
@@ -6503,7 +6523,8 @@ func _position_speech_bubble() -> void:
 	var anchor_pos: Vector3 = pawn_nodes[speaking_player_id].global_position
 	if not _is_pawn_visible_to_viewer(speaking_player_id) and speaking_player_id < logic.players.size():
 		# Anchor above last-known smoke cloud position so speech bubble NEVER leaks a hidden ninja's secret location!
-		anchor_pos = grid_to_world(logic.players[speaking_player_id].get("stealth_last_known_pos", Vector2i(4, 4)))
+		var local_smoke := grid_to_world(logic.players[speaking_player_id].get("stealth_last_known_pos", Vector2i(4, 4)))
+		anchor_pos = board_root.to_global(local_smoke) if board_root != null else local_smoke
 	var wpos: Vector3 = anchor_pos + Vector3(0, 1.42 + bob, 0)
 	var head_screen := camera.unproject_position(wpos)
 	speech_bubble.update_head_anchor(head_screen, vp_size)
