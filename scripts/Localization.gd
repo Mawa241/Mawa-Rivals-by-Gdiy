@@ -105,6 +105,15 @@ const STRINGS: Dictionary = {
 	"mod_arene_galactique": {"Français": "🪐 Portails Liés : téléportation instantanée !", "English": "🪐 Linked Portals: instant warp across board!", "Español": "🪐 Portales Enlazados: ¡teletransporte instantáneo!"},
 	"mod_la_concorde": {"Français": "🏛 Sceau de la Concorde : +1 bond & +1 Mur bonus !", "English": "🏛 Concord Seal: +1 dash & +1 bonus Wall!", "Español": "🏛 Sello de la Concordia: ¡+1 salto y +1 Muro extra!"},
 	"mod_sanctuaire_sakura": {"Français": "🌸 Souffle Sakura : bond pétales + cadeau mystère !", "English": "🌸 Sakura Breeze: petal dash + mystery gift!", "Español": "🌸 Brisa Sakura: ¡salto de pétalos + regalo!"},
+	"mod_machu_picchu": {"Français": "⛰ Élan des Andes : +1 bond vers ton camp !", "English": "⛰ Andean Surge: +1 dash toward goal!", "Español": "⛰ Impulso Andino: ¡+1 salto hacia tu meta!"},
+	"mod_pyramides_gizeh": {"Français": "🏜 Sceau du Pharaon : +1 Mur doré & avancée !", "English": "🏜 Pharaoh's Seal: +1 gold Wall & dash!", "Español": "🏜 Sello del Faraón: ¡+1 Muro dorado y avance!"},
+	"mod_grande_muraille": {"Français": "🏯 Bastion du Dragon : +1 Mur fortifié gratuit !", "English": "🏯 Dragon Bastion: +1 free fortress Wall!", "Español": "🏯 Bastión del Dragón: ¡+1 Muro gratis!"},
+	"mod_taj_mahal": {"Français": "🕌 Bassin du Taj : glissade royale + cadeau !", "English": "🕌 Taj Pool: royal glide + mystery gift!", "Español": "🕌 Estanque del Taj: ¡deslizamiento + regalo!"},
+	"mod_paris_eiffel": {"Français": "🗼 Éclat de Paris : +1 bond lumineux !", "English": "🗼 Paris Spark: +1 radiant dash!", "Español": "🗼 Destello de París: ¡+1 salto luminoso!"},
+	"mod_colisee_rome": {"Français": "🏟 Charge du Colisée : +1 bond & +1 Mur !", "English": "🏟 Colosseum Charge: +1 dash & +1 Wall!", "Español": "🏟 Carga del Coliseo: ¡+1 salto y +1 Muro!"},
+	"mod_canyon_petra": {"Français": "🏺 Source de Pétra : rebond oasis + cadeau !", "English": "🏺 Petra Oasis: spring bounce + gift!", "Español": "🏺 Oasis de Petra: ¡salto + regalo!"},
+	"mod_cite_steampunk": {"Français": "⚙ Poussée Vapeur : propulsion +1 case !", "English": "⚙ Steam Boost: +1 tile steam dash!", "Español": "⚙ Impulso Vapor: ¡propulsión +1 casilla!"},
+	"mod_observatoire_celeste": {"Français": "🔭 Portails Astraux : téléportation céleste !", "English": "🔭 Astral Portals: celestial warp!", "Español": "🔭 Portales Astrales: ¡teletransporte celeste!"},
 }
 
 static func get_lang() -> String:

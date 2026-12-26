@@ -27,6 +27,15 @@ const ARENA_BGM_PATHS: Dictionary = {
 	"arene_galactique": "res://assets/audio/bgm_arene_galactique.ogg",
 	"la_concorde": "res://assets/audio/bgm_ciel_eternel.ogg",
 	"sanctuaire_sakura": "res://assets/audio/bgm_jungle_royale.ogg",
+	"machu_picchu": "res://assets/audio/bgm_jungle_royale.ogg",
+	"pyramides_gizeh": "res://assets/audio/bgm_ciel_eternel.ogg",
+	"grande_muraille": "res://assets/audio/bgm_ciel_eternel.ogg",
+	"taj_mahal": "res://assets/audio/bgm_ciel_eternel.ogg",
+	"paris_eiffel": "res://assets/audio/bgm_ciel_eternel.ogg",
+	"colisee_rome": "res://assets/audio/bgm_ciel_eternel.ogg",
+	"canyon_petra": "res://assets/audio/bgm_jungle_royale.ogg",
+	"cite_steampunk": "res://assets/audio/bgm_neo_metropolis.ogg",
+	"observatoire_celeste": "res://assets/audio/bgm_arene_galactique.ogg",
 }
 
 const SFX_PATHS: Dictionary = {

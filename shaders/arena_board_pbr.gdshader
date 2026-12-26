@@ -199,11 +199,41 @@ void fragment() {
 			col = mix(col, min(col * 1.10 + vec3(0.03), vec3(0.97)), corner_wear * 0.30);
 			rough = clamp(rough - 0.04, 0.58, 0.82);
 			metal = 0.0;
-		} else {
+		} else if (board_theme == 7) {
 			// SANCTUAIRE SAKURA: Kyoto Zen Dressed Temple Stone & Lacquered Redwood (warm matte stone patina)
 			col = mix(col, min(col * 1.09 + vec3(0.025), vec3(0.96)), corner_wear * 0.32);
 			rough = clamp(rough + 0.04, 0.66, 0.88);
 			metal = 0.0;
+		} else if (board_theme == 8) {
+			// GIZEH & PÉTRA: Sun-baked carved desert sandstone & rose-ochre patina (warm matte mineral stone)
+			col = mix(col, min(col * 1.12 + vec3(0.035, 0.025, 0.01), vec3(0.96)), corner_wear * 0.42);
+			col = mix(col, vein_color.rgb, inset_groove * 0.22);
+			rough = clamp(rough + 0.06, 0.70, 0.90);
+			metal = 0.0;
+		} else if (board_theme == 9) {
+			// PARIS LUMIÈRE: Haussmannian cream limestone & dark Parisian slate with antique-brass inset hairline
+			col = mix(col, theme_accent.rgb * 0.88, inset_groove * 0.18);
+			col = mix(col, min(col * 1.09 + vec3(0.02), vec3(0.96)), corner_wear * 0.28);
+			rough = clamp(rough - 0.02, 0.60, 0.84);
+			metal = 0.04;
+		} else if (board_theme == 10) {
+			// CITÉ STEAMPUNK: Weathered Victorian brass-plate & dark riveted cast iron (4 crisp corner rivets!)
+			vec2 rivet_d = abs(norm_xz - vec2(0.74, 0.74));
+			float fw_rv = max(fwidth(length(rivet_d)), 0.012);
+			float rivet = (1.0 - smoothstep(0.036, 0.036 + fw_rv * 1.8, length(rivet_d))) * is_top;
+			col = mix(col, col * 1.24 + vec3(0.05, 0.04, 0.02), rivet * 0.58);
+			col = mix(col, col * 0.78, inset_groove * 0.32);
+			metal = clamp(0.22 + rivet * 0.10, 0.0, 0.32);
+			rough = clamp(0.56 + (macro_n - 0.5) * 0.10, 0.52, 0.78);
+		} else {
+			// OBSERVATOIRE CÉLESTE (theme 11): Honed midnight celestial slate with subtle gold-brass astronomical seams
+			col = mix(col, theme_accent.rgb * 0.86, inset_groove * 0.20);
+			float star_h = hash21(floor(wp.xz * 7.5));
+			float star_d = length(fract(wp.xz * 7.5) - vec2(0.5));
+			float star_dot = (1.0 - smoothstep(0.05, 0.14, star_d)) * step(0.92, star_h) * nyquist_fade(fw_w, 6.0) * is_top;
+			col = mix(col, vec3(0.96, 0.88, 0.66), star_dot * 0.55);
+			rough = clamp(rough - 0.04, 0.56, 0.82);
+			metal = 0.08;
 		}
 
 		col *= 1.0 - inset_groove * 0.16;

@@ -10,8 +10,13 @@ render_mode blend_mix, depth_draw_opaque, cull_back;
 //   3 = Faceted Glacial Sapphire Ice (Royaume Glacé — Mur Glace)
 //   4 = Weathered Vertical Timber Planks (Jungle Royale — Mur Jungle)
 //   5 = Translucent Hexagonal Forcefield (Arène Galactique — Mur Force)
-//   6 = Honed Carrara Veined Marble (La Concorde — Mur Marbre)
+//   6 = Honed Carrara Veined Marble (La Concorde / Taj Mahal — Mur Marbre)
 //   7 = Natural Segmented Bamboo Grain (Sanctuaire Sakura — Mur Bambou)
+//   8 = Weathered Mossy Ancient Dry-Stone Masonry (Machu Picchu — Mur Pierre)
+//   9 = Carved Desert Sandstone & Geometric Relief (Gizeh / Pétra — Mur Antique / Désert)
+//  10 = Fortified Great Wall Terracotta/Granite Bricks (Grande Muraille — Mur Brique)
+//  11 = Riveted Dark Wrought-Iron & Brushed Steel Panel (Paris / Steampunk — Mur Métal)
+//  12 = Monumental Dressed Roman Travertine Ashlar (Colisée de Rome — Mur Classique)
 // ==============================================================================
 
 uniform int wall_style = 0;
@@ -227,7 +232,7 @@ void fragment() {
 		col = mix(col, accent_color.rgb, vein_fine * 0.16);
 		rough = clamp(0.60 + (macro_n - 0.5) * 0.08, 0.54, 0.78);
 		spec = 0.20;
-	} else {
+	} else if (wall_style == 7) {
 		// MUR BAMBOU (style 7) — Natural Vertical Bamboo Culms with Organic Fiber & Node Shading (Sheet 2 — Sanctuaire Sakura)
 		float n_fib = vnoise2(vec2(p.x * 28.0, p.y * 3.5));
 		float node_y = abs(fract((face_uv.y + 0.32) * 4.2) - 0.5);
@@ -236,6 +241,92 @@ void fragment() {
 		col = mix(primary_color.rgb, secondary_color.rgb, (n_fib - 0.5) * 0.24 + node_band * 0.62);
 		ao = 1.0 - node_band * 0.22;
 		rough = clamp(0.64 + node_band * 0.14, 0.56, 0.84);
+	} else if (wall_style == 8) {
+		// MUR PIERRE (style 8 — Sheet 1) — Weathered Ancient Dry-Stone Blocks with Emerald Moss Crevices (Machu Picchu)
+		vec2 grid = vec2(face_uv.x * 3.1, (face_uv.y + 0.32) * 6.0);
+		float row = floor(grid.y);
+		grid.x += mod(row, 2.0) * 0.45 + hash21(vec2(row, seed_offset)) * 0.25;
+		vec2 cell = floor(grid);
+		vec2 fl = fract(grid);
+		float rnd = hash21(cell + vec2(seed_offset * 5.0));
+		float n_rock = vnoise2(p * 8.0);
+		vec2 ed = min(fl, 1.0 - fl);
+		float fw_x = max(fwidth(grid.x), 0.02);
+		float fw_y = max(fwidth(grid.y), 0.02);
+		float mortar = clamp(max(1.0 - smoothstep(0.045, 0.045 + fw_x * 1.6, ed.x), 1.0 - smoothstep(0.065, 0.065 + fw_y * 1.6, ed.y)), 0.0, 1.0);
+		float top_moss = smoothstep(0.10, 0.26, face_uv.y) * smoothstep(0.35, 0.72, vnoise2(p * 4.5));
+		vec3 stone_c = mix(primary_color.rgb * (0.86 + rnd * 0.24), secondary_color.rgb, mortar * 0.88);
+		stone_c *= 0.92 + (n_rock - 0.5) * 0.16;
+		col = mix(stone_c, accent_color.rgb, clamp(top_moss * 0.78 + mortar * 0.25 * step(0.45, n_rock), 0.0, 0.85));
+		ao = 1.0 - mortar * 0.36;
+		rough = clamp(0.80 + mortar * 0.10, 0.70, 0.94);
+	} else if (wall_style == 9) {
+		// MUR ANTIQUE / DÉSERT (style 9 — Sheets 1 & 2) — Carved Golden/Rose Sandstone & Geometric Labyrinth Relief (Gizeh / Pétra)
+		vec2 cp = vec2(abs(face_uv.x), face_uv.y);
+		float n_sand = vnoise2(p * 5.5) * 0.6 + vnoise2(p * 14.0) * 0.4;
+		float fw_s = clamp(fw * 1.3, 0.010, 0.022);
+		// Carved recessed rectangular meander bands on front/back faces
+		float frame_outer = min(abs(cp.x - 0.78), abs(abs(cp.y) - 0.21));
+		float frame_inner = min(abs(cp.x - 0.44), abs(abs(cp.y) - 0.11));
+		float groove = 0.0;
+		if (abs(v_obj_norm.y) < 0.70) {
+			float g1 = (1.0 - smoothstep(0.016, 0.016 + fw_s * 1.6, frame_outer)) * step(cp.x, 0.80) * step(abs(cp.y), 0.23);
+			float g2 = (1.0 - smoothstep(0.014, 0.014 + fw_s * 1.6, frame_inner)) * step(cp.x, 0.46) * step(abs(cp.y), 0.13);
+			groove = clamp(max(g1, g2), 0.0, 1.0);
+		}
+		float strata = sin(face_uv.y * 24.0 + n_sand * 2.2) * 0.5 + 0.5;
+		col = mix(primary_color.rgb, secondary_color.rgb, strata * 0.24 + (n_sand - 0.5) * 0.20);
+		col = mix(col, secondary_color.rgb * 0.62, groove * 0.78);
+		col = mix(col, accent_color.rgb, groove * 0.16);
+		ao = 1.0 - groove * 0.34;
+		rough = clamp(0.78 + (n_sand - 0.5) * 0.10, 0.68, 0.92);
+	} else if (wall_style == 10) {
+		// MUR BRIQUE (style 10 — Sheet 1) — Fortified Running-Bond Masonry Bricks (Grande Muraille)
+		vec2 grid = vec2(face_uv.x * 3.8, (face_uv.y + 0.30) * 7.8);
+		float row = floor(grid.y);
+		grid.x += mod(row, 2.0) * 0.5;
+		vec2 cell = floor(grid);
+		vec2 fl = fract(grid);
+		float brnd = hash21(cell + vec2(seed_offset * 9.0));
+		float n_clay = vnoise2(p * 9.0);
+		vec2 ed = min(fl, 1.0 - fl);
+		float fw_x = max(fwidth(grid.x), 0.02);
+		float fw_y = max(fwidth(grid.y), 0.02);
+		float mortar = clamp(max(1.0 - smoothstep(0.036, 0.036 + fw_x * 1.6, ed.x), 1.0 - smoothstep(0.065, 0.065 + fw_y * 1.6, ed.y)), 0.0, 1.0);
+		vec3 brick_c = mix(primary_color.rgb, accent_color.rgb, brnd * 0.35);
+		brick_c *= 0.90 + (n_clay - 0.5) * 0.16;
+		col = mix(brick_c, secondary_color.rgb, mortar * 0.88);
+		ao = 1.0 - mortar * 0.34;
+		rough = clamp(0.80 + mortar * 0.08, 0.70, 0.92);
+	} else if (wall_style == 11) {
+		// MUR MÉTAL / INDUSTRIEL (style 11 — Sheet 1) — Brushed Steel-Blue Plate + Crisp Panel Seams (Paris / Steampunk)
+		float n_brush = vnoise2(vec2(p.x * 20.0, p.y * 5.0));
+		float fw_m = clamp(fw * 1.3, 0.010, 0.022);
+		vec2 cp = vec2(abs(face_uv.x), abs(face_uv.y));
+		float border_seam = min(abs(cp.x - 0.78), abs(cp.y - 0.21));
+		float seam = (1.0 - smoothstep(0.012, 0.012 + fw_m * 1.5, border_seam)) * step(abs(v_obj_norm.y), 0.70);
+		col = mix(primary_color.rgb, secondary_color.rgb, (n_brush - 0.5) * 0.22 + seam * 0.55);
+		metal = 0.34;
+		rough = clamp(0.48 + (n_brush - 0.5) * 0.10 + seam * 0.16, 0.42, 0.72);
+		spec = 0.24;
+		ao = 1.0 - seam * 0.26;
+	} else {
+		// MUR CLASSIQUE / ROMAIN (style 12 — Sheet 1) — Monumental Dressed Roman Travertine Large Ashlar Slabs (Colisée de Rome)
+		vec2 grid = vec2(face_uv.x * 1.85, (face_uv.y + 0.30) * 3.8);
+		float row = floor(grid.y);
+		grid.x += mod(row, 2.0) * 0.5;
+		vec2 cell = floor(grid);
+		vec2 fl = fract(grid);
+		float rnd = hash21(cell + vec2(seed_offset * 4.0));
+		float n_trav = vnoise2(p * 6.0) * 0.6 + vnoise2(vec2(p.x * 16.0, p.y * 4.0)) * 0.4;
+		vec2 ed = min(fl, 1.0 - fl);
+		float fw_x = max(fwidth(grid.x), 0.018);
+		float fw_y = max(fwidth(grid.y), 0.018);
+		float mortar = clamp(max(1.0 - smoothstep(0.024, 0.024 + fw_x * 1.6, ed.x), 1.0 - smoothstep(0.040, 0.040 + fw_y * 1.6, ed.y)), 0.0, 1.0);
+		col = mix(primary_color.rgb * (0.93 + rnd * 0.12), secondary_color.rgb, mortar * 0.80);
+		col *= 0.95 + (n_trav - 0.5) * 0.10;
+		ao = 1.0 - mortar * 0.28;
+		rough = clamp(0.72 + mortar * 0.12, 0.64, 0.88);
 	}
 
 	// Grounded vertical contact darkening near base plinth + gentle top-edge highlight

@@ -410,6 +410,16 @@ func _get_board_theme_index() -> int:
 			return 6
 		"sanctuaire_sakura":
 			return 7
+		"pyramides_gizeh", "canyon_petra":
+			return 8
+		"paris_eiffel":
+			return 9
+		"cite_steampunk":
+			return 10
+		"observatoire_celeste":
+			return 11
+		"taj_mahal":
+			return 6
 		_:
 			return 0
 
@@ -983,6 +993,186 @@ func _build_board_3d() -> void:
 			finial.material_override = pillar_mat
 			finial.position = Vector3(0, 0.72, 0)
 			lantern_root.add_child(finial)
+		elif prop_type == "paris_lamp":
+			# 3C. Classic Wrought-Iron Parisian Street Lantern (Paris Lumière reference!)
+			var lamp_root := Node3D.new()
+			lamp_root.position = cpos + Vector3(0, 0.64, 0)
+			if cpos.z > 0.0:
+				lamp_root.rotation_degrees.x = -12.0
+			board_root.add_child(lamp_root)
+
+			var iron_mat := _make_antique_bronze_mat(Color(0.20, 0.22, 0.25), 0.46, 0.64)
+			var lp_base := MeshInstance3D.new()
+			var lpb_m := CylinderMesh.new()
+			lpb_m.top_radius = 0.14
+			lpb_m.bottom_radius = 0.24
+			lpb_m.height = 0.16
+			lpb_m.radial_segments = 12
+			lp_base.mesh = lpb_m
+			lp_base.material_override = iron_mat
+			lp_base.position = Vector3(0, 0.08, 0)
+			lamp_root.add_child(lp_base)
+
+			var lp_glass := MeshInstance3D.new()
+			var lpg_m := CylinderMesh.new()
+			lpg_m.top_radius = 0.17
+			lpg_m.bottom_radius = 0.12
+			lpg_m.height = 0.34
+			lpg_m.radial_segments = 6
+			lp_glass.mesh = lpg_m
+			lp_glass.material_override = shoji_glow_mat
+			lp_glass.position = Vector3(0, 0.33, 0)
+			lp_glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			lamp_root.add_child(lp_glass)
+
+			var lp_halo := MeshInstance3D.new()
+			var lph_m := SphereMesh.new()
+			lph_m.radius = 0.28
+			lph_m.height = 0.44
+			lph_m.radial_segments = 12
+			lph_m.rings = 8
+			lp_halo.mesh = lph_m
+			lp_halo.material_override = flame_halo_mat
+			lp_halo.position = Vector3(0, 0.33, 0)
+			lp_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			lamp_root.add_child(lp_halo)
+
+			var lp_cap := MeshInstance3D.new()
+			var lpc_m := CylinderMesh.new()
+			lpc_m.top_radius = 0.02
+			lpc_m.bottom_radius = 0.23
+			lpc_m.height = 0.18
+			lpc_m.radial_segments = 6
+			lp_cap.mesh = lpc_m
+			lp_cap.material_override = iron_mat
+			lp_cap.position = Vector3(0, 0.58, 0)
+			lamp_root.add_child(lp_cap)
+
+			var lp_fin := MeshInstance3D.new()
+			var lpf_m := SphereMesh.new()
+			lpf_m.radius = 0.045
+			lpf_m.height = 0.09
+			lp_fin.mesh = lpf_m
+			lp_fin.material_override = bronze_mat
+			lp_fin.position = Vector3(0, 0.69, 0)
+			lamp_root.add_child(lp_fin)
+		elif prop_type == "steampunk_lantern":
+			# 3D. Victorian Brass & Copper Boiler Steam Lantern (Cité Steampunk reference!)
+			var st_root := Node3D.new()
+			st_root.position = cpos + Vector3(0, 0.64, 0)
+			if cpos.z > 0.0:
+				st_root.rotation_degrees.x = -12.0
+			board_root.add_child(st_root)
+
+			var st_base := MeshInstance3D.new()
+			var stb_m := CylinderMesh.new()
+			stb_m.top_radius = 0.22
+			stb_m.bottom_radius = 0.26
+			stb_m.height = 0.14
+			stb_m.radial_segments = 14
+			st_base.mesh = stb_m
+			st_base.material_override = bronze_mat
+			st_base.position = Vector3(0, 0.07, 0)
+			st_root.add_child(st_base)
+
+			var st_core := MeshInstance3D.new()
+			var stc_m := CylinderMesh.new()
+			stc_m.top_radius = 0.16
+			stc_m.bottom_radius = 0.16
+			stc_m.height = 0.34
+			stc_m.radial_segments = 12
+			st_core.mesh = stc_m
+			st_core.material_override = shoji_glow_mat
+			st_core.position = Vector3(0, 0.30, 0)
+			st_core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			st_root.add_child(st_core)
+
+			var st_cage_m := CylinderMesh.new()
+			st_cage_m.top_radius = 0.022
+			st_cage_m.bottom_radius = 0.022
+			st_cage_m.height = 0.36
+			st_cage_m.radial_segments = 6
+			for bi in range(4):
+				var ang_b := float(bi) * PI * 0.5 + 0.785
+				var bar_mi := MeshInstance3D.new()
+				bar_mi.mesh = st_cage_m
+				bar_mi.material_override = dark_bronze_mat
+				bar_mi.position = Vector3(cos(ang_b) * 0.19, 0.30, sin(ang_b) * 0.19)
+				st_root.add_child(bar_mi)
+
+			var st_dome := MeshInstance3D.new()
+			var std_m := SphereMesh.new()
+			std_m.radius = 0.22
+			std_m.height = 0.22
+			std_m.radial_segments = 14
+			std_m.rings = 8
+			st_dome.mesh = std_m
+			st_dome.material_override = bronze_mat
+			st_dome.position = Vector3(0, 0.49, 0)
+			st_root.add_child(st_dome)
+
+			var st_chim := MeshInstance3D.new()
+			var stch_m := CylinderMesh.new()
+			stch_m.top_radius = 0.055
+			stch_m.bottom_radius = 0.075
+			stch_m.height = 0.14
+			st_chim.mesh = stch_m
+			st_chim.material_override = dark_bronze_mat
+			st_chim.position = Vector3(0, 0.64, 0)
+			st_root.add_child(st_chim)
+		elif prop_type == "armillary_orb":
+			# 3E. Golden Celestial Armillary Astrolabe Sphere (Observatoire Céleste reference!)
+			var arm_root := Node3D.new()
+			arm_root.position = cpos + Vector3(0, 0.64, 0)
+			board_root.add_child(arm_root)
+
+			var arm_ped := MeshInstance3D.new()
+			var ap_m := CylinderMesh.new()
+			ap_m.top_radius = 0.14
+			ap_m.bottom_radius = 0.22
+			ap_m.height = 0.14
+			ap_m.radial_segments = 14
+			arm_ped.mesh = ap_m
+			arm_ped.material_override = rune_gold_mat
+			arm_ped.position = Vector3(0, 0.07, 0)
+			arm_root.add_child(arm_ped)
+
+			var star_core := MeshInstance3D.new()
+			var sc_m := SphereMesh.new()
+			sc_m.radius = 0.105
+			sc_m.height = 0.21
+			sc_m.radial_segments = 12
+			sc_m.rings = 8
+			star_core.mesh = sc_m
+			star_core.material_override = shoji_glow_mat
+			star_core.position = Vector3(0, 0.42, 0)
+			star_core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			arm_root.add_child(star_core)
+
+			var arm_halo := MeshInstance3D.new()
+			var ah_m := SphereMesh.new()
+			ah_m.radius = 0.25
+			ah_m.height = 0.50
+			ah_m.radial_segments = 12
+			ah_m.rings = 8
+			arm_halo.mesh = ah_m
+			arm_halo.material_override = flame_halo_mat
+			arm_halo.position = Vector3(0, 0.42, 0)
+			arm_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			arm_root.add_child(arm_halo)
+
+			var ring_tm := TorusMesh.new()
+			ring_tm.inner_radius = 0.24
+			ring_tm.outer_radius = 0.285
+			ring_tm.rings = 18
+			ring_tm.ring_segments = 8
+			for r_rot in [Vector3(0, 0, 0), Vector3(90, 25, 0), Vector3(58, -35, 42)]:
+				var r_mi := MeshInstance3D.new()
+				r_mi.mesh = ring_tm
+				r_mi.material_override = rune_gold_mat
+				r_mi.position = Vector3(0, 0.42, 0)
+				r_mi.rotation_degrees = r_rot
+				arm_root.add_child(r_mi)
 		else:
 			# 3B. Sculpted Antique-Bronze Brazier Bowl + Ember Bed + Visible Multi-Tongue Contained Warm Fire
 			var b_foot := MeshInstance3D.new()
@@ -1140,8 +1330,10 @@ func _build_sky_backdrop_3d() -> void:
 	mat.shader = ARENA_WORLD_BLUR_SHADER
 	mat.set_shader_parameter("backdrop_tex", tex)
 	mat.set_shader_parameter("tint_color", _active_arena.get("backdrop_tint", Color(1.0, 1.0, 1.0, 1.0)))
-	mat.set_shader_parameter("blur_radius", 0.00035)
-	mat.set_shader_parameter("vignette_strength", 0.07)
+	mat.set_shader_parameter("blur_radius", float(_active_arena.get("backdrop_blur", 0.0024)))
+	mat.set_shader_parameter("dof_depth_gradient", 0.55)
+	mat.set_shader_parameter("bg_contrast_sep", 0.045)
+	mat.set_shader_parameter("vignette_strength", 0.08)
 	mat.set_shader_parameter("sat_boost", float(_active_arena.get("backdrop_sat", 0.98)))
 	mat.set_shader_parameter("uv_scale", _active_arena.get("backdrop_uv_scale", Vector2.ONE))
 	mat.set_shader_parameter("uv_offset", _active_arena.get("backdrop_uv_offset", Vector2.ZERO))
@@ -1578,6 +1770,24 @@ func _spawn_arena_special_visuals() -> void:
 				col = Color(0.96, 0.80, 0.24)
 			"sakura_breeze":
 				col = Color(1.0, 0.56, 0.76)
+			"inca_terrace":
+				col = Color(0.32, 0.90, 0.44)
+			"pharaoh_seal":
+				col = Color(0.98, 0.78, 0.24)
+			"dragon_bastion":
+				col = Color(0.96, 0.48, 0.20)
+			"mughal_oasis":
+				col = Color(0.98, 0.88, 0.54)
+			"eiffel_spark":
+				col = Color(0.98, 0.80, 0.30)
+			"gladiator_charge":
+				col = Color(0.95, 0.64, 0.24)
+			"oasis_surge":
+				col = Color(0.24, 0.90, 0.84)
+			"steam_boost":
+				col = Color(0.96, 0.72, 0.24)
+			"astral_portal":
+				col = Color(0.36, 0.76, 1.0)
 
 		# High-contrast dark obsidian backing collar so bright glowing specials POP on every tile!
 		var backing_m := CylinderMesh.new()
@@ -1614,7 +1824,7 @@ func _spawn_arena_special_visuals() -> void:
 		root.set_meta("ring_mat", rmat)
 
 		var core := MeshInstance3D.new()
-		if stype in ["star_portal", "wind_boost", "sakura_breeze"]:
+		if stype in ["star_portal", "astral_portal", "wind_boost", "sakura_breeze", "inca_terrace", "eiffel_spark", "steam_boost"]:
 			var cm := TorusMesh.new()
 			cm.inner_radius = 0.14
 			cm.outer_radius = 0.22
@@ -2062,7 +2272,7 @@ func _process(delta: float) -> void:
 					if stype == "magma_geyser":
 						var p := 1.0 + 0.18 * sin(anim_time * 7.5)
 						cn.scale = Vector3(p, 0.8 + 0.4 * sin(anim_time * 7.5), p)
-					elif stype in ["star_portal", "wind_boost", "sakura_breeze"]:
+					elif stype in ["star_portal", "astral_portal", "wind_boost", "sakura_breeze", "inca_terrace", "eiffel_spark", "steam_boost"]:
 						cn.position.y = 0.14 + 0.06 * sin(anim_time * 4.5)
 
 	# Animate Final Stretch Match-Point Stadium Beacon Ring!
@@ -3029,7 +3239,7 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 			if player_id == 0:
 				_track_human_mission("arena_modifier_triggered", 1)
 			if not hidden_from_viewer:
-				AudioManager.play_sfx("swap" if sp_type == "star_portal" else ("dynamite" if sp_type == "magma_geyser" else "gift"), 0.05, 0.82)
+				AudioManager.play_sfx("swap" if sp_type in ["star_portal", "astral_portal"] else ("dynamite" if sp_type == "magma_geyser" else "gift"), 0.05, 0.82)
 				GameState.trigger_haptic(26)
 				_spawn_burst_vfx(grid_to_world(pl["pos"]), sp_col)
 				_show_toast(str(sp_res.get("toast", "%s active l'arène !")) % pl["display_name"], sp_col)
@@ -3042,7 +3252,7 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 					_sync_tile_depressions()
 				else:
 					_release_tile_if_vacated(prev_sp_pos, player_id)
-					if sp_type == "star_portal":
+					if sp_type in ["star_portal", "astral_portal"]:
 						VFX_LAB.call("spawn_explosion_energy", vfx_root, grid_to_world(sp_dest), sp_col, Color(0.24, 0.94, 1.0), 0.78)
 						await pawn_nodes[player_id].animate_warp_to(grid_to_world_seated(sp_dest))
 					else:

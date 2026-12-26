@@ -47,6 +47,16 @@ func setup(arena_id: String, corner_lights: Array[OmniLight3D] = [], rim_glow_ma
 			_build_la_concorde()
 		"sanctuaire_sakura":
 			_build_sanctuaire_sakura()
+		"machu_picchu", "canyon_petra":
+			_build_mountain_breeze()
+		"pyramides_gizeh", "colisee_rome", "taj_mahal":
+			_build_golden_dust()
+		"grande_muraille", "paris_eiffel":
+			_build_autumn_leaves()
+		"cite_steampunk":
+			_build_steampunk_sparks()
+		"observatoire_celeste":
+			_build_arene_galactique()
 		_:
 			_build_ciel_eternel()
 	# Adaptive Low/Medium GPU Budget: trim atmospheric particle count smoothly without losing arena identity!
@@ -302,6 +312,81 @@ func _build_sanctuaire_sakura() -> void:
 			"node": n, "kind": "firefly",
 			"base_x": p.x, "base_y": p.y, "base_z": p.z,
 			"speed": randf_range(0.65, 1.15), "phase": float(i) * 1.3,
+		})
+
+func _build_mountain_breeze() -> void:
+	var mote_mesh := SphereMesh.new()
+	mote_mesh.radius = 0.036
+	mote_mesh.height = 0.072
+	var m_warm := _make_unshaded_mat(Color(1.0, 0.92, 0.68, 0.56), 1.0, false)
+	var m_mist := _make_unshaded_mat(Color(0.86, 0.96, 0.94, 0.48), 1.0, false)
+	for i in range(14):
+		var ang := float(i) * TAU / 14.0
+		var rad := randf_range(6.4, 9.2)
+		var p := Vector3(cos(ang) * rad, randf_range(0.5, 4.8), sin(ang) * rad)
+		var n := _spawn_mesh(mote_mesh, m_warm if i % 2 == 0 else m_mist, p)
+		_particles.append({
+			"node": n, "kind": "rise_sway",
+			"base_x": p.x, "base_y": p.y, "base_z": p.z,
+			"speed": randf_range(0.24, 0.50), "phase": float(i) * 0.85,
+			"y_min": 0.2, "y_max": 5.2, "sway": 0.42,
+		})
+
+func _build_golden_dust() -> void:
+	var mote_mesh := SphereMesh.new()
+	mote_mesh.radius = 0.035
+	mote_mesh.height = 0.070
+	var gold_m := _make_unshaded_mat(Color(1.0, 0.90, 0.58, 0.58), 1.05, false)
+	for i in range(14):
+		var ang := float(i) * TAU / 14.0
+		var rad := randf_range(6.4, 9.0)
+		var p := Vector3(cos(ang) * rad, randf_range(0.4, 4.6), sin(ang) * rad)
+		var n := _spawn_mesh(mote_mesh, gold_m, p)
+		_particles.append({
+			"node": n, "kind": "rise_sway",
+			"base_x": p.x, "base_y": p.y, "base_z": p.z,
+			"speed": randf_range(0.22, 0.46), "phase": float(i) * 0.92,
+			"y_min": 0.2, "y_max": 5.0, "sway": 0.36,
+		})
+
+func _build_autumn_leaves() -> void:
+	var leaf_mesh := CylinderMesh.new()
+	leaf_mesh.top_radius = 0.068
+	leaf_mesh.bottom_radius = 0.052
+	leaf_mesh.height = 0.014
+	leaf_mesh.radial_segments = 6
+	var leaf_gold := _make_unshaded_mat(Color(0.96, 0.72, 0.24, 0.82), 1.0, false)
+	var leaf_rust := _make_unshaded_mat(Color(0.88, 0.40, 0.18, 0.80), 1.0, false)
+	for i in range(16):
+		var ang := float(i) * TAU / 16.0
+		var rad := randf_range(6.2, 9.4)
+		var px := cos(ang) * rad
+		var pz := sin(ang) * rad
+		var py := randf_range(0.6, 6.8)
+		var n := _spawn_mesh(leaf_mesh, leaf_gold if i % 2 == 0 else leaf_rust, Vector3(px, py, pz), Vector3(22.0, float(i) * 18.0, 14.0), Vector3(1.25, 1.0, 0.78))
+		_particles.append({
+			"node": n, "kind": "leaf",
+			"base_x": px, "base_y": py, "base_z": pz,
+			"speed": randf_range(0.55, 1.02), "phase": float(i) * 1.1,
+			"spin": randf_range(1.2, 2.2),
+		})
+
+func _build_steampunk_sparks() -> void:
+	var spark_m := SphereMesh.new()
+	spark_m.radius = 0.038
+	spark_m.height = 0.076
+	var brass_sp := _make_unshaded_mat(Color(1.0, 0.78, 0.32, 0.70), 1.10, false)
+	var steam_p := _make_unshaded_mat(Color(0.94, 0.90, 0.82, 0.36), 1.0, false)
+	for i in range(16):
+		var ang := float(i) * TAU / 16.0
+		var rad := randf_range(6.2, 8.8)
+		var p := Vector3(cos(ang) * rad, randf_range(-0.4, 4.6), sin(ang) * rad)
+		var n := _spawn_mesh(spark_m, brass_sp if i % 2 == 0 else steam_p, p, Vector3.ZERO, Vector3.ONE * (0.95 if i % 2 == 0 else 1.45))
+		_particles.append({
+			"node": n, "kind": "ember",
+			"base_x": p.x, "base_y": p.y, "base_z": p.z,
+			"speed": randf_range(0.58, 1.15), "phase": float(i) * 0.78,
+			"y_min": -0.6, "y_max": 5.4, "sway": 0.34,
 		})
 
 func _process(delta: float) -> void:

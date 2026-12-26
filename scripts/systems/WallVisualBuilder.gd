@@ -40,6 +40,24 @@ static func get_wall_style_for_arena(arena_id: String) -> String:
 			return "marble"
 		"sanctuaire_sakura":
 			return "bamboo"
+		"machu_picchu":
+			return "stone_moss"
+		"pyramides_gizeh":
+			return "antique_gold"
+		"grande_muraille":
+			return "brick_fortress"
+		"taj_mahal":
+			return "marble_taj"
+		"paris_eiffel":
+			return "metal_eiffel"
+		"colisee_rome":
+			return "roman_travertine"
+		"canyon_petra":
+			return "desert_petra"
+		"cite_steampunk":
+			return "steampunk_vent"
+		"observatoire_celeste":
+			return "crystal_astral"
 		_:
 			return "royal"
 
@@ -169,6 +187,24 @@ static func build_themed_wall(arena_id: String, wall_len: float, horizontal: boo
 			_build_mur_marbre(root, wall_len, owner_col, seed_v)
 		"bamboo":
 			_build_mur_bambou_sakura(root, wall_len, owner_col, seed_v)
+		"stone_moss":
+			_build_mur_pierre(root, wall_len, owner_col, seed_v)
+		"antique_gold":
+			_build_mur_antique(root, wall_len, owner_col, seed_v, false)
+		"desert_petra":
+			_build_mur_antique(root, wall_len, owner_col, seed_v, true)
+		"brick_fortress":
+			_build_mur_brique(root, wall_len, owner_col, seed_v)
+		"marble_taj":
+			_build_mur_marbre_taj(root, wall_len, owner_col, seed_v)
+		"metal_eiffel":
+			_build_mur_metal_eiffel(root, wall_len, owner_col, seed_v)
+		"roman_travertine":
+			_build_mur_romain(root, wall_len, owner_col, seed_v)
+		"steampunk_vent":
+			_build_mur_steampunk(root, wall_len, owner_col, seed_v)
+		"crystal_astral":
+			_build_mur_cristal(root, wall_len, owner_col, owner_accent, seed_v)
 		_:
 			_build_mur_royal(root, wall_len, owner_col, seed_v)
 	return root
@@ -516,3 +552,189 @@ static func _build_mur_bambou_sakura(root: Node3D, wall_len: float, owner_col: C
 			_add_mesh(root, leaf_m, leaf_mat, lpos + Vector3(-0.07, 0.02, zf), Vector3(float(sz) * 18.0, 0.0, 26.0), Vector3.ONE, false)
 			_add_mesh(root, leaf_m, leaf_mat, lpos + Vector3(0.08, 0.01, zf), Vector3(float(sz) * 18.0, 0.0, -24.0), Vector3.ONE, false)
 			_add_mesh(root, blossom_m, sakura_mat, lpos + Vector3(0.0, 0.04, zf + float(sz) * 0.012), Vector3.ZERO, Vector3.ONE, false)
+
+# ==============================================================================
+# 9. MACHU PICCHU — MUR PIERRE (Sheet 1: Stacked Ancient Temple Stones + Moss)
+# ==============================================================================
+static func _build_mur_pierre(root: Node3D, wall_len: float, owner_col: Color, seed_v: float) -> void:
+	_add_plinth_with_owner_trim(root, wall_len, Color(0.32, 0.31, 0.27), owner_col, true)
+	var stone_mat := _make_wall_shader_mat(8, Color(0.58, 0.56, 0.49), Color(0.24, 0.23, 0.20), Color(0.28, 0.54, 0.20), 0.82, 0.0, 0.0, seed_v)
+	var moss_mat := _make_matte_mat(Color(0.24, 0.52, 0.18), 0.84, 0.0)
+	_add_mesh(root, _get_beveled_box(Vector3(wall_len - 0.02, 0.55, 0.22), 0.036), stone_mat, Vector3(0.0, 0.02, 0.0))
+	# Sculpted irregular projecting stone courses & emerald moss tufts along top ridge
+	var puff_m := SphereMesh.new()
+	puff_m.radius = 0.14
+	puff_m.height = 0.14
+	puff_m.radial_segments = 10
+	puff_m.rings = 6
+	for mx in [-0.66, -0.18, 0.34, 0.72]:
+		_add_mesh(root, puff_m, moss_mat, Vector3(float(mx), 0.285, 0.01 if mx > 0.0 else -0.01), Vector3.ZERO, Vector3(1.2, 0.52, 0.75), false)
+
+# ==============================================================================
+# 10 & 15. GIZEH / PÉTRA — MUR ANTIQUE / DÉSERT (Sheets 1 & 2: Carved Sandstone)
+# ==============================================================================
+static func _build_mur_antique(root: Node3D, wall_len: float, owner_col: Color, seed_v: float, is_petra: bool) -> void:
+	var plinth_c := Color(0.36, 0.24, 0.18) if is_petra else Color(0.38, 0.31, 0.22)
+	_add_plinth_with_owner_trim(root, wall_len, plinth_c, owner_col, true)
+	var col_a := Color(0.82, 0.56, 0.36) if is_petra else Color(0.86, 0.72, 0.44)
+	var col_b := Color(0.56, 0.33, 0.20) if is_petra else Color(0.58, 0.44, 0.22)
+	var acc := Color(0.96, 0.78, 0.32)
+	var sand_mat := _make_wall_shader_mat(9, col_a, col_b, acc, 0.80, 0.0, 0.0, seed_v)
+	var trim_mat := _make_matte_mat(col_a.lightened(0.06), 0.78, 0.0)
+	var gold_mat := _make_bronze_mat(Color(0.90, 0.72, 0.26), 0.40, 0.72)
+
+	_add_mesh(root, _get_beveled_box(Vector3(wall_len - 0.04, 0.56, 0.21), 0.032), sand_mat, Vector3(0.0, 0.02, 0.0))
+	# Stepped carved cornice & corner pilasters + central relief tablet
+	_add_mesh(root, _get_beveled_box(Vector3(wall_len + 0.04, 0.065, 0.25), 0.020), trim_mat, Vector3(0.0, 0.315, 0.0))
+	for sx in [-1.0, 1.0]:
+		_add_mesh(root, _get_beveled_box(Vector3(0.16, 0.58, 0.24), 0.026), trim_mat, Vector3(float(sx) * (wall_len * 0.465), 0.025, 0.0))
+	_add_mesh(root, _get_beveled_box(Vector3(0.36, 0.28, 0.235), 0.018), gold_mat, Vector3(0.0, 0.03, 0.0), Vector3.ZERO, Vector3.ONE, false)
+	_add_mesh(root, _get_beveled_box(Vector3(0.24, 0.18, 0.248), 0.014), sand_mat, Vector3(0.0, 0.03, 0.0), Vector3.ZERO, Vector3.ONE, false)
+
+# ==============================================================================
+# 11. GRANDE MURAILLE — MUR BRIQUE (Sheet 1: Fortified Masonry Bricks + Battlements)
+# ==============================================================================
+static func _build_mur_brique(root: Node3D, wall_len: float, owner_col: Color, seed_v: float) -> void:
+	_add_plinth_with_owner_trim(root, wall_len, Color(0.28, 0.25, 0.23), owner_col, true)
+	var brick_mat := _make_wall_shader_mat(10, Color(0.66, 0.42, 0.30), Color(0.30, 0.26, 0.23), Color(0.54, 0.34, 0.24), 0.82, 0.0, 0.0, seed_v)
+	var merlon_mat := _make_matte_mat(Color(0.64, 0.59, 0.53), 0.78, 0.0)
+
+	_add_mesh(root, _get_beveled_box(Vector3(wall_len - 0.02, 0.52, 0.21), 0.026), brick_mat, Vector3(0.0, 0.005, 0.0))
+	# Great Wall stone crenellation merlons across the top edge
+	var merlon_m := _get_beveled_box(Vector3(0.28, 0.11, 0.23), 0.020)
+	for mx in [-0.74, -0.25, 0.25, 0.74]:
+		_add_mesh(root, merlon_m, merlon_mat, Vector3(float(mx), 0.31, 0.0))
+
+# ==============================================================================
+# 12. PALAIS TAJ MAHAL — MUR MARBRE TAJ (Honed Ivory Marble + Mughal Gold Crown)
+# ==============================================================================
+static func _build_mur_marbre_taj(root: Node3D, wall_len: float, owner_col: Color, seed_v: float) -> void:
+	_add_plinth_with_owner_trim(root, wall_len, Color(0.52, 0.28, 0.23), owner_col, true)
+	var marble_mat := _make_wall_shader_mat(6, Color(0.93, 0.91, 0.87), Color(0.66, 0.62, 0.56), Color(0.92, 0.76, 0.32), 0.56, 0.0, 0.0, seed_v)
+	var gold_mat := _make_bronze_mat(Color(0.92, 0.75, 0.28), 0.36, 0.76)
+
+	_add_mesh(root, _get_beveled_box(Vector3(wall_len - 0.04, 0.56, 0.20), 0.030), marble_mat, Vector3(0.0, 0.02, 0.0))
+	_add_mesh(root, _get_beveled_box(Vector3(wall_len + 0.02, 0.042, 0.225), 0.012), gold_mat, Vector3(0.0, 0.31, 0.0), Vector3.ZERO, Vector3.ONE, false)
+	# Twin miniature marble minaret finials flanking a golden Mughal crest dome
+	var dome_m := SphereMesh.new()
+	dome_m.radius = 0.085
+	dome_m.height = 0.16
+	dome_m.radial_segments = 12
+	dome_m.rings = 8
+	_add_mesh(root, dome_m, marble_mat, Vector3(0.0, 0.36, 0.0), Vector3.ZERO, Vector3(1.25, 0.90, 0.95), false)
+	var tip_m := CylinderMesh.new()
+	tip_m.top_radius = 0.008
+	tip_m.bottom_radius = 0.025
+	tip_m.height = 0.085
+	_add_mesh(root, tip_m, gold_mat, Vector3(0.0, 0.45, 0.0), Vector3.ZERO, Vector3.ONE, false)
+
+# ==============================================================================
+# 13. PARIS LUMIÈRE — MUR MÉTAL EIFFEL (Sheet 1: Riveted Iron X-Brace + Brass Bolts)
+# ==============================================================================
+static func _build_mur_metal_eiffel(root: Node3D, wall_len: float, owner_col: Color, seed_v: float) -> void:
+	_add_plinth_with_owner_trim(root, wall_len, Color(0.18, 0.20, 0.23), owner_col, true)
+	var steel_mat := _make_wall_shader_mat(11, Color(0.42, 0.47, 0.56), Color(0.24, 0.28, 0.36), Color(0.90, 0.74, 0.34), 0.48, 0.34, 0.0, seed_v)
+	var strut_mat := _make_matte_mat(Color(0.32, 0.36, 0.44), 0.46, 0.38)
+	var brass_mat := _make_bronze_mat(Color(0.92, 0.76, 0.34), 0.36, 0.74)
+
+	_add_mesh(root, _get_beveled_box(Vector3(wall_len - 0.04, 0.56, 0.18), 0.024), steel_mat, Vector3(0.0, 0.02, 0.0))
+	# Heavy wrought-iron outer frame & iconic Eiffel X-bracing bars on front & back (Sheet 1 Mur Métal!)
+	_add_mesh(root, _get_beveled_box(Vector3(wall_len + 0.02, 0.065, 0.23), 0.016), strut_mat, Vector3(0.0, 0.31, 0.0))
+	for sx in [-1.0, 1.0]:
+		_add_mesh(root, _get_beveled_box(Vector3(0.12, 0.58, 0.23), 0.020), strut_mat, Vector3(float(sx) * (wall_len * 0.47), 0.02, 0.0))
+	var diag_m := _get_beveled_box(Vector3(0.84, 0.055, 0.215), 0.012)
+	for dx in [-0.44, 0.44]:
+		_add_mesh(root, diag_m, strut_mat, Vector3(float(dx), 0.02, 0.0), Vector3(0.0, 0.0, 32.0), Vector3.ONE, false)
+		_add_mesh(root, diag_m, strut_mat, Vector3(float(dx), 0.02, 0.0), Vector3(0.0, 0.0, -32.0), Vector3.ONE, false)
+	var rivet_m := SphereMesh.new()
+	rivet_m.radius = 0.026
+	rivet_m.height = 0.052
+	for rx in [-0.84, 0.0, 0.84]:
+		for ry in [-0.18, 0.22]:
+			for sz in [-1.0, 1.0]:
+				_add_mesh(root, rivet_m, brass_mat, Vector3(float(rx), float(ry), float(sz) * 0.105), Vector3.ZERO, Vector3.ONE, false)
+
+# ==============================================================================
+# 14. COLISÉE DE ROME — MUR CLASSIQUE ROMAIN (Sheet 1: Dressed Travertine + Laurel)
+# ==============================================================================
+static func _build_mur_romain(root: Node3D, wall_len: float, owner_col: Color, seed_v: float) -> void:
+	_add_plinth_with_owner_trim(root, wall_len, Color(0.38, 0.34, 0.29), owner_col, true)
+	var trav_mat := _make_wall_shader_mat(12, Color(0.85, 0.80, 0.71), Color(0.48, 0.43, 0.37), Color(0.88, 0.70, 0.28), 0.74, 0.0, 0.0, seed_v)
+	var cap_mat := _make_matte_mat(Color(0.89, 0.84, 0.75), 0.72, 0.0)
+	var bronze_mat := _make_bronze_mat(Color(0.84, 0.66, 0.26), 0.40, 0.72)
+
+	_add_mesh(root, _get_beveled_box(Vector3(wall_len - 0.02, 0.56, 0.21), 0.030), trav_mat, Vector3(0.0, 0.02, 0.0))
+	_add_mesh(root, _get_beveled_box(Vector3(wall_len + 0.04, 0.068, 0.245), 0.020), cap_mat, Vector3(0.0, 0.318, 0.0))
+	# Roman bronze shield medallion centered on front & back faces
+	var shield_m := CylinderMesh.new()
+	shield_m.top_radius = 0.14
+	shield_m.bottom_radius = 0.15
+	shield_m.height = 0.245
+	shield_m.radial_segments = 16
+	_add_mesh(root, shield_m, bronze_mat, Vector3(0.0, 0.03, 0.0), Vector3(90.0, 0.0, 0.0), Vector3.ONE, false)
+
+# ==============================================================================
+# 16. CITÉ STEAMPUNK — MUR VENTILÉ / INDUSTRIEL (Sheet 2: Riveted Brass + Turbine)
+# ==============================================================================
+static func _build_mur_steampunk(root: Node3D, wall_len: float, owner_col: Color, seed_v: float) -> void:
+	_add_plinth_with_owner_trim(root, wall_len, Color(0.22, 0.18, 0.14), owner_col, true)
+	var iron_mat := _make_wall_shader_mat(11, Color(0.46, 0.42, 0.38), Color(0.26, 0.22, 0.19), Color(0.94, 0.74, 0.30), 0.50, 0.34, 0.0, seed_v)
+	var brass_mat := _make_bronze_mat(Color(0.92, 0.72, 0.30), 0.36, 0.74)
+	var dark_vent := _make_matte_mat(Color(0.11, 0.10, 0.10), 0.78, 0.25)
+
+	_add_mesh(root, _get_beveled_box(Vector3(wall_len - 0.06, 0.56, 0.20), 0.024), iron_mat, Vector3(0.0, 0.02, 0.0))
+	# Copper pipe top beam + side brass brackets
+	var pipe_m := CylinderMesh.new()
+	pipe_m.top_radius = 0.048
+	pipe_m.bottom_radius = 0.048
+	pipe_m.height = wall_len + 0.04
+	pipe_m.radial_segments = 12
+	_add_mesh(root, pipe_m, brass_mat, Vector3(0.0, 0.32, 0.0), Vector3(0.0, 0.0, 90.0))
+
+	# Signature Sheet 2 Circular Steampunk Turbine Housing + Brass Gear Blades in center!
+	var rim_m := TorusMesh.new()
+	rim_m.inner_radius = 0.18
+	rim_m.outer_radius = 0.23
+	rim_m.rings = 16
+	rim_m.ring_segments = 8
+	var well_m := CylinderMesh.new()
+	well_m.top_radius = 0.19
+	well_m.bottom_radius = 0.19
+	well_m.height = 0.225
+	well_m.radial_segments = 16
+	var blade_m := _get_beveled_box(Vector3(0.34, 0.048, 0.242), 0.010)
+	_add_mesh(root, well_m, dark_vent, Vector3(0.0, 0.02, 0.0), Vector3(90.0, 0.0, 0.0), Vector3.ONE, false)
+	for sz in [-1.0, 1.0]:
+		_add_mesh(root, rim_m, brass_mat, Vector3(0.0, 0.02, float(sz) * 0.105), Vector3(90.0, 0.0, 0.0), Vector3.ONE, false)
+	for b_ang in [0.0, 45.0, 90.0, 135.0]:
+		_add_mesh(root, blade_m, brass_mat, Vector3(0.0, 0.02, 0.0), Vector3(0.0, 0.0, float(b_ang)), Vector3.ONE, false)
+
+# ==============================================================================
+# 17. OBSERVATOIRE CÉLESTE — MUR CRISTAL (Sheet 2: Faceted Sapphire Crystal Spires)
+# ==============================================================================
+static func _build_mur_cristal(root: Node3D, wall_len: float, owner_col: Color, owner_accent: Color, seed_v: float) -> void:
+	_add_plinth_with_owner_trim(root, wall_len, Color(0.18, 0.22, 0.34), owner_col, true)
+	var crys_col := Color(0.24, 0.56, 0.96).lerp(owner_accent, 0.16)
+	var crys_mat := _make_wall_shader_mat(3, crys_col, Color(0.76, 0.92, 1.0), Color(0.96, 0.84, 0.42), 0.32, 0.08, 0.14, seed_v)
+	var gold_mat := _make_bronze_mat(Color(0.92, 0.76, 0.32), 0.34, 0.80)
+
+	# Solid low crystal base core + 7 dramatic angled 3D hexagonal sapphire crystal spires (Sheet 2 Mur Cristal!)
+	_add_mesh(root, _get_beveled_box(Vector3(wall_len - 0.14, 0.26, 0.18), 0.032), crys_mat, Vector3(0.0, -0.11, 0.0))
+	var spire_specs := [
+		[Vector3(-0.78, 0.04, 0.0), 0.13, 0.48, Vector3(4.0, 12.0, 18.0)],
+		[Vector3(-0.48, 0.10, 0.02), 0.15, 0.62, Vector3(-5.0, 22.0, 9.0)],
+		[Vector3(-0.18, 0.14, -0.02), 0.16, 0.68, Vector3(4.0, -14.0, 4.0)],
+		[Vector3(0.14, 0.12, 0.01), 0.15, 0.64, Vector3(-4.0, 18.0, -5.0)],
+		[Vector3(0.46, 0.10, -0.01), 0.15, 0.60, Vector3(5.0, -18.0, -11.0)],
+		[Vector3(0.76, 0.03, 0.0), 0.13, 0.46, Vector3(-4.0, 10.0, -19.0)],
+	]
+	for sp in spire_specs:
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.018
+		cm.bottom_radius = float(sp[1])
+		cm.height = float(sp[2])
+		cm.radial_segments = 6
+		_add_mesh(root, cm, crys_mat, sp[0], sp[3])
+
+	# Delicate golden astronomical collar hugging the base of the crystal cluster
+	_add_mesh(root, _get_beveled_box(Vector3(wall_len - 0.02, 0.028, 0.235), 0.008), gold_mat, Vector3(0.0, -0.235, 0.0), Vector3.ZERO, Vector3.ONE, false)

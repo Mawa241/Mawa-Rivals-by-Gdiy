@@ -183,6 +183,33 @@ func _init_arena_specials() -> void:
 		"sanctuaire_sakura":
 			for p in [Vector2i(2, 3), Vector2i(6, 5)]:
 				arena_specials[p] = {"type": "sakura_breeze", "pair": Vector2i(-1, -1), "active": true, "used_by": {}, "max_uses": 3, "uses_left": 3}
+		"machu_picchu":
+			for p in [Vector2i(2, 4), Vector2i(6, 4)]:
+				arena_specials[p] = {"type": "inca_terrace", "pair": Vector2i(-1, -1), "active": true, "used_by": {}, "max_uses": 3, "uses_left": 3}
+		"pyramides_gizeh":
+			for p in [Vector2i(3, 3), Vector2i(5, 5)]:
+				arena_specials[p] = {"type": "pharaoh_seal", "pair": Vector2i(-1, -1), "active": true, "used_by": {}, "max_uses": 2, "uses_left": 2}
+		"grande_muraille":
+			for p in [Vector2i(2, 2), Vector2i(6, 6)]:
+				arena_specials[p] = {"type": "dragon_bastion", "pair": Vector2i(-1, -1), "active": true, "used_by": {}, "max_uses": 2, "uses_left": 2}
+		"taj_mahal":
+			for p in [Vector2i(2, 5), Vector2i(6, 3)]:
+				arena_specials[p] = {"type": "mughal_oasis", "pair": Vector2i(-1, -1), "active": true, "used_by": {}, "max_uses": 3, "uses_left": 3}
+		"paris_eiffel":
+			for p in [Vector2i(4, 2), Vector2i(4, 6)]:
+				arena_specials[p] = {"type": "eiffel_spark", "pair": Vector2i(-1, -1), "active": true, "used_by": {}, "max_uses": 3, "uses_left": 3}
+		"colisee_rome":
+			for p in [Vector2i(3, 5), Vector2i(5, 3)]:
+				arena_specials[p] = {"type": "gladiator_charge", "pair": Vector2i(-1, -1), "active": true, "used_by": {}, "max_uses": 2, "uses_left": 2}
+		"canyon_petra":
+			for p in [Vector2i(2, 6), Vector2i(6, 2)]:
+				arena_specials[p] = {"type": "oasis_surge", "pair": Vector2i(-1, -1), "active": true, "used_by": {}, "max_uses": 3, "uses_left": 3}
+		"cite_steampunk":
+			for p in [Vector2i(2, 4), Vector2i(6, 4)]:
+				arena_specials[p] = {"type": "steam_boost", "pair": Vector2i(-1, -1), "active": true, "used_by": {}, "max_uses": 3, "uses_left": 3}
+		"observatoire_celeste":
+			arena_specials[Vector2i(1, 4)] = {"type": "astral_portal", "pair": Vector2i(7, 4), "active": true, "used_by": {}, "max_uses": 3, "uses_left": 3}
+			arena_specials[Vector2i(7, 4)] = {"type": "astral_portal", "pair": Vector2i(1, 4), "active": true, "used_by": {}, "max_uses": 3, "uses_left": 3}
 
 func _consume_arena_special_charge(tile: Vector2i) -> Dictionary:
 	if not arena_specials.has(tile):
@@ -370,6 +397,58 @@ func resolve_arena_special(player_id: int, tile: Vector2i, move_dir: Vector2i) -
 			var nxt_s := tile + goal_dir
 			var dest_s := nxt_s if (is_in_bounds(nxt_s) and not is_blocked_between(tile, nxt_s) and not is_tile_occupied(nxt_s, player_id)) else tile
 			res = {"triggered": true, "type": stype, "new_pos": dest_s, "wall_bonus": 0, "spawn_gift": true, "color": Color(1.0, 0.58, 0.78), "toast": "🌸 Souffle Sakura ! %s glisse sur les pétales et fait éclore un cadeau !"}
+		"inca_terrace":
+			var nxt_i := tile + goal_dir
+			if is_in_bounds(nxt_i) and not is_blocked_between(tile, nxt_i) and not is_tile_occupied(nxt_i, player_id):
+				res = {"triggered": true, "type": stype, "new_pos": nxt_i, "wall_bonus": 0, "spawn_gift": false, "color": Color(0.32, 0.90, 0.44), "toast": "⛰ Élan des Andes ! %s gravit +1 case vers son camp !"}
+		"pharaoh_seal":
+			var used_p: Dictionary = sp["used_by"]
+			var wg_p := 0
+			if not used_p.has(player_id):
+				used_p[player_id] = true
+				pl["walls_left"] = int(pl["walls_left"]) + 1
+				wg_p = 1
+			var nxt_p := tile + goal_dir
+			var dest_p := nxt_p if (is_in_bounds(nxt_p) and not is_blocked_between(tile, nxt_p) and not is_tile_occupied(nxt_p, player_id)) else tile
+			if wg_p > 0 or dest_p != tile:
+				res = {"triggered": true, "type": stype, "new_pos": dest_p, "wall_bonus": wg_p, "spawn_gift": false, "color": Color(0.98, 0.78, 0.24), "toast": "🏜 Sceau du Pharaon ! %s reçoit un mur doré et avance !"}
+		"dragon_bastion":
+			var used_d: Dictionary = sp["used_by"]
+			if not used_d.has(player_id):
+				used_d[player_id] = true
+				pl["walls_left"] = int(pl["walls_left"]) + 1
+				res = {"triggered": true, "type": stype, "new_pos": tile, "wall_bonus": 1, "spawn_gift": false, "color": Color(0.96, 0.48, 0.20), "toast": "🏯 Bastion du Dragon ! %s fortifie son stock (+1 Mur) !"}
+		"mughal_oasis":
+			var nxt_m := tile + goal_dir
+			var dest_m := nxt_m if (is_in_bounds(nxt_m) and not is_blocked_between(tile, nxt_m) and not is_tile_occupied(nxt_m, player_id)) else tile
+			res = {"triggered": true, "type": stype, "new_pos": dest_m, "wall_bonus": 0, "spawn_gift": true, "color": Color(0.98, 0.88, 0.54), "toast": "🕌 Bassin du Taj ! %s glisse et révèle un cadeau royal !"}
+		"eiffel_spark":
+			var nxt_e := tile + goal_dir
+			if is_in_bounds(nxt_e) and not is_blocked_between(tile, nxt_e) and not is_tile_occupied(nxt_e, player_id):
+				res = {"triggered": true, "type": stype, "new_pos": nxt_e, "wall_bonus": 0, "spawn_gift": false, "color": Color(0.98, 0.80, 0.30), "toast": "🗼 Éclat de Paris ! %s accélère de +1 case !"}
+		"gladiator_charge":
+			var used_r: Dictionary = sp["used_by"]
+			var wg_r := 0
+			if not used_r.has(player_id):
+				used_r[player_id] = true
+				pl["walls_left"] = int(pl["walls_left"]) + 1
+				wg_r = 1
+			var nxt_r := tile + goal_dir
+			var dest_r := nxt_r if (is_in_bounds(nxt_r) and not is_blocked_between(tile, nxt_r) and not is_tile_occupied(nxt_r, player_id)) else tile
+			if wg_r > 0 or dest_r != tile:
+				res = {"triggered": true, "type": stype, "new_pos": dest_r, "wall_bonus": wg_r, "spawn_gift": false, "color": Color(0.95, 0.64, 0.24), "toast": "🏟 Charge du Colisée ! %s fonce avec +1 Mur !"}
+		"oasis_surge":
+			var nxt_o := tile + goal_dir
+			var dest_o := nxt_o if (is_in_bounds(nxt_o) and not is_blocked_between(tile, nxt_o) and not is_tile_occupied(nxt_o, player_id)) else tile
+			res = {"triggered": true, "type": stype, "new_pos": dest_o, "wall_bonus": 0, "spawn_gift": true, "color": Color(0.24, 0.90, 0.84), "toast": "🏺 Source de Pétra ! %s rebondit et fait surgir un cadeau !"}
+		"steam_boost":
+			var nxt_st := tile + goal_dir
+			if is_in_bounds(nxt_st) and not is_blocked_between(tile, nxt_st) and not is_tile_occupied(nxt_st, player_id):
+				res = {"triggered": true, "type": stype, "new_pos": nxt_st, "wall_bonus": 0, "spawn_gift": false, "color": Color(0.96, 0.72, 0.24), "toast": "⚙ Poussée Vapeur ! %s bondit de +1 case !"}
+		"astral_portal":
+			var pair_a: Vector2i = sp.get("pair", Vector2i(-1, -1))
+			if is_in_bounds(pair_a) and not is_tile_occupied(pair_a, player_id):
+				res = {"triggered": true, "type": stype, "new_pos": pair_a, "wall_bonus": 0, "spawn_gift": false, "color": Color(0.36, 0.76, 1.0), "toast": "🔭 Portail Astral ! %s traverse les constellations !"}
 
 	if bool(res.get("triggered", false)):
 		var dur := _consume_arena_special_charge(tile)

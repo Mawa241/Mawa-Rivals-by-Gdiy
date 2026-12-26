@@ -1753,12 +1753,18 @@ func _build_create_salon_view() -> Control:
 	arena_hdr_row.add_child(rand_arena_btn)
 	_salon_arena_btns[ArenaCatalog.RANDOM_ID] = rand_arena_btn
 
+	var arena_scroll := ScrollContainer.new()
+	arena_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	arena_scroll.custom_minimum_size = Vector2(0, 138)
+	arena_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	pmv.add_child(arena_scroll)
+
 	var arena_grid := GridContainer.new()
 	arena_grid.columns = 4
 	arena_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	arena_grid.add_theme_constant_override("h_separation", 6)
 	arena_grid.add_theme_constant_override("v_separation", 6)
-	pmv.add_child(arena_grid)
+	arena_scroll.add_child(arena_grid)
 
 	for arena in ArenaCatalog.get_all_arenas():
 		var aid: String = str(arena["id"])
@@ -3889,11 +3895,18 @@ func _build_play_mode_modal() -> void:
 	a_top.add_child(rand_ab)
 	_play_mode_arena_btns[ArenaCatalog.RANDOM_ID] = rand_ab
 
+	var a_scroll := ScrollContainer.new()
+	a_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	a_scroll.custom_minimum_size = Vector2(0, 126)
+	a_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	arena_v.add_child(a_scroll)
+
 	var a_grid := GridContainer.new()
 	a_grid.columns = 4
+	a_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	a_grid.add_theme_constant_override("h_separation", 6)
 	a_grid.add_theme_constant_override("v_separation", 6)
-	arena_v.add_child(a_grid)
+	a_scroll.add_child(a_grid)
 
 	for arena in ArenaCatalog.get_all_arenas():
 		var aid: String = str(arena["id"])
@@ -4110,6 +4123,15 @@ func _refresh_play_mode_modal() -> void:
 		"arene_galactique": "Plateau Pierre météorite & filets stellaires • Sanctuaire astral",
 		"la_concorde": "Plateau Marbre présidentiel blanc & noir • Esplanade marine La Concorde",
 		"sanctuaire_sakura": "Plateau Bois laqué & lanternes pagodes • Cerisiers en fleurs & bassin zen",
+		"machu_picchu": "Plateau Travertin inca & ardoise andine • Sommets brumeux du Machu Picchu",
+		"pyramides_gizeh": "Plateau Grès doré & basalte sombre • Grandes Pyramides & Sphinx de Gizeh",
+		"grande_muraille": "Plateau Granit impérial • Grande Muraille & montagnes d'automne",
+		"taj_mahal": "Plateau Marbre blanc moghol • Palais du Taj Mahal & bassins à l'aube",
+		"paris_eiffel": "Plateau Calcaire haussmannien & fonte • Tour Eiffel, Seine & réverbères",
+		"colisee_rome": "Plateau Travertin romain & marbre impérial • Colisée & forum antique",
+		"canyon_petra": "Plateau Grès rose nabatéen • Falaises sculptées & cascades de Pétra",
+		"cite_steampunk": "Plateau Laiton riveté & fonte victorienne • Engrenages & dirigeables",
+		"observatoire_celeste": "Plateau Ardoise étoilée & astrolabes d'or • Dômes astronomiques célestes",
 	}
 	var sel_aid: String = GameState.selected_arena_id
 	for aid_key in _play_mode_arena_btns:
@@ -4124,7 +4146,7 @@ func _refresh_play_mode_modal() -> void:
 			UITheme.style_button(ab, ucol if is_sel else ucol.darkened(0.55), uacc if is_sel else ucol, 14, 14)
 	if _play_mode_arena_desc != null and _play_mode_arena_thumb != null:
 		if sel_aid == ArenaCatalog.RANDOM_ID:
-			_play_mode_arena_desc.text = "ARÈNE ALÉATOIRE\nUn des 8 mondes 3D animés & son plateau thématique PBR !"
+			_play_mode_arena_desc.text = "ARÈNE ALÉATOIRE\nUn des %d mondes 3D animés & son plateau thématique PBR !" % ArenaCatalog.get_all_arenas().size()
 			var def_bp: String = str(ArenaCatalog.get_arena("ciel_eternel")["backdrop_path"])
 			if ResourceLoader.exists(def_bp):
 				_play_mode_arena_thumb.texture = load(def_bp)
