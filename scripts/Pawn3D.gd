@@ -6,7 +6,9 @@ signal expression_changed(player_id: int, expr: String)
 const BODY_CENTER_Y: float = 0.545
 const BODY_RADIUS: float = 0.365
 const BODY_SCALE := Vector3(1.045, 0.99, 1.02)
+const MAWA_CHAR_SCALE: float = 0.67
 
+const MAWA_CHARACTER_SCENE: PackedScene = preload("res://characters/core/MawaCharacter.tscn")
 const VELVET_SATIN_SHADER: Shader = preload("res://shaders/organic_velvet_satin.gdshader")
 const ACCESSORY_PBR_SHADER: Shader = preload("res://shaders/accessory_pbr.gdshader")
 const SOFT_SHADOW_SHADER: Shader = preload("res://shaders/soft_ground_shadow.gdshader")
@@ -26,6 +28,8 @@ var equipped_cosmetics: Dictionary = {}
 
 var _visual_root: Node3D
 var _body_pivot: Node3D
+var _mawa_char: MawaCharacter
+var _default_mawa_pose: StringName = &"idle_crossed_arms"
 var _face_root: Node3D
 var _accessory_root: Node3D
 var _cosmetic_root: Node3D
@@ -784,11 +788,23 @@ func _get_cheek_color() -> Color:
 		_:
 			return Color(1.0, 0.48, 0.66)
 
+func get_mawa_character() -> MawaCharacter:
+	return _mawa_char
+
+func _play_mawa_anim(anim_name: StringName) -> void:
+	if _mawa_char != null:
+		_mawa_char.play_anim(anim_name)
+
+func _restore_mawa_idle_anim() -> void:
+	if _mawa_char != null:
+		_mawa_char.play_anim(&"victory" if _is_victory_dancing else _default_mawa_pose)
+
 func _build_character() -> void:
 	for c in get_children():
 		c.queue_free()
 	_all_mats.clear()
 	_stealth_entries.clear()
+	_mawa_char = null
 	_glasses_root = null
 	_crown_root = null
 	_spring_root = null
@@ -797,24 +813,51 @@ func _build_character() -> void:
 	_bandana_tails_root = null
 	_wings_left_root = null
 	_wings_right_root = null
+	_jetpack_flames_root = null
+	_back_banner_root = null
 	_halo_root = null
 	_flame_aura_root = null
+	_left_eye = null
+	_right_eye = null
+	_left_pupil = null
+	_right_pupil = null
+	_left_squint = null
+	_right_squint = null
+	_left_spiral = null
+	_right_spiral = null
+	_left_brow = null
+	_right_brow = null
+	_left_lid = null
+	_right_lid = null
+	_cheek_left = null
+	_cheek_right = null
+	_joy_tear_left = null
+	_joy_tear_right = null
+	_mouth_smile = null
+	_mouth_smirk = null
+	_mouth_grin = null
+	_mouth_open = null
+	_mouth_angry = null
+	_mouth_shock = null
+	_mouth_cry = null
+	_mouth_dizzy = null
+	_mouth_frown = null
 
-	# Grounded soft contact shadow under planted feet (works seamlessly with 4K directional cast shadows AND on low-end GPUs!)
+	# Grounded soft contact shadow under planted sneaker soles (dynamically scaled on jumps & hidden on stealth!)
 	var sh_quad := QuadMesh.new()
-	sh_quad.size = Vector2(0.84, 0.76)
+	sh_quad.size = Vector2(0.86, 0.78)
 	_shadow_mat = ShaderMaterial.new()
 	_shadow_mat.shader = SOFT_SHADOW_SHADER
-	_shadow_mat.set_shader_parameter("shadow_color", Color(0.03, 0.02, 0.09, 0.38))
-	_shadow_mat.set_shader_parameter("softness", 3.6)
-	_shadow_disc = _add_mesh(self, sh_quad, _shadow_mat, Vector3(0, 0.004, 0.02), Vector3(-90, 0, 0), Vector3.ONE, false)
+	_shadow_mat.set_shader_parameter("shadow_color", Color(0.03, 0.02, 0.09, 0.42))
+	_shadow_mat.set_shader_parameter("softness", 3.8)
+	_shadow_disc = _add_mesh(self, sh_quad, _shadow_mat, Vector3(0, 0.004, 0.01), Vector3(-90, 0, 0), Vector3.ONE, false)
 	if _stealth_entries.size() > 0 and _stealth_entries[_stealth_entries.size() - 1]["mesh"] == _shadow_disc:
 		_stealth_entries.pop_back()
 
 	# Base neon turn ring (flush on the ground around planted feet)
 	var ring := TorusMesh.new()
-	ring.inner_radius = 0.39
-	ring.outer_radius = 0.50
+	ring.inner_radius = 0.40
+	ring.outer_radius = 0.51
 	ring.rings = 32
 	ring.ring_segments = 12
 	_ring_mat = StandardMaterial3D.new()
@@ -834,138 +877,119 @@ func _build_character() -> void:
 	_body_pivot.name = "BodyPivot"
 	_visual_root.add_child(_body_pivot)
 
-	# Nintendo Studio Velvet-Satin PBR creature skin (clean, richly shaded 3D volume, analytical Contact AO, silky softbox satin!)
+	# Keep Velvet-Satin & Stealth materials available for hybrid extended Planche 1-8 attachments!
 	_body_mat = _make_velvet_mat(base_color, 0.48, 0.20, 0.24, 0.018, 0)
 	_limb_mat = _make_velvet_mat(base_color.darkened(0.02), 0.50, 0.18, 0.20, 0.016, 1)
 	_leg_mat = _make_velvet_mat(base_color.darkened(0.03), 0.50, 0.18, 0.20, 0.016, 2)
-	var limb_mat: Material = _limb_mat
 
 	_stealth_mat = StandardMaterial3D.new()
-	_stealth_mat.albedo_color = Color(base_color.r, base_color.g, base_color.b, 0.34)
+	_stealth_mat.albedo_color = Color(base_color.r, base_color.g, base_color.b, 0.36)
 	_stealth_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_stealth_mat.roughness = 0.68
-	_stealth_mat.metallic_specular = 0.10
+	_stealth_mat.roughness = 0.62
+	_stealth_mat.metallic_specular = 0.12
+	_stealth_mat.emission_enabled = true
+	_stealth_mat.emission = Color(base_color.r, base_color.g, base_color.b)
+	_stealth_mat.emission_energy_multiplier = 0.32
 
-	var white_mat := _make_mat(Color(0.99, 0.99, 1.0), 0.24, 0.0, 0.03, Color(1, 1, 1))
-	white_mat.metallic_specular = 0.24
-	var black_mat := _make_mat(Color(0.03, 0.03, 0.05), 0.24, 0.04)
-	black_mat.metallic_specular = 0.20
-	var iris_mat := _make_mat(_get_iris_color(), 0.18, 0.04, 0.05, _get_iris_color())
-	iris_mat.metallic_specular = 0.24
-	# Sculpted matte velvety eyebrows (ZERO shiny plastic reflections!)
-	var brow_mat := _make_accessory_mat(_get_brow_color(), 2, 110.0, 0.05, 0.74, 0.0)
-	# Deep matte velvety mouth cavity for authentic 3D depth!
-	var mouth_dark_mat := _make_mat(Color(0.16, 0.015, 0.03), 0.94, 0.0)
-	mouth_dark_mat.metallic_specular = 0.02
-	var tongue_mat := _make_velvet_mat(Color(0.96, 0.20, 0.32), 0.58, 0.18, 0.22, 0.035)
-	var cheek_mat := _make_velvet_mat(_get_cheek_color(), 0.78, 0.18, 0.16, 0.040)
-	# Brushed cast royal gold with micro-scratches (Section D!)
-	var gold_mat := _make_accessory_mat(Color(1.0, 0.78, 0.12), 4, 140.0, 0.075, 0.26, 0.88, 0.06)
-	var joy_tear_mat := _make_mat(Color(0.24, 0.76, 1.0), 0.14, 0.06, 0.20, Color(0.32, 0.84, 1.0))
+	# 1. CANONICAL PIXAR 3D MODULAR CHARACTER (Single Base Mesh + Shared Skeleton3D + Blender 5.2 GLBs!)
+	_mawa_char = MAWA_CHARACTER_SCENE.instantiate() as MawaCharacter
+	_mawa_char.name = "MawaCharacter3D"
+	_mawa_char.scale = Vector3.ONE * MAWA_CHAR_SCALE
+	_body_pivot.add_child(_mawa_char)
+	_mawa_char.set_contact_shadow_visible(false)
 
-	# 1. Sculpted continuous organic ovoid head-body mass (zero neck, zero ears, subtle sculpted cheeks & tapered base!)
-	_add_mesh(_body_pivot, _build_organic_body_mesh(), _body_mat, Vector3.ZERO)
+	var skel: Skeleton3D = _mawa_char.get_skeleton()
+	var inv_scl: Vector3 = Vector3.ONE / MAWA_CHAR_SCALE
 
-	# 2. Short sturdy organically tapered legs + Sculpted 3D High-Top Hero Sneakers PLANTED on _visual_root (y = 0.000)!
-	# Proportions: High-top sneakers ~14.5%, short legs ~12%, central head-body mass ~68%!
-	var leg_cyl := CylinderMesh.new()
-	leg_cyl.top_radius = 0.068
-	leg_cyl.bottom_radius = 0.052
-	leg_cyl.height = 0.160
-	leg_cyl.radial_segments = 20
-
+	# 2. Lightweight socket anchors (tracked on Pixar Skeleton3D bones for hybrid Planche 1-8 items & hammer!)
 	_left_foot = Node3D.new()
 	_left_foot.position = Vector3(-0.145, 0.0, 0.0)
 	_visual_root.add_child(_left_foot)
-	_add_mesh(_left_foot, leg_cyl, _leg_mat, Vector3(0.0, 0.180, 0.0), Vector3(0, 0, -5))
-	_left_leg_root = Node3D.new()
-	_left_leg_root.name = "LeftLegSocket"
-	_left_foot.add_child(_left_leg_root)
-	_left_shoe_root = Node3D.new()
-	_left_shoe_root.name = "LeftShoeSocket"
-	_left_foot.add_child(_left_shoe_root)
-
 	_right_foot = Node3D.new()
 	_right_foot.position = Vector3(0.145, 0.0, 0.0)
 	_visual_root.add_child(_right_foot)
-	_add_mesh(_right_foot, leg_cyl, _leg_mat, Vector3(0.0, 0.180, 0.0), Vector3(0, 0, 5))
+
+	_left_leg_root = Node3D.new()
+	_left_leg_root.name = "LeftLegSocket"
+	_left_shoe_root = Node3D.new()
+	_left_shoe_root.name = "LeftShoeSocket"
 	_right_leg_root = Node3D.new()
 	_right_leg_root.name = "RightLegSocket"
-	_right_foot.add_child(_right_leg_root)
 	_right_shoe_root = Node3D.new()
 	_right_shoe_root.name = "RightShoeSocket"
+
+	_left_foot.add_child(_left_leg_root)
+	_left_foot.add_child(_left_shoe_root)
+	_right_foot.add_child(_right_leg_root)
 	_right_foot.add_child(_right_shoe_root)
 
 	_feet_fx_root = Node3D.new()
 	_feet_fx_root.name = "FeetFXRoot"
 	_visual_root.add_child(_feet_fx_root)
 
-	# 3. Short thick curved cartoon arms + VOLUNTARILY OVERSIZED sculpted cartoon fists!
-	var palm_sp := SphereMesh.new()
-	palm_sp.radius = 0.078
-	palm_sp.height = 0.156
-	palm_sp.radial_segments = 18
-	palm_sp.rings = 12
-	var thumb_cap := CapsuleMesh.new()
-	thumb_cap.radius = 0.029
-	thumb_cap.height = 0.082
-	thumb_cap.radial_segments = 10
-	var knuckle_sp := SphereMesh.new()
-	knuckle_sp.radius = 0.032
-	knuckle_sp.height = 0.064
-	knuckle_sp.radial_segments = 10
+	_left_arm = Node3D.new()
+	_left_arm.position = Vector3(-0.342, BODY_CENTER_Y - 0.038, 0.012)
+	_body_pivot.add_child(_left_arm)
+	_right_arm = Node3D.new()
+	_right_arm.position = Vector3(0.342, BODY_CENTER_Y - 0.038, 0.012)
+	_body_pivot.add_child(_right_arm)
 
-	for side_idx in range(2):
-		var s: float = -1.0 if side_idx == 0 else 1.0
-		var arm_node := Node3D.new()
-		arm_node.position = Vector3(s * 0.342, BODY_CENTER_Y - 0.038, 0.012)
-		_body_pivot.add_child(arm_node)
+	_left_hand_root = Node3D.new()
+	_left_hand_root.name = "LeftHandSocket"
+	_right_hand_root = Node3D.new()
+	_right_hand_root.name = "RightHandSocket"
+	_left_wrist_root = Node3D.new()
+	_left_wrist_root.name = "LeftWristSocket"
+	_right_wrist_root = Node3D.new()
+	_right_wrist_root.name = "RightWristSocket"
 
-		# Continuous short thick curved arm tube from side of orb -> elbow -> wrist
-		var arm_pts := PackedVector3Array([
-			Vector3(-s * 0.032, 0.015, 0.0),
-			Vector3(s * 0.052, -0.012, 0.006),
-			Vector3(s * 0.125, -0.068, 0.018),
-			Vector3(s * 0.120, -0.136, 0.044),
-			Vector3(s * 0.076, -0.172, 0.070),
-		])
-		var arm_rads := PackedFloat32Array([0.070, 0.069, 0.066, 0.063, 0.058])
-		var arm_mesh := _build_tube_mesh(arm_pts, arm_rads, 14, true)
-		_add_mesh(arm_node, arm_mesh, limb_mat, Vector3.ZERO)
+	var hammer_parent: Node3D = _right_arm
+	# Attach hybrid hand/wrist sockets directly to Pixar Skeleton3D bones (Hand_L/R, Forearm_L/R)!
+	# Note: in MawaCharacter Blender rig, Hand_L is +X (character left / viewer right), Hand_R is -X (character right / viewer left).
+	if skel != null and skel.find_bone("Hand_L") >= 0 and skel.find_bone("Hand_R") >= 0:
+		var att_hl := BoneAttachment3D.new()
+		att_hl.bone_name = "Hand_R"
+		skel.add_child(att_hl)
+		_left_hand_root.scale = inv_scl
+		att_hl.add_child(_left_hand_root)
 
-		# Oversized chunky cartoon fist at wrist (using _limb_mat so ZERO false belly AO!)
-		var fist := Node3D.new()
-		fist.position = Vector3(s * 0.072, -0.184, 0.078)
-		arm_node.add_child(fist)
-		_add_mesh(fist, palm_sp, _limb_mat, Vector3.ZERO, Vector3.ZERO, Vector3(1.10, 1.04, 1.04))
-		_add_mesh(fist, thumb_cap, _limb_mat, Vector3(-s * 0.048, 0.036, 0.040), Vector3(30, 0, s * 36), Vector3.ONE, false)
-		_add_mesh(fist, knuckle_sp, _limb_mat, Vector3(-s * 0.036, -0.020, 0.056), Vector3.ZERO, Vector3(1.16, 0.96, 0.94), false)
-		_add_mesh(fist, knuckle_sp, _limb_mat, Vector3(0.0, -0.032, 0.054), Vector3.ZERO, Vector3(1.10, 0.96, 0.94), false)
-		_add_mesh(fist, knuckle_sp, _limb_mat, Vector3(s * 0.034, -0.022, 0.048), Vector3.ZERO, Vector3(1.02, 0.94, 0.92), false)
+		var att_hr := BoneAttachment3D.new()
+		att_hr.bone_name = "Hand_L"
+		skel.add_child(att_hr)
+		_right_hand_root.scale = inv_scl
+		att_hr.add_child(_right_hand_root)
 
-		var wrist := Node3D.new()
-		wrist.position = Vector3(s * 0.105, -0.146, 0.048)
-		wrist.rotation_degrees = Vector3(24, 0, -s * 34)
-		arm_node.add_child(wrist)
+		# Mount Hammer Prop on a dedicated sibling node on Hand_L so _rebuild_cosmetics NEVER frees it!
+		var hammer_mount := Node3D.new()
+		hammer_mount.name = "HammerMount"
+		hammer_mount.scale = inv_scl
+		att_hr.add_child(hammer_mount)
+		hammer_parent = hammer_mount
 
-		var hand_sock := Node3D.new()
-		hand_sock.name = "LeftHandSocket" if side_idx == 0 else "RightHandSocket"
-		fist.add_child(hand_sock)
+		var att_wl := BoneAttachment3D.new()
+		att_wl.bone_name = "Forearm_R"
+		skel.add_child(att_wl)
+		_left_wrist_root.scale = inv_scl
+		att_wl.add_child(_left_wrist_root)
 
-		if side_idx == 0:
-			_left_arm = arm_node
-			_left_wrist_root = wrist
-			_left_hand_root = hand_sock
-		else:
-			_right_arm = arm_node
-			_right_wrist_root = wrist
-			_right_hand_root = hand_sock
+		var att_wr := BoneAttachment3D.new()
+		att_wr.bone_name = "Forearm_L"
+		skel.add_child(att_wr)
+		_right_wrist_root.scale = inv_scl
+		att_wr.add_child(_right_wrist_root)
+	else:
+		_left_arm.add_child(_left_hand_root)
+		_right_arm.add_child(_right_hand_root)
+		_left_arm.add_child(_left_wrist_root)
+		_right_arm.add_child(_right_wrist_root)
 
-	# 4. 3D Hammer Prop attached to right hand (hidden until Marteau smash!)
+	# 3. 3D Hammer Prop attached to Pixar right hand (hidden until Marteau smash!)
+	var gold_mat := _make_accessory_mat(Color(1.0, 0.78, 0.12), 4, 140.0, 0.075, 0.26, 0.88, 0.06)
 	_hammer_prop = Node3D.new()
-	_hammer_prop.position = Vector3(0.09, -0.19, 0.09)
+	_hammer_prop.position = Vector3(0.06, -0.04, 0.14)
+	_hammer_prop.rotation_degrees = Vector3(36.0, 0.0, -18.0)
 	_hammer_prop.visible = false
-	_right_arm.add_child(_hammer_prop)
+	hammer_parent.add_child(_hammer_prop)
 	var wood_mat := _make_mat(Color(0.66, 0.38, 0.16), 0.50, 0.0, 0.0, Color.BLACK, false)
 	var steel_mat := _make_mat(Color(0.76, 0.80, 0.88), 0.22, 0.75, 0.10, Color(0.8, 0.88, 1.0), false)
 	var handle := CylinderMesh.new()
@@ -985,255 +1009,11 @@ func _build_character() -> void:
 	_add_mesh(_hammer_prop, hband, gold_mat, Vector3(-0.16, 0.52, 0), Vector3(0, 0, 90))
 	_add_mesh(_hammer_prop, hband, gold_mat, Vector3(0.16, 0.52, 0), Vector3(0, 0, 90))
 
-	# ==========================================================================
-	# 5. FACE ROOT — CENTERED AT ORB CENTER (0, BODY_CENTER_Y, 0)
-	# Every eye, brow, cheek, and curved mouth conforms to the orb surface!
-	# ==========================================================================
+	# 4. Face & Hybrid Cosmetic Roots anchored cleanly on _body_pivot
 	_face_root = Node3D.new()
 	_face_root.position = Vector3(0, BODY_CENTER_Y, 0)
 	_body_pivot.add_child(_face_root)
 
-	# Subtle cheeks hidden in clean heroic poses (ZERO floating bright pink pill stickers on cheeks!)
-	var cheek_sp := SphereMesh.new()
-	cheek_sp.radius = 0.046
-	cheek_sp.height = 0.054
-	_cheek_left = _add_mesh(_face_root, cheek_sp, cheek_mat, Vector3(-0.195, -0.024, _orb_z_at(-0.195, -0.024) - 0.002), Vector3(0, -28, 8), Vector3(1.10, 0.56, 0.16), false)
-	_cheek_right = _add_mesh(_face_root, cheek_sp, cheek_mat, Vector3(0.195, -0.024, _orb_z_at(0.195, -0.024) - 0.002), Vector3(0, 28, -8), Vector3(1.10, 0.56, 0.16), false)
-	_cheek_left.visible = false
-	_cheek_right.visible = false
-
-	# Signature glossy tears of joy (for Jaune's iconic laughing-tears face!)
-	var jtear_mesh := SphereMesh.new()
-	jtear_mesh.radius = 0.036
-	jtear_mesh.height = 0.090
-	_joy_tear_left = _add_mesh(_face_root, jtear_mesh, joy_tear_mat, Vector3(-0.205, 0.024, _orb_z_at(-0.205, 0.024) + 0.006), Vector3(8, -28, -42), Vector3(0.88, 1.15, 0.62), false)
-	_joy_tear_right = _add_mesh(_face_root, jtear_mesh, joy_tear_mat, Vector3(0.205, 0.024, _orb_z_at(0.205, 0.024) + 0.006), Vector3(8, 28, 42), Vector3(0.88, 1.15, 0.62), false)
-	_joy_tear_left.visible = false
-	_joy_tear_right.visible = false
-
-	# Expressive Pixar-style Eyes: plump white sclera + colored iris + pupil + dual catchlights + optional scheming eyelids!
-	var eye_sp := SphereMesh.new()
-	eye_sp.radius = 0.100
-	eye_sp.height = 0.200
-	eye_sp.radial_segments = 24
-	eye_sp.rings = 14
-	var iris_sp := SphereMesh.new()
-	iris_sp.radius = 0.054
-	iris_sp.height = 0.108
-	iris_sp.radial_segments = 18
-	var pupil_sp := SphereMesh.new()
-	pupil_sp.radius = 0.036
-	pupil_sp.height = 0.072
-	pupil_sp.radial_segments = 16
-	var glint_big := SphereMesh.new()
-	glint_big.radius = 0.015
-	glint_big.height = 0.030
-	var glint_sm := SphereMesh.new()
-	glint_sm.radius = 0.0085
-	glint_sm.height = 0.017
-	var lid_box := BoxMesh.new()
-	lid_box.size = Vector3(0.195, 0.064, 0.052)
-
-	for side_idx in range(2):
-		var s: float = -1.0 if side_idx == 0 else 1.0
-		var eye_node := Node3D.new()
-		var ez := _orb_z_at(s * 0.100, 0.062) - 0.014
-		eye_node.position = Vector3(s * 0.100, 0.062, ez)
-		eye_node.rotation_degrees = Vector3(-8, s * 14, 0)
-		_face_root.add_child(eye_node)
-		_add_mesh(eye_node, eye_sp, white_mat, Vector3.ZERO, Vector3.ZERO, Vector3(1.02, 1.12, 0.45), false)
-
-		var pup_node := Node3D.new()
-		pup_node.position = Vector3(-s * 0.014, -0.004, 0.036)
-		eye_node.add_child(pup_node)
-		_add_mesh(pup_node, iris_sp, iris_mat, Vector3.ZERO, Vector3.ZERO, Vector3(1.0, 1.06, 0.42), false)
-		_add_mesh(pup_node, pupil_sp, black_mat, Vector3(0.0, 0.0, 0.014), Vector3.ZERO, Vector3(1.0, 1.04, 0.40), false)
-		_add_mesh(pup_node, glint_big, white_mat, Vector3(-0.018, 0.020, 0.026), Vector3.ZERO, Vector3.ONE, false)
-		_add_mesh(pup_node, glint_sm, white_mat, Vector3(0.014, -0.015, 0.024), Vector3.ZERO, Vector3.ONE, false)
-
-		# Smooth curved upper eyelid shell hugging the eye sclera (zero protruding flat box!)
-		var lid_sp := SphereMesh.new()
-		lid_sp.radius = 0.103
-		lid_sp.height = 0.104
-		lid_sp.radial_segments = 18
-		lid_sp.rings = 8
-		var lid_mi := _add_mesh(eye_node, lid_sp, _limb_mat, Vector3(0.0, 0.064, 0.004), Vector3(0, 0, -s * 14.0), Vector3(1.04, 0.72, 0.48), false)
-		lid_mi.visible = false
-
-		if side_idx == 0:
-			_left_eye = eye_node
-			_left_pupil = pup_node
-			_left_lid = lid_mi
-		else:
-			_right_eye = eye_node
-			_right_pupil = pup_node
-			_right_lid = lid_mi
-
-	# Joyful squinting '^ ^' eyelids (used in happy & Jaune's signature laughing idle!)
-	var squint_pts := PackedVector3Array([
-		Vector3(-0.078, -0.024, -0.008),
-		Vector3(-0.044, 0.024, 0.008),
-		Vector3(0.0, 0.044, 0.014),
-		Vector3(0.044, 0.024, 0.008),
-		Vector3(0.078, -0.024, -0.008),
-	])
-	var squint_rads := PackedFloat32Array([0.015, 0.022, 0.025, 0.022, 0.015])
-	var squint_mesh := _build_tube_mesh(squint_pts, squint_rads, 10, true)
-
-	_left_squint = Node3D.new()
-	_left_squint.position = Vector3(-0.102, 0.076, _orb_z_at(-0.102, 0.076) + 0.012)
-	_left_squint.rotation_degrees = Vector3(-8, -16, 6)
-	_left_squint.visible = false
-	_face_root.add_child(_left_squint)
-	_add_mesh(_left_squint, squint_mesh, brow_mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
-
-	_right_squint = Node3D.new()
-	_right_squint.position = Vector3(0.102, 0.076, _orb_z_at(0.102, 0.076) + 0.012)
-	_right_squint.rotation_degrees = Vector3(-8, 16, -6)
-	_right_squint.visible = false
-	_face_root.add_child(_right_squint)
-	_add_mesh(_right_squint, squint_mesh, brow_mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
-
-	# Spiral dizzy eyes ('@ @')
-	var spiral_disc := SphereMesh.new()
-	spiral_disc.radius = 0.084
-	spiral_disc.height = 0.168
-	var spiral_mesh := _build_spiral_mesh(2.6, 0.068, 0.0085)
-	for side_idx in range(2):
-		var s: float = -1.0 if side_idx == 0 else 1.0
-		var sp_node := Node3D.new()
-		sp_node.position = Vector3(s * 0.102, 0.064, _orb_z_at(s * 0.102, 0.064) + 0.002)
-		sp_node.rotation_degrees = Vector3(-8, s * 15, 0)
-		sp_node.visible = false
-		_face_root.add_child(sp_node)
-		_add_mesh(sp_node, spiral_disc, white_mat, Vector3.ZERO, Vector3.ZERO, Vector3(1.0, 1.0, 0.34), false)
-		_add_mesh(sp_node, spiral_mesh, black_mat, Vector3(0, 0, 0.030), Vector3.ZERO, Vector3.ONE, false)
-		if side_idx == 0:
-			_left_spiral = sp_node
-		else:
-			_right_spiral = sp_node
-
-	# Bold Sculpted 3D Wedge Eyebrows hugging the exact orb surface!
-	var brow_mesh_l := _build_curved_wedge_brow(0.195, 0.048, 0.066, 0.022, _orb_rz() + 0.012)
-	var brow_mesh_r := _build_curved_wedge_brow(0.195, 0.066, 0.048, 0.022, _orb_rz() + 0.012)
-
-	_left_brow = Node3D.new()
-	_left_brow.position = Vector3(-0.108, 0.158, _orb_z_at(-0.108, 0.158) + 0.022)
-	_face_root.add_child(_left_brow)
-	_add_mesh(_left_brow, brow_mesh_l, brow_mat, Vector3.ZERO, Vector3(-14, -14, 0), Vector3.ONE, false)
-
-	_right_brow = Node3D.new()
-	_right_brow.position = Vector3(0.108, 0.158, _orb_z_at(0.108, 0.158) + 0.022)
-	_face_root.add_child(_right_brow)
-	_add_mesh(_right_brow, brow_mesh_r, brow_mat, Vector3.ZERO, Vector3(-14, 14, 0), Vector3.ONE, false)
-
-	# ==========================================================================
-	# SCULPTED 3D CURVED MOUTHS (HUGGING THE ORB — ZERO FLAT STICKS!)
-	# ==========================================================================
-
-	# A. Symmetric curved smile arc (flush inset — never floating off the face!)
-	_mouth_smile = Node3D.new()
-	_face_root.add_child(_mouth_smile)
-	var smile_arc := _build_curved_arc_tube(0.118, -0.088, 0.034, 0.0095, 18, 0.002, 0.0)
-	_add_mesh(_mouth_smile, smile_arc, black_mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
-
-	# A2. Asymmetric cocky smirk (Bleu & Vert signature sly smile!)
-	_mouth_smirk = Node3D.new()
-	_mouth_smirk.visible = false
-	_face_root.add_child(_mouth_smirk)
-	var smirk_arc := _build_curved_arc_tube(0.122, -0.086, 0.036, 0.0098, 18, 0.002, 0.024)
-	_add_mesh(_mouth_smirk, smirk_arc, black_mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
-
-	# B. Confident curved white-teeth grin with crisp dark sculpted lip contour (Bleu & Vert sly grin!)
-	_mouth_grin = Node3D.new()
-	_mouth_grin.visible = false
-	_face_root.add_child(_mouth_grin)
-	var grin_border := _build_curved_mouth_patch(0.138, -0.034, -0.134, -0.018, -0.012, 0.009, 0.012)
-	var grin_teeth := _build_curved_mouth_patch(0.114, -0.052, -0.114, -0.016, -0.010, 0.016, 0.012)
-	_add_mesh(_mouth_grin, grin_border, black_mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
-	_add_mesh(_mouth_grin, grin_teeth, white_mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
-
-	# C. Curved downward frown arc (Rouge idle & pout!)
-	_mouth_frown = Node3D.new()
-	_mouth_frown.visible = false
-	_face_root.add_child(_mouth_frown)
-	var frown_arc := _build_curved_arc_tube(0.122, -0.066, -0.040, 0.013, 16, 0.008)
-	_add_mesh(_mouth_frown, frown_arc, black_mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
-
-	# D. Wide joyful D-shaped laughing open mouth with curved white upper teeth & bilobed heart tongue!
-	_mouth_open = Node3D.new()
-	_mouth_open.visible = false
-	_face_root.add_child(_mouth_open)
-	var open_rim := _build_curved_mouth_patch(0.154, -0.012, -0.194, -0.018, -0.015, 0.002, 0.008)
-	var open_cav := _build_curved_mouth_patch(0.142, -0.018, -0.184, -0.016, -0.014, 0.008, 0.008)
-	var open_teeth := _build_curved_mouth_patch(0.128, -0.020, -0.064, -0.014, -0.012, 0.016, 0.010)
-	_add_mesh(_mouth_open, open_rim, black_mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
-	_add_mesh(_mouth_open, open_cav, mouth_dark_mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
-	_add_mesh(_mouth_open, open_teeth, white_mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
-	var t_lobe := SphereMesh.new()
-	t_lobe.radius = 0.053
-	t_lobe.height = 0.090
-	var open_tz := _orb_z_at(0.030, -0.140) + 0.006
-	_add_mesh(_mouth_open, t_lobe, tongue_mat, Vector3(-0.030, -0.140, open_tz), Vector3(14, -10, 12), Vector3(1.05, 0.82, 0.42), false)
-	_add_mesh(_mouth_open, t_lobe, tongue_mat, Vector3(0.030, -0.140, open_tz), Vector3(14, 10, -12), Vector3(1.05, 0.82, 0.42), false)
-
-	# E. Angry curved gritted-teeth scowl with crisp interior tooth divider grooves (cleanly contained inside lip border!)
-	_mouth_angry = Node3D.new()
-	_mouth_angry.visible = false
-	_face_root.add_child(_mouth_angry)
-	var gr_border := _build_curved_mouth_patch(0.146, -0.034, -0.148, 0.026, 0.020, 0.003, 0.010)
-	var gr_teeth := _build_curved_mouth_patch(0.128, -0.044, -0.132, 0.024, 0.018, 0.012, 0.013)
-	_add_mesh(_mouth_angry, gr_border, black_mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
-	_add_mesh(_mouth_angry, gr_teeth, white_mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
-	var bite_line := _build_curved_arc_tube(0.106, -0.068, -0.020, 0.0044, 12, 0.023)
-	_add_mesh(_mouth_angry, bite_line, black_mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
-	var sep_cap := CapsuleMesh.new()
-	sep_cap.radius = 0.0036
-	sep_cap.height = 0.052
-	for sx in [-0.062, -0.021, 0.021, 0.062]:
-		var sxf: float = float(sx)
-		var syf: float = -0.072 - absf(sxf) * 0.16
-		var sz: float = _orb_z_at(sxf, syf) + 0.023
-		_add_mesh(_mouth_angry, sep_cap, black_mat, Vector3(sxf, syf, sz), Vector3(8, 0, 0), Vector3.ONE, false)
-
-	# F. Shock / Surprised inverted-U open mouth with tiny tongue
-	_mouth_shock = Node3D.new()
-	_mouth_shock.visible = false
-	_face_root.add_child(_mouth_shock)
-	var sh_rim := _build_curved_mouth_patch(0.084, -0.028, -0.174, 0.022, -0.012, 0.003, 0.008)
-	var sh_cav := _build_curved_mouth_patch(0.072, -0.036, -0.164, 0.020, -0.010, 0.010, 0.008)
-	_add_mesh(_mouth_shock, sh_rim, black_mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
-	_add_mesh(_mouth_shock, sh_cav, mouth_dark_mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
-	_add_mesh(_mouth_shock, t_lobe, tongue_mat, Vector3(0.0, -0.138, _orb_z_at(0.0, -0.138) + 0.008), Vector3(14, 0, 0), Vector3(0.86, 0.62, 0.38), false)
-
-	# G. Crying wailing downward-arched open mouth
-	_mouth_cry = Node3D.new()
-	_mouth_cry.visible = false
-	_face_root.add_child(_mouth_cry)
-	var cr_rim := _build_curved_mouth_patch(0.138, -0.028, -0.178, 0.032, 0.020, 0.003, 0.008)
-	var cr_cav := _build_curved_mouth_patch(0.126, -0.036, -0.168, 0.030, 0.018, 0.010, 0.008)
-	_add_mesh(_mouth_cry, cr_rim, black_mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
-	_add_mesh(_mouth_cry, cr_cav, mouth_dark_mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
-	_add_mesh(_mouth_cry, t_lobe, tongue_mat, Vector3(0.0, -0.132, _orb_z_at(0.0, -0.132) + 0.008), Vector3(14, 0, 0), Vector3(1.15, 0.65, 0.40), false)
-
-	# H. Dizzy / KO open mouth with big drooping pink tongue sticking out!
-	_mouth_dizzy = Node3D.new()
-	_mouth_dizzy.visible = false
-	_face_root.add_child(_mouth_dizzy)
-	var dz_rim := _build_curved_mouth_patch(0.116, -0.050, -0.148, 0.010, -0.010, 0.004, 0.008)
-	var dz_cav := _build_curved_mouth_patch(0.104, -0.058, -0.138, 0.008, -0.008, 0.012, 0.008)
-	_add_mesh(_mouth_dizzy, dz_rim, black_mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
-	_add_mesh(_mouth_dizzy, dz_cav, mouth_dark_mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
-	var droop_pts := PackedVector3Array([
-		Vector3(0.0, 0.0, 0.0),
-		Vector3(0.020, -0.054, 0.026),
-		Vector3(0.040, -0.104, 0.018),
-	])
-	var droop_rads := PackedFloat32Array([0.042, 0.045, 0.036])
-	var droop_mesh := _build_tube_mesh(droop_pts, droop_rads, 12, true)
-	_add_mesh(_mouth_dizzy, droop_mesh, tongue_mat, Vector3(0.008, -0.104, _orb_z_at(0.008, -0.104) + 0.016), Vector3.ZERO, Vector3(1.0, 1.0, 0.62), false)
-
-	# --- COSMETICS ROOTS ---
 	_accessory_root = Node3D.new()
 	_body_pivot.add_child(_accessory_root)
 
@@ -1242,9 +1022,7 @@ func _build_character() -> void:
 	_body_pivot.add_child(_cosmetic_root)
 	_rebuild_cosmetics()
 
-	# ==========================================================================
-	# 6. 3D EMOTION VFX RIG (TRUE 5-POINT STARS, CARTOON STEAM CLOUDS, TEARS!)
-	# ==========================================================================
+	# 5. 3D EMOTION VFX RIG (TRUE 5-POINT STARS, CARTOON STEAM CLOUDS, TEARS!)
 	_dizzy_stars = Node3D.new()
 	_dizzy_stars.position = Vector3(0, BODY_CENTER_Y + _orb_ry() + 0.19, 0)
 	_dizzy_stars.visible = false
@@ -1255,7 +1033,6 @@ func _build_character() -> void:
 		var ang := float(i) * TAU / 3.0
 		_add_mesh(_dizzy_stars, star_mesh, star_mat, Vector3(cos(ang) * 0.36, 0, sin(ang) * 0.36), Vector3(14, -rad_to_deg(ang), 0), Vector3.ONE, false)
 
-	# Fluffy cartoon white steam puffs (matching Rouge & Vert Bible Visuelle rage!)
 	var steam_mat := _make_mat(Color(0.98, 0.99, 1.0, 0.94), 0.45, 0.0, 0.35, Color(1.0, 1.0, 1.0), false)
 	steam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	var puff_sp := SphereMesh.new()
@@ -1286,7 +1063,6 @@ func _build_character() -> void:
 	_sweat_drop_2 = _add_mesh(_body_pivot, sweat_mesh, sweat_mat, Vector3(-0.37, 0.68, 0.20), Vector3(0, 0, 18), Vector3(0.74, 1.12, 0.74), false)
 	_sweat_drop_2.visible = false
 
-	# Streaming glossy cartoon crying waterfall tears!
 	var tear_mat := _make_mat(Color(0.20, 0.76, 1.0, 0.92), 0.10, 0.08, 0.55, Color(0.24, 0.82, 1.0), false)
 	tear_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	for side_idx in range(2):
@@ -1342,8 +1118,24 @@ func _rebuild_cosmetics() -> void:
 
 	var eq: Dictionary = CustomizationCatalog.normalize_loadout(equipped_cosmetics)
 	var vars: Dictionary = eq.get("variants", {}) if eq.get("variants") is Dictionary else {}
+	var handled: Dictionary = {}
 
-	# PLANCHE 06: Drive Organic Velvet Satin PBR Body Skin & Custom Colors immediately!
+	# CANONICAL PIXAR 3D CHARACTER ADAPTER (Single Base Mesh + Blender 5.2 GLBs + Planche 06 Skins!)
+	if _mawa_char != null:
+		var adapt: Dictionary = MawaLoadoutAdapter.apply_to_character(_mawa_char, char_id, base_color, accent_color, eq)
+		handled = adapt.get("handled", {}) as Dictionary
+		_default_mawa_pose = adapt.get("default_pose", &"idle_crossed_arms") as StringName
+		var eff_p: Color = adapt.get("primary_color", base_color) as Color
+		var eff_s: Color = adapt.get("secondary_color", accent_color) as Color
+		if _stealth_mat != null:
+			_stealth_mat.albedo_color = Color(eff_p.r, eff_p.g, eff_p.b, 0.38)
+			_stealth_mat.emission = eff_p
+		if _ring_mat != null:
+			_ring_mat.albedo_color = eff_s
+			_ring_mat.emission = eff_s
+		_restore_mawa_idle_anim()
+
+	# Also keep procedural limb/body shader mats synced for any hybrid extended Planche 1-8 attachments!
 	PawnCosmeticBuilder.apply_body_skin(self, eq)
 
 	# Helper closure to fetch item + resolved variant primary/secondary colors
@@ -1407,13 +1199,13 @@ func _rebuild_cosmetics() -> void:
 	var has_full_hat := (head_mk != "none" and head_mk not in ["couronne_royale", "couronne_imperiale", "couronne_glace"])
 	var has_ninja_band := (face_mk == "bandeau_ninja")
 
-	# --- PLANCHE 01: HAIR, HEAD, EYES, FACE, AUDIO ---
-	if str(d_hair["mesh_key"]) != "none":
+	# --- PLANCHE 01: HAIR, HEAD, EYES, FACE, AUDIO (hybrid fallback ONLY when not natively handled by Blender 5.2 GLBs!) ---
+	if str(d_hair["mesh_key"]) != "none" and not bool(handled.get("hair", false)):
 		if not PawnCosmeticBuilder.build_extended_hair(self, d_hair["item"], d_hair["c1"], d_hair["c2"], has_full_hat):
 			var h_c1 := _make_accessory_mat(d_hair["c1"], 0, 120.0, 0.08, 0.78, 0.0)
 			_build_hair_slot(str(d_hair["mesh_key"]), has_full_hat, has_ninja_band, black_mat, h_c1, gold_mat, silver_mat)
 
-	if head_mk != "none":
+	if head_mk != "none" and not bool(handled.get("head", false)):
 		if not PawnCosmeticBuilder.build_extended_head(self, d_head["item"], d_head["c1"], d_head["c2"]):
 			var hc1 := _make_accessory_mat(d_head["c1"], 4 if head_mk in ["couronne_royale", "casque_viking", "casque_chevalier"] else 0, 135.0, 0.08, 0.28 if head_mk in ["couronne_royale", "casque_viking", "casque_chevalier"] else 0.82, 0.86 if head_mk in ["couronne_royale", "casque_viking", "casque_chevalier"] else 0.0)
 			var hc2 := _make_accessory_mat(d_head["c2"], 4 if head_mk == "casquette_couronne_noire" else 0, 130.0, 0.08, 0.28 if head_mk == "casquette_couronne_noire" else 0.82, 0.86 if head_mk == "casquette_couronne_noire" else 0.0)
@@ -1425,13 +1217,13 @@ func _rebuild_cosmetics() -> void:
 			else:
 				_build_head_slot(head_mk, hc1, hc1 if head_mk in ["bob_blanc", "casquette_envers_blanche"] else white_mat, hc2, gold_mat, hc1 if head_mk in ["casque_viking", "casque_chevalier"] else silver_mat, steel_dark_mat, ivory_mat, ruby_mat, sapphire_mat, emerald_mat)
 
-	if str(d_eyes["mesh_key"]) != "none":
+	if str(d_eyes["mesh_key"]) != "none" and not bool(handled.get("eyes", false)):
 		if not PawnCosmeticBuilder.build_extended_eyes(self, d_eyes["item"], d_eyes["c1"], d_eyes["c2"]):
 			var ec1 := _make_accessory_mat(d_eyes["c1"], 2, 120.0, 0.06, 0.48, 0.14)
 			var ec2 := _make_mat(d_eyes["c2"], 0.12, 0.16, 0.95, d_eyes["c2"])
 			_build_eyes_slot(str(d_eyes["mesh_key"]), ec1, lens_dark_mat, white_mat, ec1, ec2, silver_mat, ec2)
 
-	if face_mk != "none":
+	if face_mk != "none" and not bool(handled.get("face", false)):
 		if face_mk in ["bandeau_ninja", "bandeau_tete_orange"]:
 			var fc1 := _make_accessory_mat(d_face["c1"], 0, 135.0, 0.09, 0.84, 0.0)
 			var fc2 := _make_accessory_mat(d_face["c2"], 4, 140.0, 0.06, 0.28, 0.85)
@@ -1439,7 +1231,7 @@ func _rebuild_cosmetics() -> void:
 		else:
 			PawnCosmeticBuilder.build_face_slot(self, d_face["item"], d_face["c1"], d_face["c2"])
 
-	if str(d_audio["mesh_key"]) != "none":
+	if str(d_audio["mesh_key"]) != "none" and not bool(handled.get("audio", false)):
 		if not PawnCosmeticBuilder.build_extended_audio(self, d_audio["item"], d_audio["c1"], d_audio["c2"], has_full_hat):
 			var ac1 := _make_accessory_mat(d_audio["c1"], 2, 120.0, 0.06, 0.46, 0.14)
 			var ac2 := _make_mat(d_audio["c2"], 0.14, 0.18, 1.35, d_audio["c2"])
@@ -1447,7 +1239,7 @@ func _rebuild_cosmetics() -> void:
 
 	# --- PLANCHE 02: NECK & CHEST ---
 	var neck_mk: String = str(d_neck["mesh_key"])
-	if neck_mk != "none":
+	if neck_mk != "none" and not bool(handled.get("neck", false)):
 		if neck_mk in ["bandana_orange", "bandana_noir_couronne", "bandana_blanc_motif", "bandana_damier"]:
 			var nc1 := _make_accessory_mat(d_neck["c1"], 0, 130.0, 0.09, 0.84, 0.0)
 			var nc2 := _make_accessory_mat(d_neck["c2"], 4 if d_neck["c2"].r > 0.8 and d_neck["c2"].g > 0.6 else 0, 135.0, 0.07, 0.28, 0.82 if d_neck["c2"].b < 0.35 else 0.0)
@@ -1464,14 +1256,14 @@ func _rebuild_cosmetics() -> void:
 		PawnCosmeticBuilder.build_hand_slot(self, _left_hand_root, -1.0, d_lhand["item"], d_lhand["c1"], d_lhand["c2"])
 	if str(d_rhand["mesh_key"]) != "none":
 		PawnCosmeticBuilder.build_hand_slot(self, _right_hand_root, 1.0, d_rhand["item"], d_rhand["c1"], d_rhand["c2"])
-	if str(d_lwrist["mesh_key"]) != "none":
+	if str(d_lwrist["mesh_key"]) != "none" and not bool(handled.get("left_wrist", false)):
 		PawnCosmeticBuilder.build_wrist_slot_single(self, _left_wrist_root, d_lwrist["item"], d_lwrist["c1"], d_lwrist["c2"])
-	if str(d_rwrist["mesh_key"]) != "none":
+	if str(d_rwrist["mesh_key"]) != "none" and not bool(handled.get("right_wrist", false)):
 		PawnCosmeticBuilder.build_wrist_slot_single(self, _right_wrist_root, d_rwrist["item"], d_rwrist["c1"], d_rwrist["c2"])
 
 	# --- PLANCHE 04: CAPE & BACK GEAR (WINGS, JETPACK, BACKPACK, SHURIKEN, BANNER) ---
 	var cape_mk: String = str(d_cape["mesh_key"])
-	if cape_mk != "none":
+	if cape_mk != "none" and not bool(handled.get("cape", false)):
 		var cp_c1 := _make_accessory_mat(d_cape["c1"], 0, 125.0, 0.095, 0.86, 0.0)
 		var cp_c2 := _make_accessory_mat(d_cape["c2"], 3 if cape_mk == "cape_royale" else 4, 140.0, 0.10, 0.92 if cape_mk == "cape_royale" else 0.28, 0.0 if cape_mk == "cape_royale" else 0.86)
 		if cape_mk == "cape_royale":
@@ -1485,9 +1277,9 @@ func _rebuild_cosmetics() -> void:
 		PawnCosmeticBuilder.build_back_gear_slot(self, d_back["item"], d_back["c1"], d_back["c2"])
 
 	# --- PLANCHE 05: INDEPENDENT MODULAR FOOTWEAR, LEGS & FEET FX ---
-	var use_default_shoes := (str(d_feet["mesh_key"]) == "none" or (str(d_feet["mesh_key"]) == "sneaker_street" and str(d_feet["var_id"]) == "match"))
-	PawnCosmeticBuilder.build_feet_slot(self, _left_shoe_root, -1.0, d_feet["item"], d_feet["c1"], d_feet["c2"], use_default_shoes)
-	PawnCosmeticBuilder.build_feet_slot(self, _right_shoe_root, 1.0, d_feet["item"], d_feet["c1"], d_feet["c2"], use_default_shoes)
+	if not bool(handled.get("feet", true)):
+		PawnCosmeticBuilder.build_feet_slot(self, _left_shoe_root, -1.0, d_feet["item"], d_feet["c1"], d_feet["c2"], false)
+		PawnCosmeticBuilder.build_feet_slot(self, _right_shoe_root, 1.0, d_feet["item"], d_feet["c1"], d_feet["c2"], false)
 	if str(d_legs["mesh_key"]) != "none":
 		PawnCosmeticBuilder.build_legs_slot(self, _left_leg_root, -1.0, d_legs["item"], d_legs["c1"], d_legs["c2"])
 		PawnCosmeticBuilder.build_legs_slot(self, _right_leg_root, 1.0, d_legs["item"], d_legs["c1"], d_legs["c2"])
@@ -1498,12 +1290,8 @@ func _rebuild_cosmetics() -> void:
 	if str(d_aura["mesh_key"]) != "none":
 		PawnCosmeticBuilder.build_aura_slot_v2(self, d_aura["item"], d_aura["c1"], d_aura["c2"])
 
-	# Drive analytical Contact AO uniforms cleanly!
-	if _body_mat is ShaderMaterial:
-		var bsm := _body_mat as ShaderMaterial
-		bsm.set_shader_parameter("ao_crown_amount", 1.0 if head_mk != "none" else 0.0)
-		bsm.set_shader_parameter("ao_glasses_amount", 1.0 if _glasses_root != null else 0.0)
-		bsm.set_shader_parameter("ao_collar_amount", 1.0 if (neck_mk != "none" or cape_mk != "none" or str(d_chest["mesh_key"]) != "none") else 0.0)
+	if is_stealth:
+		set_stealth_visibility(is_stealth, not is_hidden_from_viewer)
 
 func _build_back_slot_custom(cape_mat: Material, trim_mat: Material, gold_mat: Material, black_mat: Material, is_ermine: bool, has_crown_emblem: bool) -> void:
 	var collar_ring := TorusMesh.new()
@@ -2658,235 +2446,72 @@ func set_expression(expr: String, hold_duration: float = 2.0) -> void:
 	_apply_expression_pose()
 
 func _apply_expression_pose() -> void:
-	if _face_root == null:
-		return
-	_mouth_smile.visible = false
-	_mouth_smirk.visible = false
-	_mouth_grin.visible = false
-	_mouth_open.visible = false
-	_mouth_angry.visible = false
-	_mouth_shock.visible = false
-	_mouth_cry.visible = false
-	_mouth_dizzy.visible = false
-	_mouth_frown.visible = false
+	if _dizzy_stars != null:
+		_dizzy_stars.visible = false
+	if _steam_left != null:
+		_steam_left.visible = false
+	if _steam_right != null:
+		_steam_right.visible = false
+	if _sweat_drop != null:
+		_sweat_drop.visible = false
+	if _sweat_drop_2 != null:
+		_sweat_drop_2.visible = false
+	if _rage_aura != null:
+		_rage_aura.visible = false
+	if _tear_left != null:
+		_tear_left.visible = false
+	if _tear_right != null:
+		_tear_right.visible = false
 
-	_left_squint.visible = false
-	_right_squint.visible = false
-	_left_spiral.visible = false
-	_right_spiral.visible = false
-	_joy_tear_left.visible = false
-	_joy_tear_right.visible = false
-	if _left_lid != null:
-		_left_lid.visible = false
-	if _right_lid != null:
-		_right_lid.visible = false
-
-	_dizzy_stars.visible = false
-	_steam_left.visible = false
-	_steam_right.visible = false
-	_sweat_drop.visible = false
-	_sweat_drop_2.visible = false
-	_rage_aura.visible = false
-	_tear_left.visible = false
-	_tear_right.visible = false
-
-	var has_shades := (_glasses_root != null)
-	if has_shades:
+	# Reset hybrid non-GLB glasses (if any) cleanly
+	if _glasses_root != null:
+		_glasses_root.visible = true
 		_glasses_root.position = Vector3(0, BODY_CENTER_Y + 0.070, _orb_rz() + 0.018)
 		_glasses_root.rotation_degrees = Vector3.ZERO
-		_left_eye.visible = false
-		_right_eye.visible = false
-		# Profile 01: Keep eyebrows cleanly visible above shades so emotions always read!
-		_left_brow.visible = true
-		_right_brow.visible = true
-	else:
-		_left_eye.visible = true
-		_right_eye.visible = true
-		_left_brow.visible = true
-		_right_brow.visible = true
-		_left_eye.scale = Vector3.ONE
-		_right_eye.scale = Vector3.ONE
-		_left_pupil.position = Vector3(0.014, -0.004, 0.036)
-		_right_pupil.position = Vector3(-0.014, -0.004, 0.036)
 
-	# Default character-authentic eyebrow geometry & angle!
-	var def_brow_l := 12.0
-	var def_brow_y := 0.172 if has_shades else 0.158
-	if char_id in ["rouge", "violet", "gris_anthracite", "vert_lime", "noir"]:
-		def_brow_l = -28.0
-		def_brow_y = 0.170 if has_shades else 0.136
-	elif char_id in ["vert", "marron_chocolat"]:
-		def_brow_l = -25.0
-		def_brow_y = 0.170 if has_shades else 0.138
-	elif char_id == "jaune":
-		def_brow_l = 18.0
-		def_brow_y = 0.176 if has_shades else 0.156
-	var def_brow_r := -def_brow_l
-	var brow_z := _orb_z_at(-0.108, def_brow_y) + 0.022
-	_left_brow.position = Vector3(-0.108, def_brow_y, brow_z)
-	_right_brow.position = Vector3(0.108, def_brow_y, brow_z)
-	_left_brow.rotation_degrees = Vector3(0, 0, def_brow_l)
-	_right_brow.rotation_degrees = Vector3(0, 0, def_brow_r)
-
+	# Drive canonical Pixar MawaCharacter unified facial + eyewear expression system!
+	var mawa_expr: MawaAccessoryData.ExpressionType = MawaAccessoryData.ExpressionType.IDLE
 	match current_expression:
-		"idle":
-			match char_id:
-				"bleu":
-					# Profile 01: Asymmetric cocky smirk + pixel sunglasses + visible expressive brows!
-					_mouth_smirk.visible = true
-					_left_brow.rotation_degrees.z = -10.0
-					_right_brow.rotation_degrees.z = -18.0
-				"rouge":
-					# Profile 02: Fierce clenched white-teeth brawler scowl + thick heavily angled V-brows!
-					_mouth_angry.visible = true
-					_mouth_angry.scale = Vector3(0.92, 0.88, 1.0)
-				"vert":
-					# Profile 03: Sly white-toothed calculating smirk + lowered eyelids + steep V-brows!
-					_mouth_grin.visible = true
-					_mouth_grin.scale = Vector3(0.90, 0.72, 1.0)
-					if not has_shades and _left_lid != null and _right_lid != null:
-						_left_lid.visible = true
-						_right_lid.visible = true
-				"jaune":
-					# Profile 04: Big joyful laughing open mouth with bright red tongue & white teeth!
-					_mouth_open.visible = true
-					_mouth_open.scale = Vector3(1.04, 1.04, 1.0)
-					if not has_shades:
-						_left_eye.visible = false
-						_right_eye.visible = false
-						_left_squint.visible = true
-						_right_squint.visible = true
-						_joy_tear_left.visible = true
-						_joy_tear_right.visible = true
-				_:
-					if char_id in ["violet", "gris_anthracite"]:
-						_mouth_frown.visible = true
-					elif char_id in ["orange", "cyan", "magenta", "turquoise", "indigo"]:
-						_mouth_open.visible = true
-						_mouth_open.scale = Vector3(0.92, 0.90, 1.0)
-					else:
-						_mouth_smile.visible = true
-
-		"happy":
-			_mouth_open.visible = true
-			_mouth_open.scale = Vector3(1.08, 1.08, 1.0)
-			if not has_shades:
-				_left_eye.visible = false
-				_right_eye.visible = false
-				_left_squint.visible = true
-				_right_squint.visible = true
-				_left_brow.position.y = 0.184
-				_right_brow.position.y = 0.184
-				_left_brow.rotation_degrees.z = 20.0
-				_right_brow.rotation_degrees.z = -20.0
-				if char_id == "jaune":
-					_joy_tear_left.visible = true
-					_joy_tear_right.visible = true
-			else:
-				_glasses_root.position.y = BODY_CENTER_Y + 0.095
-
-		"smug":
-			# Confident white-teeth grin (like Bleu's 3/4 view!) or sly smirk
-			if char_id in ["bleu", "jaune", "orange", "cyan"]:
-				_mouth_grin.visible = true
-			else:
-				_mouth_smile.visible = true
-			if not has_shades:
-				_left_eye.scale = Vector3(1.0, 0.78, 1.0)
-				_right_eye.scale = Vector3(1.0, 0.88, 1.0)
-				_left_brow.position.y = 0.145
-				_right_brow.position.y = 0.182
-				_left_brow.rotation_degrees.z = -18.0
-				_right_brow.rotation_degrees.z = 20.0
-			else:
-				_glasses_root.rotation_degrees.z = -6.0
-
-		"pout":
-			_mouth_frown.visible = true
-			if not has_shades:
-				_left_eye.scale = Vector3(1.0, 0.75, 1.0)
-				_right_eye.scale = Vector3(1.0, 0.75, 1.0)
-				_left_brow.position.y = 0.136
-				_right_brow.position.y = 0.136
-				_left_brow.rotation_degrees.z = -26.0
-				_right_brow.rotation_degrees.z = 26.0
-			else:
-				_glasses_root.rotation_degrees.x = 12.0
-
-		"cry":
-			_mouth_cry.visible = true
-			_tear_left.visible = true
-			_tear_right.visible = true
-			if not has_shades:
-				_left_eye.visible = false
-				_right_eye.visible = false
-				_left_squint.visible = true
-				_right_squint.visible = true
-				_left_brow.position.y = 0.178
-				_right_brow.position.y = 0.178
-				_left_brow.rotation_degrees.z = 28.0
-				_right_brow.rotation_degrees.z = -28.0
-			else:
-				_glasses_root.position.y = BODY_CENTER_Y + 0.145
-				_glasses_root.rotation_degrees.x = -18.0
-				_left_squint.visible = true
-				_right_squint.visible = true
-
-		"angry":
-			_mouth_angry.visible = true
-			_steam_left.visible = true
-			_steam_right.visible = true
-			_rage_aura.visible = true
-			if not has_shades:
-				_left_eye.scale = Vector3(1.04, 0.90, 1.0)
-				_right_eye.scale = Vector3(1.04, 0.90, 1.0)
-				_left_brow.position.y = 0.134
-				_right_brow.position.y = 0.134
-				_left_brow.rotation_degrees.z = -30.0
-				_right_brow.rotation_degrees.z = 30.0
-			else:
-				_glasses_root.rotation_degrees.x = 10.0
-				_left_brow.visible = true
-				_right_brow.visible = true
-				_left_brow.position.y = 0.185
-				_right_brow.position.y = 0.185
-				_left_brow.rotation_degrees.z = -26.0
-				_right_brow.rotation_degrees.z = 26.0
-
-		"surprised":
-			_mouth_shock.visible = true
-			_sweat_drop.visible = true
-			_sweat_drop_2.visible = is_panicking
-			if has_shades:
-				# Glasses slip down onto nose so wide shocked eyes peek above (exact Bleu Choc/Surprise!)
-				_glasses_root.position = Vector3(0, BODY_CENTER_Y + 0.010, 0.410)
-				_glasses_root.rotation_degrees = Vector3(14.0, 0.0, 4.0)
-				_left_eye.visible = true
-				_right_eye.visible = true
-				_left_brow.visible = true
-				_right_brow.visible = true
-			_left_eye.scale = Vector3(1.18, 1.22, 1.0)
-			_right_eye.scale = Vector3(1.18, 1.22, 1.0)
-			_left_brow.position.y = 0.194
-			_right_brow.position.y = 0.194
-			_left_brow.rotation_degrees.z = 22.0
-			_right_brow.rotation_degrees.z = -22.0
-
+		"happy", "laugh", "victory":
+			mawa_expr = MawaAccessoryData.ExpressionType.LAUGH_VICTORY
+			if _glasses_root != null:
+				_glasses_root.visible = false
+		"angry", "rage", "attack":
+			mawa_expr = MawaAccessoryData.ExpressionType.ATTACK_HYPE
+			if _steam_left != null:
+				_steam_left.visible = true
+			if _steam_right != null:
+				_steam_right.visible = true
+			if _rage_aura != null:
+				_rage_aura.visible = true
 		"dizzy":
-			_mouth_dizzy.visible = true
-			_dizzy_stars.visible = true
-			_left_eye.visible = false
-			_right_eye.visible = false
-			_left_spiral.visible = true
-			_right_spiral.visible = true
-			if has_shades:
-				_glasses_root.position = Vector3(0, BODY_CENTER_Y + 0.008, 0.412)
-				_glasses_root.rotation_degrees = Vector3(14.0, 0.0, -10.0)
-			else:
-				_left_brow.position.y = 0.175
-				_right_brow.position.y = 0.175
-				_left_brow.rotation_degrees.z = 22.0
-				_right_brow.rotation_degrees.z = -22.0
+			mawa_expr = MawaAccessoryData.ExpressionType.HURT_DAMAGE
+			if _dizzy_stars != null:
+				_dizzy_stars.visible = true
+			if _glasses_root != null:
+				_glasses_root.rotation_degrees = Vector3(12.0, 0.0, -12.0)
+		"cry":
+			mawa_expr = MawaAccessoryData.ExpressionType.HURT_DAMAGE
+			if _tear_left != null:
+				_tear_left.visible = true
+			if _tear_right != null:
+				_tear_right.visible = true
+			if _glasses_root != null:
+				_glasses_root.rotation_degrees = Vector3(-10.0, 0.0, 8.0)
+		"surprised", "hurt", "pout":
+			mawa_expr = MawaAccessoryData.ExpressionType.HURT_DAMAGE
+			if current_expression == "surprised":
+				if _sweat_drop != null:
+					_sweat_drop.visible = true
+				if _sweat_drop_2 != null:
+					_sweat_drop_2.visible = is_panicking
+			if _glasses_root != null:
+				_glasses_root.rotation_degrees = Vector3(10.0, 0.0, -10.0)
+		_:
+			mawa_expr = MawaAccessoryData.ExpressionType.IDLE
+
+	if _mawa_char != null:
+		_mawa_char.set_expression(mawa_expr)
 
 	_apply_default_stance_pose()
 
@@ -2940,9 +2565,8 @@ func _update_ground_shadow() -> void:
 	_shadow_mat.set_shader_parameter("shadow_color", Color(0.03, 0.02, 0.09, alpha))
 
 func _get_active_mouth_node() -> Node3D:
-	for m in [_mouth_open, _mouth_angry, _mouth_grin, _mouth_smirk, _mouth_smile, _mouth_frown, _mouth_shock, _mouth_cry, _mouth_dizzy]:
-		if m != null and m.visible:
-			return m
+	if _mawa_char != null:
+		return _mawa_char.get_active_mouth_node()
 	return null
 
 func start_talking(expr: String, duration: float = 2.4, look_target: Vector3 = Vector3.ZERO) -> void:
@@ -3012,6 +2636,7 @@ func animate_wall_cast(wall_world: Vector3) -> void:
 	_is_animating = true
 	_face_toward(wall_world)
 	set_expression("smug" if char_id in ["bleu", "vert"] else "angry", 1.5)
+	_play_mawa_anim(&"attack")
 	var tw := _start_anim_tween()
 	tw.set_parallel(true)
 	tw.tween_property(_right_arm, "rotation_degrees", Vector3(-118, -12, 34), 0.10).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
@@ -3027,6 +2652,7 @@ func animate_wall_cast(wall_world: Vector3) -> void:
 	await tw.finished
 	_body_pivot.scale = Vector3.ONE
 	_body_pivot.rotation_degrees = Vector3.ZERO
+	_restore_mawa_idle_anim()
 	_is_animating = false
 
 func _process(delta: float) -> void:
@@ -3182,103 +2808,36 @@ func _process(delta: float) -> void:
 			_left_foot.rotation_degrees = _left_foot.rotation_degrees.lerp(Vector3.ZERO, blend)
 			_right_foot.rotation_degrees = _right_foot.rotation_degrees.lerp(Vector3.ZERO, blend)
 		elif _is_victory_dancing:
-			# Continuous energetic podium victory dance tailored to each mascot's personality!
+			# Continuous energetic podium victory dance synced cleanly with Pixar Blender victory animation!
 			var groove := _bob_time * 1.45
 			var bounce := absf(sin(groove))
-			_visual_root.position = _visual_root.position.lerp(Vector3(0.0, bounce * 0.14, 0.0), blend)
+			_visual_root.position = _visual_root.position.lerp(Vector3(0.0, bounce * 0.045, 0.0), blend)
 			_body_pivot.position.y = lerpf(_body_pivot.position.y, 0.0, blend)
-			_body_pivot.scale = _body_pivot.scale.lerp(Vector3(1.0 + (1.0 - bounce) * 0.07, 0.94 + bounce * 0.10, 1.0 + (1.0 - bounce) * 0.07), blend)
+			_body_pivot.scale = _body_pivot.scale.lerp(Vector3(1.0 + (1.0 - bounce) * 0.035, 0.97 + bounce * 0.05, 1.0 + (1.0 - bounce) * 0.035), blend)
 			if char_id in ["vert", "noir"]:
-				_body_pivot.rotation_degrees = _body_pivot.rotation_degrees.lerp(Vector3(sin(groove * 0.5) * 6.0, sin(groove) * 18.0, cos(groove) * 8.0), blend)
-				_left_arm.rotation_degrees = _left_arm.rotation_degrees.lerp(Vector3(-34, 18, -112 + sin(groove * 2.0) * 18.0), blend)
-				_right_arm.rotation_degrees = _right_arm.rotation_degrees.lerp(Vector3(-34, -18, 112 - sin(groove * 2.0) * 18.0), blend)
+				_body_pivot.rotation_degrees = _body_pivot.rotation_degrees.lerp(Vector3(sin(groove * 0.5) * 4.0, sin(groove) * 12.0, cos(groove) * 5.0), blend)
 			elif char_id in ["rouge", "orange", "vert_lime"]:
-				_body_pivot.rotation_degrees = _body_pivot.rotation_degrees.lerp(Vector3(-6.0 + bounce * 8.0, 0.0, sin(groove * 0.7) * 7.0), blend)
-				_left_arm.rotation_degrees = _left_arm.rotation_degrees.lerp(Vector3(-42, 0, -124 + bounce * 18.0), blend)
-				_right_arm.rotation_degrees = _right_arm.rotation_degrees.lerp(Vector3(-42, 0, 124 - bounce * 18.0), blend)
+				_body_pivot.rotation_degrees = _body_pivot.rotation_degrees.lerp(Vector3(-3.0 + bounce * 5.0, 0.0, sin(groove * 0.7) * 5.0), blend)
 			else:
-				_body_pivot.rotation_degrees = _body_pivot.rotation_degrees.lerp(Vector3(0.0, sin(groove * 0.6) * 14.0, sin(groove) * 11.0), blend)
-				_left_arm.rotation_degrees = _left_arm.rotation_degrees.lerp(Vector3(-24, 0, -116 + sin(groove * 2.0) * 22.0), blend)
-				_right_arm.rotation_degrees = _right_arm.rotation_degrees.lerp(Vector3(-24, 0, 116 + sin(groove * 2.0) * 22.0), blend)
-			_left_foot.rotation_degrees = _left_foot.rotation_degrees.lerp(Vector3(sin(groove) * 14.0, 0.0, 0.0), blend)
-			_right_foot.rotation_degrees = _right_foot.rotation_degrees.lerp(Vector3(-sin(groove) * 14.0, 0.0, 0.0), blend)
+				_body_pivot.rotation_degrees = _body_pivot.rotation_degrees.lerp(Vector3(0.0, sin(groove * 0.6) * 10.0, sin(groove) * 6.5), blend)
+			_left_foot.rotation_degrees = _left_foot.rotation_degrees.lerp(Vector3.ZERO, blend)
+			_right_foot.rotation_degrees = _right_foot.rotation_degrees.lerp(Vector3.ZERO, blend)
 		else:
-			# Feet remain 100% anchored on the floor (y = 0.0); weight shifts organically through _body_pivot!
+			# Feet remain 100% anchored on the floor (y = 0.0); subtle Pixar-safe secondary weight shift!
 			_visual_root.position = _visual_root.position.lerp(Vector3.ZERO, blend)
 			_left_foot.rotation_degrees = _left_foot.rotation_degrees.lerp(Vector3.ZERO, blend)
 			_right_foot.rotation_degrees = _right_foot.rotation_degrees.lerp(Vector3.ZERO, blend)
 
-			var target_scale := Vector3.ONE
-			var target_rot := Vector3.ZERO
-			var target_by := 0.0
-			match char_id:
-				"bleu", "noir", "blanc", "cyan":
-					var sy := 1.0 + breath * (0.034 if is_active_turn else 0.018)
-					var sxz := 1.0 - breath * (0.022 if is_active_turn else 0.012)
-					target_scale = Vector3(sxz, sy, sxz)
-					target_by = breath * (0.012 if is_active_turn else 0.006)
-					target_rot = Vector3(sin(_bob_time) * (3.8 if is_active_turn else 1.8), sin(_bob_time * 0.5) * 4.0, sin(_bob_time * 0.5) * 2.2)
-				"rouge", "orange", "vert_lime":
-					var sy := 1.0 + cos(_bob_time) * (0.042 if is_active_turn else 0.022)
-					var sxz := 1.0 - cos(_bob_time) * (0.028 if is_active_turn else 0.015)
-					target_scale = Vector3(sxz, sy, sxz)
-					target_by = cos(_bob_time) * (0.014 if is_active_turn else 0.007)
-					target_rot = Vector3(-2.5 + sin(_bob_time) * 2.0, 0.0, sin(_bob_time * 0.5) * (4.0 if is_active_turn else 2.0))
-				"vert", "violet", "gris_anthracite", "marron_chocolat":
-					var twitch := sin(_bob_time * 1.1)
-					var sy := 1.0 + twitch * (0.034 if is_active_turn else 0.018)
-					var sxz := 1.0 - twitch * (0.022 if is_active_turn else 0.012)
-					target_scale = Vector3(sxz, sy, sxz)
-					target_by = twitch * (0.010 if is_active_turn else 0.005)
-					target_rot = Vector3(3.5, sin(_bob_time * 0.65) * 6.0, sin(_bob_time * 0.9) * 2.5)
-				_:
-					var sy := 1.0 + breath * (0.052 if is_active_turn else 0.026)
-					var sxz := 1.0 - breath * (0.034 if is_active_turn else 0.017)
-					target_scale = Vector3(sxz, sy, sxz)
-					target_by = breath * (0.016 if is_active_turn else 0.008)
-					target_rot = Vector3(0.0, 0.0, sin(_bob_time * 0.85) * (5.5 if is_active_turn else 2.8))
+			var turn_boost: float = 1.65 if is_active_turn else 0.70
+			var sy: float = 1.0 + breath * 0.011 * turn_boost
+			var sxz: float = 1.0 - breath * 0.007 * turn_boost
+			var target_scale := Vector3(sxz, sy, sxz)
+			var target_by: float = 0.0
+			var target_rot := Vector3(0.0, sin(_bob_time * 0.5) * (3.2 if is_active_turn else 1.4), sin(_bob_time * 0.65) * (1.8 if is_active_turn else 0.8))
 
 			_body_pivot.scale = _body_pivot.scale.lerp(target_scale, blend)
 			_body_pivot.position.y = lerpf(_body_pivot.position.y, target_by, blend)
 			_body_pivot.rotation_degrees = _body_pivot.rotation_degrees.lerp(target_rot, blend)
-
-			var arm_l_target := Vector3.ZERO
-			var arm_r_target := Vector3.ZERO
-			if current_expression == "happy" or _is_victory_dancing:
-				arm_l_target = Vector3(-24, 0, -108 + sin(_bob_time * 2.2) * 14.0)
-				arm_r_target = Vector3(-24, 0, 108 - sin(_bob_time * 2.2) * 14.0)
-			elif current_expression == "angry":
-				arm_l_target = Vector3(-40, 0, -30 + sin(_bob_time * 3.5) * 12.0)
-				arm_r_target = Vector3(-40, 0, 30 - sin(_bob_time * 3.5) * 12.0)
-			elif current_expression == "surprised":
-				arm_l_target = Vector3(-28, 0, -88)
-				arm_r_target = Vector3(-28, 0, 88)
-			elif current_expression == "dizzy":
-				arm_l_target = Vector3(14, 0, -18 + sin(_bob_time * 1.8) * 14.0)
-				arm_r_target = Vector3(-14, 0, 18 + cos(_bob_time * 1.8) * 14.0)
-			else:
-				var sway := sin(_bob_time) * (8.5 if is_active_turn else 4.0)
-				if char_id == "bleu":
-					arm_l_target = Vector3(8.0 + sway * 0.35, 22.0, 6.0 - sway * 0.25)
-					arm_r_target = Vector3(8.0 - sway * 0.35, -22.0, -6.0 + sway * 0.25)
-				elif char_id in ["rouge", "orange", "vert_lime"]:
-					arm_l_target = Vector3(-10.0 + sway * 0.45, 8.0, -8.0)
-					arm_r_target = Vector3(-10.0 - sway * 0.45, -8.0, 8.0)
-				elif char_id in ["vert", "marron_chocolat"]:
-					arm_l_target = Vector3(-12.0 + sway * 0.5, 16.0, -4.0)
-					arm_r_target = Vector3(-12.0 - sway * 0.5, -16.0, 4.0)
-				elif char_id in ["jaune", "magenta", "turquoise"]:
-					arm_l_target = Vector3(-14.0 + sway, 4.0, -18.0 + sin(_bob_time * 1.2) * 9.0)
-					arm_r_target = Vector3(-14.0 - sway, -4.0, 18.0 - sin(_bob_time * 1.2) * 9.0)
-				elif char_id in ["violet", "gris_anthracite", "noir"]:
-					arm_l_target = Vector3(-34, 26, 12)
-					arm_r_target = Vector3(-34, -26, -12)
-				else:
-					arm_l_target = Vector3(-10.0 + sway * 0.45, 10.0, -10.0)
-					arm_r_target = Vector3(-10.0 - sway * 0.45, -10.0, 10.0)
-
-			_left_arm.rotation_degrees = _left_arm.rotation_degrees.lerp(arm_l_target, blend)
-			_right_arm.rotation_degrees = _right_arm.rotation_degrees.lerp(arm_r_target, blend)
 
 	_update_ground_shadow()
 
@@ -3307,8 +2866,10 @@ func set_stealth_visibility(stealth: bool, visible_to_viewer: bool) -> void:
 		_ring_mesh.visible = (_ring_allowed and is_active_turn and not is_hidden_from_viewer)
 	if _shadow_disc != null:
 		_shadow_disc.visible = not is_hidden_from_viewer
-	# When stealthed AND viewed by the stealth owner themselves, render mystical translucent phantom look!
+	# When stealthed AND viewed by the stealth owner themselves, render mystical translucent phantom look across ALL Pixar + hybrid meshes!
 	var ghost_mode := stealth and visible_to_viewer
+	if _mawa_char != null:
+		_mawa_char.set_stealth_ghost(ghost_mode, _stealth_mat)
 	for m in _all_mats:
 		if ghost_mode:
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -3316,11 +2877,16 @@ func set_stealth_visibility(stealth: bool, visible_to_viewer: bool) -> void:
 		else:
 			m.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
 			m.albedo_color.a = 1.0
+	var live_entries: Array[Dictionary] = []
 	for entry in _stealth_entries:
-		var mi: MeshInstance3D = entry["mesh"]
-		if is_instance_valid(mi):
-			mi.material_override = _stealth_mat if ghost_mode else entry["mat"]
+		var raw_mesh: Variant = entry.get("mesh", null)
+		if is_instance_valid(raw_mesh) and raw_mesh is MeshInstance3D:
+			var mi := raw_mesh as MeshInstance3D
+			var orig_mat: Variant = entry.get("mat", null)
+			mi.material_override = _stealth_mat if ghost_mode else (orig_mat as Material)
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if stealth else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			live_entries.append(entry)
+	_stealth_entries = live_entries
 	_update_ground_shadow()
 
 func _start_anim_tween() -> Tween:
@@ -3381,6 +2947,7 @@ func animate_hop_to(target_world: Vector3, base_duration: float = 0.24) -> void:
 	_is_animating = true
 	_face_toward(target_world)
 	set_expression("happy", 0.55)
+	_play_mawa_anim(&"jump")
 
 	var start_pos := position
 	var horiz_dist := Vector2(target_world.x - start_pos.x, target_world.z - start_pos.z).length()
@@ -3450,6 +3017,7 @@ func animate_hop_to(target_world: Vector3, base_duration: float = 0.24) -> void:
 	_left_foot.rotation_degrees = Vector3.ZERO
 	_right_foot.rotation_degrees = Vector3.ZERO
 	_update_ground_shadow()
+	_restore_mawa_idle_anim()
 	_is_animating = false
 
 func animate_taunt(target_world: Vector3 = Vector3.ZERO) -> void:
@@ -3498,6 +3066,7 @@ func animate_taunt(target_world: Vector3 = Vector3.ZERO) -> void:
 func animate_turret_hit(target_world: Vector3) -> void:
 	_is_animating = true
 	set_expression("surprised", 0.5)
+	_play_mawa_anim(&"hurt")
 	var start_pos := position
 	var start_yaw := _visual_root.rotation.y
 	var tw := _start_anim_tween()
@@ -3518,12 +3087,14 @@ func animate_turret_hit(target_world: Vector3) -> void:
 	_body_pivot.rotation_degrees = Vector3.ZERO
 	_update_ground_shadow()
 	set_expression("dizzy", 3.2)
+	_restore_mawa_idle_anim()
 	_is_animating = false
 
 func animate_hammer_smash(wall_world: Vector3) -> void:
 	_is_animating = true
 	_face_toward(wall_world)
 	set_expression("angry", 2.0)
+	_play_mawa_anim(&"attack")
 	_hammer_prop.visible = true
 
 	var wind := create_tween()
@@ -3548,11 +3119,13 @@ func animate_hammer_smash(wall_world: Vector3) -> void:
 
 	_hammer_prop.visible = false
 	set_expression("smug", 1.8)
+	_restore_mawa_idle_anim()
 	_is_animating = false
 
 func animate_celebrate() -> void:
 	_is_animating = true
 	set_expression("happy", 2.2)
+	_play_mawa_anim(&"victory")
 	var start_yaw := _visual_root.rotation.y
 	var tw := _start_anim_tween()
 	tw.tween_property(_body_pivot, "scale", Vector3(1.15, 0.83, 1.15), 0.05)
@@ -3568,6 +3141,7 @@ func animate_celebrate() -> void:
 	await tw.finished
 	_visual_root.position = Vector3.ZERO
 	_update_ground_shadow()
+	_restore_mawa_idle_anim()
 	_is_animating = false
 
 func animate_angry_steam() -> void:
@@ -3590,6 +3164,7 @@ func animate_angry_steam() -> void:
 func animate_slip_to(target_world: Vector3) -> void:
 	_is_animating = true
 	set_expression("surprised", 0.5)
+	_play_mawa_anim(&"hurt")
 	var start_pos := position
 	var start_yaw := _visual_root.rotation.y
 	var tw := _start_anim_tween()
@@ -3612,11 +3187,13 @@ func animate_slip_to(target_world: Vector3) -> void:
 	_body_pivot.rotation_degrees = Vector3.ZERO
 	_update_ground_shadow()
 	set_expression("dizzy", 3.2)
+	_restore_mawa_idle_anim()
 	_is_animating = false
 
 func animate_warp_to(target_world: Vector3) -> void:
 	_is_animating = true
 	set_expression("surprised", 1.2)
+	_play_mawa_anim(&"hurt")
 	var tw := _start_anim_tween()
 	tw.set_parallel(true)
 	tw.tween_property(_visual_root, "scale", Vector3(0.05, 0.05, 0.05), 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
@@ -3628,6 +3205,7 @@ func animate_warp_to(target_world: Vector3) -> void:
 	await tw2.finished
 	_update_ground_shadow()
 	set_expression("dizzy", 2.6)
+	_restore_mawa_idle_anim()
 	_is_animating = false
 
 func animate_pout() -> void:
@@ -3720,6 +3298,7 @@ func animate_victory_dance() -> void:
 	_is_victory_dancing = true
 	is_panicking = false
 	set_expression("happy", 99.0)
+	_play_mawa_anim(&"victory")
 	_play_signature_victory_dance()
 
 func _play_signature_victory_dance() -> void:
@@ -3728,52 +3307,44 @@ func _play_signature_victory_dance() -> void:
 	var tw := _start_anim_tween()
 	if char_id in ["vert", "noir", "cyan"]:
 		# SIGNATURE NINJA FRONT-FLIP + SHADOW LANDING POSE!
-		tw.tween_property(_body_pivot, "scale", Vector3(1.18, 0.80, 1.18), 0.06)
+		tw.tween_property(_body_pivot, "scale", Vector3(1.12, 0.88, 1.12), 0.06)
 		tw.tween_method(func(u: float) -> void:
-			_visual_root.position.y = 0.74 * (4.0 * u * (1.0 - u))
+			_visual_root.position.y = 0.24 * (4.0 * u * (1.0 - u))
 			_body_pivot.rotation_degrees.x = u * 360.0
-			_left_arm.rotation_degrees = Vector3(-40, 0, -130)
-			_right_arm.rotation_degrees = Vector3(-40, 0, 130)
 			_update_ground_shadow()
 		, 0.0, 1.0, 0.44)
-		tw.tween_property(_body_pivot, "scale", Vector3(1.22, 0.78, 1.22), 0.06)
+		tw.tween_property(_body_pivot, "scale", Vector3(1.14, 0.86, 1.14), 0.06)
 		tw.tween_property(_body_pivot, "scale", Vector3.ONE, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	elif char_id in ["rouge", "orange", "vert_lime"]:
-		# SIGNATURE ROYAL IMPERIAL LEAP + FIST PUMP + REGAL BOW!
-		tw.tween_property(_body_pivot, "scale", Vector3(1.16, 0.84, 1.16), 0.06)
+		# SIGNATURE ROYAL IMPERIAL HOP + REGAL BOW!
+		tw.tween_property(_body_pivot, "scale", Vector3(1.12, 0.88, 1.12), 0.06)
 		tw.tween_method(func(u: float) -> void:
-			_visual_root.position.y = 0.62 * (4.0 * u * (1.0 - u))
-			_left_arm.rotation_degrees = Vector3(-28, 0, -135)
-			_right_arm.rotation_degrees = Vector3(-28, 0, 135)
+			_visual_root.position.y = 0.20 * (4.0 * u * (1.0 - u))
 			_update_ground_shadow()
-		, 0.0, 1.0, 0.36)
-		tw.tween_property(_body_pivot, "scale", Vector3(1.18, 0.82, 1.18), 0.06)
-		tw.tween_property(_body_pivot, "rotation_degrees:x", 18.0, 0.14).set_trans(Tween.TRANS_SINE)
+		, 0.0, 1.0, 0.34)
+		tw.tween_property(_body_pivot, "scale", Vector3(1.12, 0.88, 1.12), 0.06)
+		tw.tween_property(_body_pivot, "rotation_degrees:x", 12.0, 0.14).set_trans(Tween.TRANS_SINE)
 		tw.parallel().tween_property(_body_pivot, "scale", Vector3.ONE, 0.14)
 		tw.tween_property(_body_pivot, "rotation_degrees:x", 0.0, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	elif char_id in ["jaune", "magenta", "turquoise", "rose_saumon"]:
 		# SIGNATURE ELECTRO DOUBLE-BOUNCE + 720 DISCO SPIN!
 		tw.tween_method(func(u: float) -> void:
-			_visual_root.position.y = 0.50 * absf(sin(u * PI * 2.0))
+			_visual_root.position.y = 0.18 * absf(sin(u * PI * 2.0))
 			_visual_root.rotation.y = start_yaw + u * TAU * 2.0
-			_body_pivot.rotation_degrees.z = sin(u * PI * 4.0) * 14.0
-			_left_arm.rotation_degrees = Vector3(-20, 0, -125 + sin(u * PI * 4.0) * 24.0)
-			_right_arm.rotation_degrees = Vector3(-20, 0, 125 + sin(u * PI * 4.0) * 24.0)
+			_body_pivot.rotation_degrees.z = sin(u * PI * 4.0) * 10.0
 			_update_ground_shadow()
-		, 0.0, 1.0, 0.56)
+		, 0.0, 1.0, 0.54)
 		tw.tween_property(_body_pivot, "rotation_degrees:z", 0.0, 0.10)
 	else:
-		# SIGNATURE BLUEMASTER STREETWEAR 360 BREAKDANCE SPIN + COOL FLEX!
-		tw.tween_property(_body_pivot, "scale", Vector3(1.16, 0.83, 1.16), 0.05)
+		# SIGNATURE BLUEMASTER STREETWEAR 360 SPIN + COOL FLEX!
+		tw.tween_property(_body_pivot, "scale", Vector3(1.12, 0.88, 1.12), 0.05)
 		tw.tween_method(func(u: float) -> void:
-			_visual_root.position.y = 0.54 * (4.0 * u * (1.0 - u))
+			_visual_root.position.y = 0.20 * (4.0 * u * (1.0 - u))
 			_visual_root.rotation.y = start_yaw + smoothstep(0.0, 1.0, u) * TAU
-			_body_pivot.rotation_degrees.z = sin(u * PI) * -14.0
-			_left_arm.rotation_degrees = Vector3(-24, 0, -120)
-			_right_arm.rotation_degrees = Vector3(-70, 0, 95)
+			_body_pivot.rotation_degrees.z = sin(u * PI) * -10.0
 			_update_ground_shadow()
 		, 0.0, 1.0, 0.42)
-		tw.tween_property(_body_pivot, "scale", Vector3(1.16, 0.84, 1.16), 0.05)
+		tw.tween_property(_body_pivot, "scale", Vector3(1.12, 0.88, 1.12), 0.05)
 		tw.tween_property(_body_pivot, "scale", Vector3.ONE, 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		tw.parallel().tween_property(_body_pivot, "rotation_degrees:z", 0.0, 0.12)
 	tw.finished.connect(func() -> void:

@@ -49,6 +49,10 @@ var current_idle_mood: StringName = &"cool"
 var current_anim: StringName = &"idle_a_pose"
 
 var _initialized: bool = false
+var _stealth_ghost_active: bool = false
+var _stealth_ghost_mat: Material = null
+var _stealth_cached_overrides: Array[Dictionary] = []
+var _external_eyewear_occludes: bool = false
 
 func _ready() -> void:
 	_ensure_initialized()
@@ -270,6 +274,77 @@ func get_available_animations() -> PackedStringArray:
 		return PackedStringArray()
 	return _anim_player.get_animation_list()
 
+func set_contact_shadow_visible(vis: bool) -> void:
+	_ensure_initialized()
+	if _shadow_disc != null:
+		_shadow_disc.visible = vis
+
+func set_idle_mood(mood: StringName) -> void:
+	_ensure_initialized()
+	current_idle_mood = mood
+	if facial_controller != null:
+		facial_controller.set_idle_mood(mood)
+
+func set_brow_color(col: Color) -> void:
+	_ensure_initialized()
+	current_brow_color = col
+	if facial_controller != null:
+		facial_controller.set_brow_color(col)
+
+func set_external_eyewear_occluding(occluded: bool) -> void:
+	_ensure_initialized()
+	_external_eyewear_occludes = occluded
+	if facial_controller != null:
+		facial_controller.set_eyewear_occludes_eyes(_is_eyewear_currently_visible())
+
+func get_active_mouth_node() -> Node3D:
+	if facial_controller == null:
+		return null
+	return facial_controller.get_active_mouth_node()
+
+func set_stealth_ghost(active: bool, ghost_mat: Material = null) -> void:
+	_ensure_initialized()
+	if active:
+		if _stealth_ghost_active:
+			_restore_stealth_overrides()
+		_stealth_ghost_active = true
+		_stealth_ghost_mat = ghost_mat
+		_stealth_cached_overrides.clear()
+		if _model_root != null:
+			_apply_stealth_ghost_recursive(_model_root, ghost_mat)
+		if socket_system != null:
+			for n in socket_system.get_all_equipped_nodes():
+				_apply_stealth_ghost_recursive(n, ghost_mat)
+	else:
+		_stealth_ghost_active = false
+		_stealth_ghost_mat = null
+		_restore_stealth_overrides()
+
+func _apply_stealth_ghost_recursive(node: Node, ghost_mat: Material) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi != _shadow_disc:
+			_stealth_cached_overrides.append({
+				"mesh": mi,
+				"override": mi.material_override,
+				"cast_shadow": mi.cast_shadow,
+			})
+			if ghost_mat != null:
+				mi.material_override = ghost_mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for c in node.get_children():
+		_apply_stealth_ghost_recursive(c, ghost_mat)
+
+func _restore_stealth_overrides() -> void:
+	for entry in _stealth_cached_overrides:
+		var raw_mi: Variant = entry.get("mesh", null)
+		if is_instance_valid(raw_mi) and raw_mi is MeshInstance3D:
+			var mi := raw_mi as MeshInstance3D
+			var raw_ov: Variant = entry.get("override", null)
+			mi.material_override = (raw_ov as Material) if is_instance_valid(raw_ov) else null
+			mi.cast_shadow = int(entry.get("cast_shadow", GeometryInstance3D.SHADOW_CASTING_SETTING_ON))
+	_stealth_cached_overrides.clear()
+
 func export_current_config(custom_name: String = "Custom Mawa") -> MawaCharacterConfig:
 	_ensure_initialized()
 	var cfg := MawaCharacterConfig.new()
@@ -301,6 +376,8 @@ func _on_accessory_changed(_slot: int, _item: MawaAccessoryData) -> void:
 		facial_controller.set_eyewear_occludes_eyes(_is_eyewear_currently_visible())
 
 func _is_eyewear_currently_visible() -> bool:
+	if _external_eyewear_occludes and current_expression != MawaAccessoryData.ExpressionType.LAUGH_VICTORY:
+		return true
 	if socket_system == null:
 		return false
 	var item := socket_system.get_equipped_item(int(MawaAccessoryData.SocketSlot.EYES))

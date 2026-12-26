@@ -4,6 +4,7 @@ class_name PawnPreview3D
 signal hero_clicked
 
 const PAWN_SCENE: PackedScene = preload("res://scenes/Pawn3D.tscn")
+const SOFT_SHADOW_SHADER: Shader = preload("res://shaders/soft_ground_shadow.gdshader")
 
 var _viewport: SubViewport
 var _world_root: Node3D
@@ -50,6 +51,8 @@ func _ready() -> void:
 		GameState.settings_changed.connect(_apply_quality_budget)
 
 func _exit_tree() -> void:
+	if _viewport != null and is_instance_valid(_viewport):
+		_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	if GameState != null and GameState.settings_changed.is_connected(_apply_quality_budget):
 		GameState.settings_changed.disconnect(_apply_quality_budget)
 
@@ -94,44 +97,36 @@ func _build_stage() -> void:
 	_world_root = Node3D.new()
 	_viewport.add_child(_world_root)
 
-	# Vulkan Forward+ Vibrant Studio Environment (100% pure alpha background + Electric Sky IBL + AgX!)
+	# Vulkan Forward+ Pixar Collector HDR Studio Environment (100% pure alpha background + Softbox IBL + Filmic!)
 	var we := WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_CLEAR_COLOR
-	var sky := Sky.new()
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.54, 0.64, 0.92)
-	sky_mat.sky_horizon_color = Color(0.46, 0.56, 0.84)
-	sky_mat.ground_horizon_color = Color(0.20, 0.16, 0.36)
-	sky_mat.ground_bottom_color = Color(0.08, 0.06, 0.18)
-	sky_mat.sun_angle_max = 32.0
-	sky.sky_material = sky_mat
-	env.sky = sky
+	env.sky = MawaStudioIBL.get_studio_hdr_sky()
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.26
+	env.ambient_light_energy = 0.28
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.ssao_enabled = false
 	env.ssil_enabled = false
 	env.glow_enabled = false
-	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.tonemap_exposure = 1.12
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 0.94
 	env.adjustment_enabled = true
-	env.adjustment_brightness = 1.02
-	env.adjustment_contrast = 1.14
-	env.adjustment_saturation = 1.28
+	env.adjustment_brightness = 1.00
+	env.adjustment_contrast = 1.05
+	env.adjustment_saturation = 1.04
 	we.environment = env
 	_studio_env = env
-	_studio_sky_mat = sky_mat
+	_studio_sky_mat = null
 	_world_root.add_child(we)
 
-	# Dominant upper-left warm studio key softbox (pronounced crisp contrast!)
+	# Dominant upper-left warm studio key softbox (rich sculpted Pixar 3D volume, zero over-bright blowout!)
 	var key_light := DirectionalLight3D.new()
 	key_light.light_color = Color(1.0, 0.985, 0.94)
-	key_light.light_energy = 1.62
+	key_light.light_energy = 1.18
 	key_light.light_angular_distance = 1.2
 	key_light.shadow_enabled = true
-	key_light.shadow_blur = 1.1
-	key_light.shadow_opacity = 0.80
+	key_light.shadow_blur = 1.15
+	key_light.shadow_opacity = 0.72
 	key_light.shadow_bias = 0.014
 	key_light.shadow_normal_bias = 0.65
 	key_light.directional_shadow_max_distance = 8.0
@@ -139,19 +134,19 @@ func _build_stage() -> void:
 	_key_light = key_light
 	_world_root.add_child(key_light)
 
-	# Vibrant cool-cyan studio fill light
+	# Cool-sapphire studio fill light
 	var fill_light := DirectionalLight3D.new()
-	fill_light.light_color = Color(0.72, 0.90, 1.0)
-	fill_light.light_energy = 0.34
+	fill_light.light_color = Color(0.74, 0.88, 1.0)
+	fill_light.light_energy = 0.36
 	fill_light.shadow_enabled = false
 	fill_light.rotation_degrees = Vector3(-12, -68, 0)
 	_fill_light = fill_light
 	_world_root.add_child(fill_light)
 
-	# Electric warm-gold back-rim contour separation
+	# Crisp back-rim separation light
 	var rim_light := DirectionalLight3D.new()
-	rim_light.light_color = Color(1.0, 0.94, 0.80)
-	rim_light.light_energy = 0.56
+	rim_light.light_color = Color(1.0, 0.96, 0.88)
+	rim_light.light_energy = 0.58
 	rim_light.shadow_enabled = false
 	rim_light.rotation_degrees = Vector3(-18, -145, 0)
 	_rim_light = rim_light
@@ -168,21 +163,19 @@ func _build_stage() -> void:
 	_pawn = PAWN_SCENE.instantiate()
 	_world_root.add_child(_pawn)
 
-	# Subtle grounded contact-shadow disc for the AAA Home podium hero (disabled by default)
+	# Subtle feathered Gaussian contact-shadow disc for the AAA Home podium hero (ZERO hard black oval!)
 	_shadow_disc = MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = 0.50
-	cm.bottom_radius = 0.50
-	cm.height = 0.01
-	cm.radial_segments = 32
-	_shadow_disc.mesh = cm
-	var sm := StandardMaterial3D.new()
-	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	sm.albedo_color = Color(0.06, 0.02, 0.16, 0.42)
-	sm.no_depth_test = false
+	var qm := QuadMesh.new()
+	qm.size = Vector2(1.02, 0.96)
+	_shadow_disc.mesh = qm
+	var sm := ShaderMaterial.new()
+	sm.shader = SOFT_SHADOW_SHADER
+	sm.set_shader_parameter("shadow_color", Color(0.04, 0.02, 0.12, 0.44))
+	sm.set_shader_parameter("softness", 4.6)
 	_shadow_disc.material_override = sm
-	_shadow_disc.position = Vector3(0.0, 0.01, 0.0)
+	_shadow_disc.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	_shadow_disc.position = Vector3(0.0, 0.002, 0.0)
+	_shadow_disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_shadow_disc.visible = false
 	_world_root.add_child(_shadow_disc)
 
@@ -220,47 +213,55 @@ func set_zoom_normalized(t: float) -> void:
 func set_camera_preset(preset: String) -> void:
 	match preset:
 		"head", "face":
-			_cam_target_dist = 2.15
-			_cam_target_y = 0.80
-			_cam_target_look_y = 0.72
+			_cam_target_dist = 2.02
+			_cam_target_y = 0.74
+			_cam_target_look_y = 0.66
 			_has_user_rotated = true
 			_user_yaw = 0.0
 			if _pawn != null:
 				_pawn.rotation.y = 0.0
 		"torso", "arms":
-			_cam_target_dist = 2.65
-			_cam_target_y = 0.60
-			_cam_target_look_y = 0.54
+			_cam_target_dist = 2.58
+			_cam_target_y = 0.58
+			_cam_target_look_y = 0.52
 			_has_user_rotated = true
 			_user_yaw = 0.0
 			if _pawn != null:
 				_pawn.rotation.y = 0.0
 		"back":
-			_cam_target_dist = 3.25
-			_cam_target_y = 0.68
-			_cam_target_look_y = 0.58
+			_cam_target_dist = 3.22
+			_cam_target_y = 0.64
+			_cam_target_look_y = 0.54
 			_has_user_rotated = true
 			_user_yaw = PI
 			if _pawn != null:
 				_pawn.rotation.y = PI
 		"feet", "legs":
-			_cam_target_dist = 2.10
-			_cam_target_y = 0.30
-			_cam_target_look_y = 0.22
+			_cam_target_dist = 2.05
+			_cam_target_y = 0.28
+			_cam_target_look_y = 0.20
 			_has_user_rotated = true
 			_user_yaw = 0.0
 			if _pawn != null:
 				_pawn.rotation.y = 0.0
 		_:
-			_cam_target_dist = 3.32
-			_cam_target_y = 0.62
-			_cam_target_look_y = 0.56
+			_cam_target_dist = 3.24
+			_cam_target_y = 0.60
+			_cam_target_look_y = 0.52
 			_has_user_rotated = false
 			_user_yaw = 0.0
 			if _pawn != null:
 				_pawn.rotation.y = -0.18
 
 func set_victory_celebrating(active: bool) -> void:
+	if active:
+		_cam_dist = 3.68
+		_cam_target_dist = 3.68
+		_cam_y = 0.72
+		_cam_target_y = 0.72
+		_cam_look_y = 0.64
+		_cam_target_look_y = 0.64
+		_apply_camera_transform()
 	if _pawn != null and active:
 		_pawn.animate_victory_dance()
 
@@ -289,12 +290,12 @@ func set_portrait_mode() -> void:
 	_auto_spin = false
 	if _shadow_disc != null:
 		_shadow_disc.visible = false
-	_cam_dist = 2.18
-	_cam_target_dist = 2.18
-	_cam_y = 0.72
-	_cam_target_y = 0.72
-	_cam_look_y = 0.64
-	_cam_target_look_y = 0.64
+	_cam_dist = 2.04
+	_cam_target_dist = 2.04
+	_cam_y = 0.66
+	_cam_target_y = 0.66
+	_cam_look_y = 0.59
+	_cam_target_look_y = 0.59
 	_apply_camera_transform()
 	if _pawn != null:
 		_pawn.rotation.y = -0.16
@@ -307,12 +308,12 @@ func set_home_hero_mode() -> void:
 	_has_user_rotated = false
 	if _shadow_disc != null:
 		_shadow_disc.visible = true
-	_cam_dist = 3.08
-	_cam_target_dist = 3.08
-	_cam_y = 0.64
-	_cam_target_y = 0.64
-	_cam_look_y = 0.56
-	_cam_target_look_y = 0.56
+	_cam_dist = 3.10
+	_cam_target_dist = 3.10
+	_cam_y = 0.60
+	_cam_target_y = 0.60
+	_cam_look_y = 0.52
+	_cam_target_look_y = 0.52
 	_apply_camera_transform()
 	if _pawn != null:
 		_pawn.rotation.y = -0.16
@@ -333,19 +334,19 @@ func _apply_time_of_day_lighting() -> void:
 	_last_tod_phase = p
 	var st := TimeOfDaySystem.sample_studio_lighting()
 	if _key_light != null:
-		_key_light.light_color = st["key_color"]
-		_key_light.light_energy = float(st["key_energy"])
+		var kc: Color = st["key_color"]
+		_key_light.light_color = Color(1.0, 0.985, 0.94).lerp(kc, 0.25)
+		_key_light.light_energy = clampf(float(st["key_energy"]) * 0.78, 1.08, 1.28)
 	if _fill_light != null:
-		_fill_light.light_color = st["fill_color"]
-		_fill_light.light_energy = float(st["fill_energy"])
+		var fc: Color = st["fill_color"]
+		_fill_light.light_color = Color(0.74, 0.88, 1.0).lerp(fc, 0.28)
+		_fill_light.light_energy = clampf(float(st["fill_energy"]), 0.30, 0.42)
 	if _rim_light != null:
-		_rim_light.light_color = st["rim_color"]
-		_rim_light.light_energy = float(st["rim_energy"])
-	if _studio_sky_mat != null:
-		_studio_sky_mat.sky_top_color = st["sky_top"]
-		_studio_sky_mat.sky_horizon_color = st["sky_horizon"]
+		var rc: Color = st["rim_color"]
+		_rim_light.light_color = Color(1.0, 0.96, 0.88).lerp(rc, 0.28)
+		_rim_light.light_energy = clampf(float(st["rim_energy"]), 0.50, 0.68)
 	if _studio_env != null:
-		_studio_env.ambient_light_energy = float(st["ambient_energy"])
+		_studio_env.ambient_light_energy = clampf(float(st["ambient_energy"]) + 0.04, 0.24, 0.34)
 
 func _process(delta: float) -> void:
 	if _pawn == null:

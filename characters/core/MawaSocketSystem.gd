@@ -202,6 +202,76 @@ func get_equipped_item(slot: int) -> MawaAccessoryData:
 func get_all_equipped() -> Dictionary:
 	return _equipped_data.duplicate()
 
+func get_equipped_nodes(slot: int) -> Array:
+	return _equipped_nodes.get(slot, [])
+
+func get_all_equipped_nodes() -> Array[Node3D]:
+	var out: Array[Node3D] = []
+	for arr_raw in _equipped_nodes.values():
+		var arr: Array = arr_raw
+		for n in arr:
+			if is_instance_valid(n) and n is Node3D:
+				out.append(n as Node3D)
+	return out
+
+func tint_slot_materials(slot: int, primary_col: Color, secondary_col: Color) -> void:
+	var nodes: Array = _equipped_nodes.get(slot, [])
+	for n in nodes:
+		if is_instance_valid(n):
+			_tint_slot_node_recursive(n as Node, slot, primary_col, secondary_col)
+
+func _tint_slot_node_recursive(node: Node, slot: int, c1: Color, c2: Color) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			for s_idx in range(mi.mesh.get_surface_count()):
+				var orig_mat: Material = mi.mesh.surface_get_material(s_idx)
+				var mname: String = str(orig_mat.resource_name) if orig_mat != null else mi.name
+				var ov_mat: Material = mi.get_surface_override_material(s_idx)
+				if ov_mat is ShaderMaterial:
+					var sm := ov_mat as ShaderMaterial
+					if sm.shader == LED_PULSE_SHADER:
+						sm.set_shader_parameter("led_color", c2)
+					elif sm.shader == ACCESSORY_PBR_SHADER:
+						match slot:
+							MawaAccessoryData.SocketSlot.HEAD_TOP:
+								if mname.contains("Gold") or mname.contains("Trim"):
+									sm.set_shader_parameter("albedo_color", c1)
+							MawaAccessoryData.SocketSlot.FOREHEAD:
+								if mname.contains("Headband") or mname.contains("Velvet"):
+									sm.set_shader_parameter("albedo_color", c1)
+								elif mname.contains("Silver") or mname.contains("Gold"):
+									sm.set_shader_parameter("albedo_color", c2)
+							MawaAccessoryData.SocketSlot.EARS:
+								if not mname.contains("LED"):
+									sm.set_shader_parameter("albedo_color", c1)
+							MawaAccessoryData.SocketSlot.EYES:
+								if not mname.contains("Lens") and not mname.contains("PixelWhite"):
+									sm.set_shader_parameter("albedo_color", c1)
+							MawaAccessoryData.SocketSlot.NECK, MawaAccessoryData.SocketSlot.NECK_PENDANT, MawaAccessoryData.SocketSlot.WRISTS:
+								sm.set_shader_parameter("albedo_color", c1)
+							MawaAccessoryData.SocketSlot.BACK:
+								if mname.contains("Velvet"):
+									sm.set_shader_parameter("albedo_color", c1)
+								elif mname.contains("Ermine"):
+									sm.set_shader_parameter("albedo_color", c2)
+								elif mname.contains("Gold") or mname.contains("Trim"):
+									sm.set_shader_parameter("albedo_color", c2 if c2.get_luminance() > 0.35 else c1.lightened(0.25))
+				elif orig_mat is StandardMaterial3D:
+					var std_dup: StandardMaterial3D = (ov_mat if ov_mat is StandardMaterial3D else orig_mat.duplicate()) as StandardMaterial3D
+					if slot == MawaAccessoryData.SocketSlot.HEAD_TOP and mname.contains("Ruby"):
+						std_dup.albedo_color = c2
+						std_dup.emission = c2
+						mi.set_surface_override_material(s_idx, std_dup)
+					elif slot == MawaAccessoryData.SocketSlot.EYES and mname.contains("PixelWhite"):
+						std_dup.albedo_color = c2
+						mi.set_surface_override_material(s_idx, std_dup)
+					elif slot == MawaAccessoryData.SocketSlot.EYES and mname.contains("Lens") and c2.get_luminance() > 0.20 and c2.s > 0.35:
+						std_dup.albedo_color = c2.darkened(0.45)
+						mi.set_surface_override_material(s_idx, std_dup)
+	for c in node.get_children():
+		_tint_slot_node_recursive(c, slot, c1, c2)
+
 func requires_crown_spike_tuck() -> bool:
 	for item_raw in _equipped_data.values():
 		var item: MawaAccessoryData = item_raw

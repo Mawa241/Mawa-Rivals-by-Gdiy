@@ -215,9 +215,9 @@ func _build_ui() -> void:
 	stage_box.add_child(_hero_trophy)
 
 	_hero_preview = PawnPreview3D.new()
-	_hero_preview.configure_preview(320, true)
-	_hero_preview.position = Vector2(6 if has_duo else 90, 4 if has_duo else -14)
-	_hero_preview.size = Vector2(182 if has_duo else 204, 188 if has_duo else 204)
+	_hero_preview.configure_preview(340, true)
+	_hero_preview.position = Vector2(6 if has_duo else 64, -8 if has_duo else -36)
+	_hero_preview.size = Vector2(182 if has_duo else 252, 214 if has_duo else 252)
 	stage_box.add_child(_hero_preview)
 	var win_cos: Dictionary = stats.get("winner_cosmetics", GameState.get_equipped_cosmetics() if human_won else GameState.get_default_outfit_for_char(win_char))
 	_hero_preview.set_preview_character(win_char, win_cos, false, true)
@@ -226,8 +226,8 @@ func _build_ui() -> void:
 	if has_duo:
 		_partner_preview = PawnPreview3D.new()
 		_partner_preview.configure_preview(280, true)
-		_partner_preview.position = Vector2(192, 4)
-		_partner_preview.size = Vector2(182, 188)
+		_partner_preview.position = Vector2(192, -8)
+		_partner_preview.size = Vector2(182, 214)
 		stage_box.add_child(_partner_preview)
 		var p_cos_2v2: Dictionary = stats.get("partner_cosmetics", GameState.get_default_outfit_for_char(partner_cid))
 		_partner_preview.set_preview_character(partner_cid, CustomizationCatalog.normalize_loadout(p_cos_2v2), false, true)

@@ -23,6 +23,10 @@ var _brow_r_idx: int = -1
 var _current_expr: int = MawaAccessoryData.ExpressionType.IDLE
 var _idle_mood: StringName = &"cool"
 var _eyewear_occludes_eyes: bool = false
+var _blink_timer: float = 2.8
+var _blink_elapsed: float = -1.0
+var _eye_l_rest_scale: Vector3 = Vector3.ONE
+var _eye_r_rest_scale: Vector3 = Vector3.ONE
 
 func setup(model_root: Node3D, skeleton: Skeleton3D = null) -> void:
 	_root = model_root
@@ -34,6 +38,10 @@ func setup(model_root: Node3D, skeleton: Skeleton3D = null) -> void:
 
 	_eye_l = _find_node("Face_Eye_L")
 	_eye_r = _find_node("Face_Eye_R")
+	if _eye_l != null:
+		_eye_l_rest_scale = _eye_l.scale
+	if _eye_r != null:
+		_eye_r_rest_scale = _eye_r.scale
 	_eye_laugh_l = _find_node("Face_EyeLaugh_L")
 	_eye_laugh_r = _find_node("Face_EyeLaugh_R")
 	_eye_hurt_l = _find_node("Face_EyeHurt_L")
@@ -158,6 +166,34 @@ func set_expression(expr: int) -> void:
 			_set_vis(_eye_r, not _eyewear_occludes_eyes)
 			_set_vis(_mouth_attack, true)
 			_pose_brows(Vector3(0.0, -0.024, 0.0), 26.0)
+
+func get_active_mouth_node() -> Node3D:
+	for m in [_mouth_attack, _mouth_laugh, _mouth_hurt, _mouth_det, _mouth_smile]:
+		if m != null and m.visible:
+			return m
+	return null
+
+func _process(delta: float) -> void:
+	# Natural Pixar living eye blink every 2.8–4.8s when eyes are open!
+	if _eye_l == null or _eye_r == null or not _eye_l.visible:
+		return
+	if _blink_elapsed >= 0.0:
+		_blink_elapsed += delta
+		var blink_dur := 0.115
+		if _blink_elapsed >= blink_dur:
+			_blink_elapsed = -1.0
+			_blink_timer = randf_range(2.8, 4.8)
+			_eye_l.scale = _eye_l_rest_scale
+			_eye_r.scale = _eye_r_rest_scale
+		else:
+			var bu := sin((_blink_elapsed / blink_dur) * PI)
+			var sy := lerpf(1.0, 0.08, bu)
+			_eye_l.scale = Vector3(_eye_l_rest_scale.x, _eye_l_rest_scale.y * sy, _eye_l_rest_scale.z)
+			_eye_r.scale = Vector3(_eye_r_rest_scale.x, _eye_r_rest_scale.y * sy, _eye_r_rest_scale.z)
+	else:
+		_blink_timer -= delta
+		if _blink_timer <= 0.0:
+			_blink_elapsed = 0.0
 
 func _pose_brows(body_pos_delta: Vector3, inner_down_deg: float) -> void:
 	# Pivot strictly around Bone_Brow_L (+X, viewer RIGHT) and Bone_Brow_R (-X, viewer LEFT)

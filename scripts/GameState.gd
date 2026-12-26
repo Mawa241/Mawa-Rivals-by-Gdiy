@@ -1816,9 +1816,9 @@ const DEFAULT_EQUIPPED_COSMETICS: Dictionary = {
 
 const DEFAULT_CHAR_OUTFITS: Dictionary = {
 	"bleu": {"hair": "HAIR_TUFTS_001", "eyes": "EYE_PIXEL_001", "neck": "NECK_CHAIN_CROWN_001", "left_wrist": "WRIST_GOLD_CHAIN_G_001", "right_wrist": "WRIST_GOLD_CHAIN_D_001"},
-	"rouge": {"head": "HEAD_CROWN_ROYAL_001", "cape": "CAPE_ROYAL_001", "neck": "NECK_ROYAL_SET_001"},
+	"rouge": {"head": "HEAD_CROWN_ROYAL_001", "cape": "CAPE_ROYAL_001", "neck": "NECK_ROYAL_SET_001", "left_wrist": "WRIST_GOLD_CHAIN_G_001", "right_wrist": "WRIST_GOLD_CHAIN_D_001"},
 	"vert": {"hair": "HAIR_NINJA_EARS_001", "face": "FACE_NINJA_HEADBAND_001", "neck": "NECK_CHAIN_STAR_001"},
-	"jaune": {"hair": "HAIR_FLAME_001", "audio": "AUDIO_DJ_NEON_001", "eyes": "EYE_SHADES_001", "neck": "NECK_CHAIN_DOLLAR_001", "left_wrist": "WRIST_LED_CYBER_G_001", "right_wrist": "WRIST_LED_CYBER_D_001"},
+	"jaune": {"hair": "HAIR_FLAME_001", "audio": "AUDIO_DJ_NEON_001", "eyes": "EYE_SHADES_001", "left_wrist": "WRIST_GOLD_CHAIN_G_001", "right_wrist": "WRIST_GOLD_CHAIN_D_001"},
 	"noir": {"head": "casquette_couronne_noire", "neck": "chaine_or", "wrists": "bracelets_perles_orange"},
 	"blanc": {"head": "casquette_envers_blanche", "neck": "chaine_or", "wrists": "bracelets_perles_blanc"},
 	"orange": {"hair": "pics_flamme", "eyes": "lunettes_noires", "wrists": "bracelets_perles_orange"},
