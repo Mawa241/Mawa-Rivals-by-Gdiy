@@ -8,4 +8,4 @@ if not exist "%GODOT_EXE%" (
 )
 start "" "%GODOT_EXE%" --path "%~dp0." --position 30,60 --resolution 920x540
 timeout /t 2 /nobreak >nul
-start "" "%GODOT_EXE%" --path "%~dp0." --position 970,60 --resolution 920x540
+start "" "%GODOT_EXE%" --path "%~dp0." --position 970,60 --resolution 920x540 -- --session-slot=p2

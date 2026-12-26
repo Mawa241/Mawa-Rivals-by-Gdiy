@@ -201,6 +201,22 @@ func has_valid_session() -> bool:
 	var now_unix := int(Time.get_unix_time_from_system())
 	return token_expires_at > (now_unix + 45)
 
+func _get_session_path() -> String:
+	var args: PackedStringArray = OS.get_cmdline_user_args()
+	args.append_array(OS.get_cmdline_args())
+	for raw_arg in args:
+		var a := str(raw_arg).strip_edges()
+		if a.begins_with("--session-slot="):
+			var raw_tag := a.substr(15).strip_edges().to_lower()
+			var clean := ""
+			for i in range(raw_tag.length()):
+				var ch := raw_tag.substr(i, 1)
+				if (ch >= "a" and ch <= "z") or (ch >= "0" and ch <= "9") or ch == "_":
+					clean += ch
+			if not clean.is_empty():
+				return "user://supabase_session_%s.json" % clean
+	return SESSION_USER_PATH
+
 func clear_session() -> void:
 	access_token = ""
 	refresh_token = ""
@@ -208,13 +224,15 @@ func clear_session() -> void:
 	token_expires_at = 0
 	account_email = ""
 	is_registered_account = false
-	if FileAccess.file_exists(SESSION_USER_PATH):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(SESSION_USER_PATH))
+	var sp := _get_session_path()
+	if FileAccess.file_exists(sp):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(sp))
 
 func _load_session() -> void:
-	if not FileAccess.file_exists(SESSION_USER_PATH):
+	var sp := _get_session_path()
+	if not FileAccess.file_exists(sp):
 		return
-	var d := _read_json_file(SESSION_USER_PATH)
+	var d := _read_json_file(sp)
 	if str(d.get("project_url", "")) != project_url:
 		return
 	access_token = str(d.get("access_token", ""))
@@ -227,7 +245,7 @@ func _load_session() -> void:
 	_guest_password = str(d.get("guest_password", ""))
 
 func _save_session() -> void:
-	var f := FileAccess.open(SESSION_USER_PATH, FileAccess.WRITE)
+	var f := FileAccess.open(_get_session_path(), FileAccess.WRITE)
 	if f != null:
 		f.store_string(JSON.stringify({
 			"project_url": project_url,

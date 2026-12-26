@@ -6,4 +6,10 @@ if not exist "%GODOT_EXE%" (
     pause
     exit /b 1
 )
-start "" "%GODOT_EXE%" --path "%~dp0."
+rem Enregistre silencieusement le protocole mawarivals:// pour l'utilisateur courant (zero admin requis)
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\register_protocol.ps1" >nul 2>&1
+if "%~1"=="" (
+    start "" "%GODOT_EXE%" --path "%~dp0."
+) else (
+    start "" "%GODOT_EXE%" --path "%~dp0." -- "%~1"
+)

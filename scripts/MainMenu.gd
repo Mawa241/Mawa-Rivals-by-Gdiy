@@ -73,8 +73,10 @@ var _lobby_conn_lbl: Label
 var _lobby_status_lbl: Label
 var _lobby_rules_lbl: Label
 var _lobby_player_btns: Dictionary = {}
+var _lobby_mode_btns: Dictionary = {}
 var _lobby_slots_box: VBoxContainer
 var _lobby_code_lbl: Label
+var _lobby_link_lbl: Label
 var _lobby_qr_holder: CenterContainer
 var _lobby_chat_box: VBoxContainer
 var _lobby_chat_scroll: ScrollContainer
@@ -2051,24 +2053,30 @@ func _build_join_salon_view() -> Control:
 	cv.add_child(jbtns)
 
 	var paste_btn := Button.new()
-	paste_btn.text = "📋 COLLER"
-	paste_btn.custom_minimum_size = Vector2(138, 52)
-	UITheme.style_cyan_button(paste_btn, 16, 22)
+	paste_btn.text = "COLLER & REJOINDRE"
+	paste_btn.custom_minimum_size = Vector2(218, 52)
+	UITheme.style_cyan_button(paste_btn, 15, 22)
 	paste_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		var clip := DisplayServer.clipboard_get().strip_edges()
 		if clip.is_empty():
-			_show_join_error("Presse-papiers vide.")
+			_show_join_error("Presse-papiers vide. Copie le code ou le lien d'invitation reçu.")
 			return
-		_join_code_edit.text = clip
-		_join_err_panel.visible = false
+		var p_res := QRCodeGenerator.parse_invite_payload(clip)
+		if bool(p_res.get("ok", false)):
+			_join_code_edit.text = str(p_res.get("code", clip)) if str(p_res.get("mode", "")) == "supabase" else clip
+			_join_err_panel.visible = false
+			_submit_join_salon(clip)
+		else:
+			_join_code_edit.text = clip
+			_show_join_error(str(p_res.get("error", "Lien ou code non reconnu.")))
 	)
 	jbtns.add_child(paste_btn)
 
 	_join_btn = Button.new()
 	_join_btn.text = "REJOINDRE"
-	_join_btn.custom_minimum_size = Vector2(184, 52)
-	UITheme.style_gold_button(_join_btn, 20, 24)
+	_join_btn.custom_minimum_size = Vector2(150, 52)
+	UITheme.style_gold_button(_join_btn, 18, 22)
 	_join_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		_submit_join_salon(_join_code_edit.text)
@@ -2144,19 +2152,61 @@ func _build_join_salon_view() -> Control:
 	UITheme.apply_label_style(_join_err_lbl, 14, Color(1.0, 0.86, 0.86), false, 2)
 	_join_err_panel.add_child(_join_err_lbl)
 
+	var bot_row := HBoxContainer.new()
+	bot_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	bot_row.add_theme_constant_override("separation", 14)
+	vbox.add_child(bot_row)
+
 	var back_home := Button.new()
 	back_home.text = "← RETOUR À L'ACCUEIL"
-	back_home.custom_minimum_size = Vector2(280, 50)
-	back_home.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	UITheme.style_purple_button(back_home, 19, 24)
+	back_home.custom_minimum_size = Vector2(246, 50)
+	UITheme.style_purple_button(back_home, 17, 22)
 	back_home.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		_join_err_panel.visible = false
 		_switch_view(ScreenView.HOME)
 	)
-	vbox.add_child(back_home)
+	bot_row.add_child(back_home)
+
+	var quick_host_btn := Button.new()
+	quick_host_btn.text = "⚡ CRÉER MON SALON (1 CLIC)"
+	quick_host_btn.custom_minimum_size = Vector2(286, 50)
+	UITheme.style_gold_button(quick_host_btn, 16, 22)
+	quick_host_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		_quick_create_assisted_salon(ScreenView.HOME)
+	)
+	bot_row.add_child(quick_host_btn)
 
 	return root
+
+func _quick_create_assisted_salon(return_view: ScreenView = ScreenView.HOME) -> void:
+	if _lobby_busy:
+		return
+	_lobby_busy = true
+	if _play_mode_modal != null:
+		_play_mode_modal.visible = false
+	_show_toast("⏳ Création rapide de ton salon en ligne...")
+	var res := await OnlineMultiplayer.quick_create_online_salon({
+		"player_count": clampi(GameState.player_count, 2, 4),
+		"team_mode": GameState.team_mode,
+		"arena_id": GameState.selected_arena_id,
+		"walls_override": GameState.salon_walls_override,
+		"turn_duration": GameState.salon_turn_duration,
+		"powers_enabled": GameState.powers_enabled,
+		"arena_modifiers_enabled": GameState.arena_modifiers_enabled,
+	})
+	_lobby_busy = false
+	if not bool(res.get("ok", false)):
+		_show_toast("⚠ " + str(res.get("error", "Impossible de créer le salon.")))
+		return
+	_lobby_return_view = return_view
+	_reset_lobby_chat()
+	_switch_view(ScreenView.WAITING_LOBBY)
+	var share_msg := OnlineMultiplayer.get_share_message()
+	DisplayServer.clipboard_set(share_msg)
+	_append_lobby_chat("Système", "✓ Code & lien d'invitation copiés dans ton presse-papiers ! Colle-les à tes amis (WhatsApp, Discord...).", Color(0.55, 1.0, 0.72))
+	_show_toast("✓ Salon %s créé ! Code & lien copiés — envoie-les à tes amis !" % OnlineMultiplayer.room_code)
 
 func _show_join_error(msg: String) -> void:
 	if _join_err_lbl != null:
@@ -2348,6 +2398,31 @@ func _build_waiting_lobby_view() -> Control:
 		shdr_row.add_child(pcb)
 		_lobby_player_btns[pc_val] = pcb
 
+	var mode_row := HBoxContainer.new()
+	mode_row.add_theme_constant_override("separation", 6)
+	sv.add_child(mode_row)
+	_lobby_mode_btns.clear()
+	for mspec in [["ffa", "⚔ Solo"], ["2v2_cross", "🤝 2v2 Croisé"], ["2v2_camp", "🚩 2v2 Même Camp"]]:
+		var mid: String = str(mspec[0])
+		var mlbl: String = str(mspec[1])
+		var mb := Button.new()
+		mb.text = mlbl
+		mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		mb.custom_minimum_size = Vector2(0, 34)
+		mb.pressed.connect(func():
+			AudioManager.play_sfx("click")
+			if OnlineMultiplayer != null and OnlineMultiplayer.is_in_room:
+				if OnlineMultiplayer.is_host:
+					OnlineMultiplayer.host_update_room_settings({"team_mode": mid, "player_count": 4 if mid != "ffa" else int(OnlineMultiplayer.room_settings.get("player_count", 4))})
+				else:
+					_show_toast("Seul l'hôte peut changer le mode de jeu.")
+			else:
+				GameState.set_team_mode(mid)
+				_refresh_waiting_lobby()
+		)
+		mode_row.add_child(mb)
+		_lobby_mode_btns[mid] = mb
+
 	_lobby_slots_box = VBoxContainer.new()
 	_lobby_slots_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_lobby_slots_box.add_theme_constant_override("separation", 8)
@@ -2377,14 +2452,21 @@ func _build_waiting_lobby_view() -> Control:
 	inv_row.add_child(inv_left)
 
 	var inv_hdr := Label.new()
-	inv_hdr.text = "INVITER DES AMIS"
-	UITheme.apply_label_style(inv_hdr, 16, Color(0.55, 0.94, 1.0), true, 2)
+	inv_hdr.text = "PARTAGER LE SALON"
+	UITheme.apply_label_style(inv_hdr, 15, Color(0.55, 0.94, 1.0), true, 2)
 	inv_left.add_child(inv_hdr)
 
 	_lobby_code_lbl = Label.new()
-	_lobby_code_lbl.text = "Code : K7MA"
-	UITheme.apply_label_style(_lobby_code_lbl, 24, Color(1.0, 0.90, 0.28), true, 3)
+	_lobby_code_lbl.text = "K7MA"
+	UITheme.apply_label_style(_lobby_code_lbl, 26, Color(1.0, 0.90, 0.28), true, 3)
 	inv_left.add_child(_lobby_code_lbl)
+
+	_lobby_link_lbl = Label.new()
+	_lobby_link_lbl.text = "mawarivals://join?code=K7MA"
+	_lobby_link_lbl.clip_text = true
+	_lobby_link_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	UITheme.apply_label_style(_lobby_link_lbl, 11, Color(0.74, 0.92, 1.0), false, 1)
+	inv_left.add_child(_lobby_link_lbl)
 
 	var inv_btns := HBoxContainer.new()
 	inv_btns.add_theme_constant_override("separation", 6)
@@ -2392,33 +2474,34 @@ func _build_waiting_lobby_view() -> Control:
 
 	var cp_btn := Button.new()
 	cp_btn.text = "CODE"
-	cp_btn.custom_minimum_size = Vector2(78, 38)
-	UITheme.style_purple_button(cp_btn, 13, 14)
+	cp_btn.tooltip_text = "Copier uniquement le code du salon"
+	cp_btn.custom_minimum_size = Vector2(76, 38)
+	UITheme.style_purple_button(cp_btn, 12, 14)
 	cp_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		var ctxt := OnlineMultiplayer.get_compact_share_code() if (OnlineMultiplayer != null and OnlineMultiplayer.is_in_room) else GameState.salon_room_code
 		DisplayServer.clipboard_set(ctxt)
-		_show_toast("Code « %s » copié !" % ctxt)
+		_show_toast("✓ Code « %s » copié !" % ctxt)
 	)
 	inv_btns.add_child(cp_btn)
 
 	var sh_btn := Button.new()
-	sh_btn.text = "LIEN"
-	sh_btn.custom_minimum_size = Vector2(78, 38)
-	UITheme.style_cyan_button(sh_btn, 13, 14)
+	sh_btn.text = "🔗 PARTAGER"
+	sh_btn.custom_minimum_size = Vector2(114, 38)
+	UITheme.style_gold_button(sh_btn, 12, 14)
 	sh_btn.pressed.connect(func():
 		AudioManager.play_sfx("gift")
-		var uri := OnlineMultiplayer.get_invite_uri() if (OnlineMultiplayer != null and OnlineMultiplayer.is_in_room) else QRCodeGenerator.build_invite_uri(GameState.salon_room_code)
-		DisplayServer.clipboard_set(uri)
-		_show_toast("Lien d'invitation copié : %s" % uri)
+		var msg := OnlineMultiplayer.get_share_message() if (OnlineMultiplayer != null and OnlineMultiplayer.is_in_room) else QRCodeGenerator.build_share_message(GameState.salon_room_code, GameState.get_player_pseudo(), "Salon", QRCodeGenerator.build_invite_uri(GameState.salon_room_code))
+		DisplayServer.clipboard_set(msg)
+		_show_toast("✓ Invitation + lien direct copiés ! Colle-les à tes amis !")
 	)
 	inv_btns.add_child(sh_btn)
 
 	var save_qr_btn := Button.new()
 	save_qr_btn.text = "💾 QR"
 	save_qr_btn.tooltip_text = "Enregistrer le QR Code en PNG pour le partager"
-	save_qr_btn.custom_minimum_size = Vector2(82, 38)
-	UITheme.style_gold_button(save_qr_btn, 13, 14)
+	save_qr_btn.custom_minimum_size = Vector2(68, 38)
+	UITheme.style_cyan_button(save_qr_btn, 12, 14)
 	save_qr_btn.pressed.connect(func():
 		AudioManager.play_sfx("gift")
 		var uri := OnlineMultiplayer.get_invite_uri() if (OnlineMultiplayer != null and OnlineMultiplayer.is_in_room) else QRCodeGenerator.build_invite_uri(GameState.salon_room_code)
@@ -2719,15 +2802,19 @@ func _refresh_online_waiting_lobby() -> void:
 		UITheme.apply_label_style(_lobby_conn_lbl, 13, Color(0.45, 1.0, 0.68), true, 2)
 	var share_code := OnlineMultiplayer.get_compact_share_code()
 	_lobby_code_lbl.text = share_code
-	UITheme.apply_label_style(_lobby_code_lbl, 17 if "@" in share_code else 24, Color(1.0, 0.90, 0.28), true, 3)
+	UITheme.apply_label_style(_lobby_code_lbl, 17 if "@" in share_code else 26, Color(1.0, 0.90, 0.28), true, 3)
+	if _lobby_link_lbl != null:
+		_lobby_link_lbl.text = OnlineMultiplayer.get_invite_uri()
 	var w_cnt := int(rs.get("walls_override", 0))
 	if w_cnt <= 0:
 		w_cnt = 10 if pc == 2 else (7 if pc == 3 else 5)
 	var aid := str(rs.get("arena_id", ArenaCatalog.RANDOM_ID))
 	var albl := "🎲 Aléatoire" if aid == ArenaCatalog.RANDOM_ID else str(ArenaCatalog.get_arena(aid)["name"])
 	var pow_txt := "Pouvoirs ON" if bool(rs.get("powers_enabled", true)) else "Sans pouvoirs"
-	_lobby_rules_lbl.text = "%dJ  •  %d murs  •  %ds/tour  •  %s  •  %s" % [
-		pc, w_cnt, int(roundf(float(rs.get("turn_duration", 12.0)))), pow_txt, albl
+	var tm_cur := str(rs.get("team_mode", "ffa"))
+	var tm_txt := "2v2 Même Camp" if tm_cur == "2v2_camp" else ("2v2 Croisé" if tm_cur == "2v2_cross" else "Solo")
+	_lobby_rules_lbl.text = "%s (%dJ)  •  %d murs  •  %ds/tour  •  %s  •  %s" % [
+		tm_txt, pc, w_cnt, int(roundf(float(rs.get("turn_duration", 12.0)))), pow_txt, albl
 	]
 
 	for pck in _lobby_player_btns:
@@ -2737,6 +2824,14 @@ func _refresh_online_waiting_lobby() -> void:
 			UITheme.style_cyan_button(pcb, 15, 14)
 		else:
 			UITheme.style_button(pcb, Color(0.18, 0.11, 0.42), Color(0.45, 0.32, 0.82), 15, 14)
+
+	for mk in _lobby_mode_btns:
+		var mb: Button = _lobby_mode_btns[mk]
+		mb.disabled = not OnlineMultiplayer.is_host
+		if str(mk) == tm_cur:
+			UITheme.style_gold_button(mb, 13, 12)
+		else:
+			UITheme.style_button(mb, Color(0.18, 0.11, 0.42), Color(0.45, 0.32, 0.82), 12, 13)
 
 	for c in _lobby_qr_holder.get_children():
 		c.queue_free()
@@ -2795,9 +2890,9 @@ func _refresh_online_waiting_lobby() -> void:
 
 		var sub := Label.new()
 		if is_host_slot:
-			sub.text = "👑 Hôte en ligne  •  %s  •  🟢 Connecté" % str(ch["name"])
+			sub.text = "👑 Hôte en ligne  •  %s  •  ✓ Connecté" % str(ch["name"])
 		elif is_occupied_human:
-			var conn_s := "🟢 Connecté" if bool(r.get("connected", true)) else "🟡 Reconnexion..."
+			var conn_s := "✓ Connecté" if bool(r.get("connected", true)) else "⟳ Reconnexion..."
 			sub.text = "👤 Joueur en ligne  •  %s  •  %s" % [str(ch["name"]), conn_s]
 		elif is_bot:
 			sub.text = "🤖 Bot IA de complément  •  %s" % str(ch["name"])
@@ -3824,16 +3919,15 @@ func _build_play_mode_modal() -> void:
 	)
 	modes_row.add_child(_play_mode_ranked_btn)
 
-	# 3. Créer un Salon
+	# 3. Création de Salon Assistée (1 CLIC -> Code + Lien direct copiés !)
 	_play_mode_salon_btn = Button.new()
-	_play_mode_salon_btn.text = "CRÉER UN SALON\n(Règles perso)"
+	_play_mode_salon_btn.text = "⚡ CRÉER UN SALON\n(1 clic • Lien prêt)"
 	_play_mode_salon_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_play_mode_salon_btn.custom_minimum_size = Vector2(0, 76)
-	UITheme.style_purple_button(_play_mode_salon_btn, 20, 20)
+	_play_mode_salon_btn.custom_minimum_size = Vector2(0, 112)
+	UITheme.style_purple_button(_play_mode_salon_btn, 19, 22)
 	_play_mode_salon_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
-		_play_mode_modal.visible = false
-		_switch_view(ScreenView.CREATE_SALON)
+		_quick_create_assisted_salon(ScreenView.HOME)
 	)
 	modes_row.add_child(_play_mode_salon_btn)
 
@@ -3864,16 +3958,31 @@ func _build_play_mode_modal() -> void:
 	UITheme.apply_label_style(_play_mode_league_lbl, 16, Color(1.0, 0.90, 0.45), true, 2)
 	mv.add_child(_play_mode_league_lbl)
 
+	var modal_foot := HBoxContainer.new()
+	modal_foot.alignment = BoxContainer.ALIGNMENT_CENTER
+	modal_foot.add_theme_constant_override("separation", 12)
+	mv.add_child(modal_foot)
+
+	var adv_salon_btn := Button.new()
+	adv_salon_btn.text = "⚙ Salon personnalisé (avancé)"
+	adv_salon_btn.custom_minimum_size = Vector2(246, 42)
+	UITheme.style_button(adv_salon_btn, Color(0.18, 0.11, 0.42), Color(0.54, 0.42, 0.90), 18, 14)
+	adv_salon_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		_play_mode_modal.visible = false
+		_switch_view(ScreenView.CREATE_SALON)
+	)
+	modal_foot.add_child(adv_salon_btn)
+
 	_play_mode_cancel_btn = Button.new()
 	_play_mode_cancel_btn.text = "ANNULER"
-	_play_mode_cancel_btn.custom_minimum_size = Vector2(190, 42)
-	_play_mode_cancel_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	UITheme.style_purple_button(_play_mode_cancel_btn, 17, 22)
+	_play_mode_cancel_btn.custom_minimum_size = Vector2(180, 42)
+	UITheme.style_purple_button(_play_mode_cancel_btn, 16, 20)
 	_play_mode_cancel_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		_play_mode_modal.visible = false
 	)
-	mv.add_child(_play_mode_cancel_btn)
+	modal_foot.add_child(_play_mode_cancel_btn)
 
 func _refresh_play_mode_modal() -> void:
 	var n := clampi(GameState.player_count, 2, 4)
@@ -3885,7 +3994,7 @@ func _refresh_play_mode_modal() -> void:
 	if _play_mode_living_lbl != null:
 		_play_mode_living_lbl.text = Localization.t("play_living_arena", "ARÈNE VIVANTE :")
 	if _play_mode_salon_btn != null:
-		_play_mode_salon_btn.text = Localization.t("play_salon", "CRÉER UN SALON\n(Règles perso)")
+		_play_mode_salon_btn.text = "⚡ CRÉER UN SALON\n(1 clic • Lien prêt)"
 	if _play_mode_cancel_btn != null:
 		_play_mode_cancel_btn.text = Localization.t("btn_cancel", "ANNULER")
 	if _play_mode_tut_btn != null:

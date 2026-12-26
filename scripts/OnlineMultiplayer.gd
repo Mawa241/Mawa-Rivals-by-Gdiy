@@ -36,6 +36,8 @@ signal error_occurred(message: String)
 
 const DISCONNECT_GRACE_SEC: float = 20.0
 const MATCHMAKING_POLL_SEC: float = 2.0
+const LOBBY_DB_SYNC_SEC: float = 1.25
+const MATCH_DB_SYNC_SEC: float = 0.85
 
 var conn_state: ConnState = ConnState.OFFLINE
 var conn_label: String = "Hors-ligne"
@@ -66,6 +68,10 @@ var roster: Array[Dictionary] = []
 var action_seq: int = 0
 var action_log: Array[Dictionary] = []
 var pending_replay_actions: Array[Dictionary] = []
+var _seen_action_seqs: Dictionary = {} # seq -> true (guarantees exact-once delivery across WS + Postgres!)
+var _db_sync_timer: float = 0.0
+var _db_sync_busy: bool = false
+var _last_db_action_seq: int = 0
 
 var _lan: LanRelayTransport = null
 var _pending_lan_join_code: String = ""
@@ -139,6 +145,18 @@ func _process(delta: float) -> void:
 			_mm_poll_timer = 0.0
 			_poll_ranked_matchmaking()
 
+	# Hybrid Reliable Postgres Sync Engine (guarantees 100% lobby + match_start + turn action delivery
+	# even if a WebSocket broadcast packet is dropped by NAT/firewall/4G!)
+	if transport_mode == "supabase" and is_in_room and not room_code.is_empty() and not _db_sync_busy:
+		_db_sync_timer += delta
+		var interval := MATCH_DB_SYNC_SEC if is_online_match else LOBBY_DB_SYNC_SEC
+		if _db_sync_timer >= interval:
+			_db_sync_timer = 0.0
+			if is_online_match:
+				_poll_supabase_match_actions()
+			else:
+				_poll_supabase_lobby_state()
+
 func _generate_fallback_local_id() -> void:
 	if not local_user_id.is_empty():
 		return
@@ -147,13 +165,15 @@ func _generate_fallback_local_id() -> void:
 	local_user_id = "pc_%08x%08x" % [rng.randi(), rng.randi()]
 
 func _parse_startup_cmdline_invite() -> void:
-	for arg in OS.get_cmdline_args():
-		var a := str(arg).strip_edges()
-		if a.begins_with("mawarivals://"):
+	var all_args: PackedStringArray = OS.get_cmdline_user_args()
+	all_args.append_array(OS.get_cmdline_args())
+	for arg in all_args:
+		var a := str(arg).strip_edges().trim_prefix("\"").trim_suffix("\"")
+		if a.to_lower().begins_with("mawarivals://"):
 			pending_startup_invite = a
 			return
 		if a.begins_with("--join="):
-			pending_startup_invite = a.substr(7).strip_edges()
+			pending_startup_invite = a.substr(7).strip_edges().trim_prefix("\"").trim_suffix("\"")
 			return
 
 func consume_startup_invite() -> String:
@@ -180,20 +200,45 @@ func get_compact_share_code() -> String:
 		return "%s@%s:%d" % [room_code, lan_host_ip, lan_port]
 	return room_code
 
+func get_share_message() -> String:
+	var tm := str(room_settings.get("team_mode", "ffa"))
+	var pc := clampi(int(room_settings.get("player_count", 4)), 2, 4)
+	var mode_lbl := "2v2 Meme Camp" if tm == "2v2_camp" else ("2v2 Croise" if tm == "2v2_cross" else ("Solo %dJ" % pc))
+	return QRCodeGenerator.build_share_message(room_code, GameState.get_player_pseudo(), mode_lbl, get_invite_uri())
+
 func get_connection_badge_text() -> String:
 	match conn_state:
 		ConnState.CONNECTED:
 			if transport_mode == "lan":
 				return "📡 LAN (%s:%d)" % [lan_host_ip, lan_port]
-			return "🟢 En ligne (Supabase)"
+			return "✓ En ligne"
 		ConnState.CONNECTING:
-			return "🟡 Connexion..."
+			return "⟳ Connexion..."
 		ConnState.RECONNECTING:
-			return "🟡 Reconnexion..."
+			return "⟳ Reconnexion..."
 		ConnState.ERROR:
-			return "🔴 Erreur réseau"
+			return "⚠ Erreur réseau"
 		_:
-			return "⚪ Hors-ligne"
+			return "Hors-ligne"
+
+func quick_create_online_salon(preferred_settings: Dictionary = {}) -> Dictionary:
+	# Assisted 1-click salon host: prefers live Supabase Online (works across Internet),
+	# with automatic LAN fallback only if offline!
+	var s := {
+		"player_count": clampi(int(preferred_settings.get("player_count", GameState.player_count)), 2, 4),
+		"team_mode": str(preferred_settings.get("team_mode", GameState.team_mode)),
+		"arena_id": str(preferred_settings.get("arena_id", GameState.selected_arena_id)),
+		"walls_override": int(preferred_settings.get("walls_override", GameState.salon_walls_override)),
+		"turn_duration": float(preferred_settings.get("turn_duration", GameState.salon_turn_duration)),
+		"powers_enabled": bool(preferred_settings.get("powers_enabled", GameState.powers_enabled)),
+		"arena_modifiers_enabled": bool(preferred_settings.get("arena_modifiers_enabled", GameState.arena_modifiers_enabled)),
+		"game_mode": "salon",
+	}
+	if SupabaseClient != null and SupabaseClient.is_configured():
+		var res := await create_supabase_room(s)
+		if bool(res.get("ok", false)):
+			return res
+	return create_lan_room(s)
 
 # ==============================================================================
 # CREATE ROOM: SUPABASE CLOUD OR DIRECT LAN
@@ -250,6 +295,10 @@ func create_supabase_room(settings: Dictionary) -> Dictionary:
 	room_code = code
 	local_slot_index = 0
 	action_seq = 0
+	_last_db_action_seq = 0
+	_db_sync_timer = 0.0
+	_db_sync_busy = false
+	_seen_action_seqs.clear()
 	action_log.clear()
 	pending_replay_actions.clear()
 	_disconnect_timers.clear()
@@ -294,6 +343,10 @@ func create_lan_room(settings: Dictionary, preferred_port: int = LanRelayTranspo
 	lan_host_ip = str(res["ip"])
 	lan_port = int(res["port"])
 	action_seq = 0
+	_last_db_action_seq = 0
+	_db_sync_timer = 0.0
+	_db_sync_busy = false
+	_seen_action_seqs.clear()
 	action_log.clear()
 	pending_replay_actions.clear()
 	_disconnect_timers.clear()
@@ -527,6 +580,10 @@ func leave_room(reason: String = "", emit_signal_flag: bool = true) -> void:
 	lan_port = 0
 	roster.clear()
 	action_seq = 0
+	_last_db_action_seq = 0
+	_db_sync_timer = 0.0
+	_db_sync_busy = false
+	_seen_action_seqs.clear()
 	action_log.clear()
 	pending_replay_actions.clear()
 	_set_conn_state(ConnState.OFFLINE, "Hors-ligne")
@@ -574,6 +631,16 @@ func host_update_room_settings(new_settings: Dictionary) -> void:
 		room_settings["powers_enabled"] = bool(new_settings["powers_enabled"])
 	if new_settings.has("arena_modifiers_enabled"):
 		room_settings["arena_modifiers_enabled"] = bool(new_settings["arena_modifiers_enabled"])
+	if new_settings.has("team_mode"):
+		var tm := str(new_settings["team_mode"])
+		if tm == "2v2_cross" or tm == "2v2_camp":
+			pc = 4
+			room_settings["player_count"] = 4
+		room_settings["team_mode"] = tm if pc >= 4 else "ffa"
+		room_settings["team_mode_2v2"] = (str(room_settings["team_mode"]) != "ffa")
+	elif pc < 4:
+		room_settings["team_mode"] = "ffa"
+		room_settings["team_mode_2v2"] = false
 
 	_resize_host_roster(pc)
 	if transport_mode == "supabase":
@@ -584,6 +651,7 @@ func host_update_room_settings(new_settings: Dictionary) -> void:
 			"turn_duration": room_settings["turn_duration"],
 			"powers_enabled": room_settings["powers_enabled"],
 			"arena_modifiers_enabled": room_settings["arena_modifiers_enabled"],
+			"team_mode": str(room_settings.get("team_mode", "ffa")),
 		})
 	_broadcast_roster_snapshot()
 	room_updated.emit()
@@ -633,6 +701,11 @@ func host_start_match() -> Dictionary:
 	if not is_in_room or not is_host:
 		return {"ok": false, "error": "Seul l'hôte peut démarrer la partie."}
 
+	# Final authoritative DB sync BEFORE locking roster so a freshly-joined human
+	# player in room_players is NEVER overwritten by a Bot!
+	if transport_mode == "supabase":
+		await _sync_host_roster_from_db_now()
+
 	# Resolve Random arena into a concrete arena ID so ALL players load the exact same 3D world!
 	var desired_arena := str(room_settings.get("arena_id", GameState.selected_arena_id))
 	var resolved_arena := desired_arena
@@ -669,15 +742,23 @@ func host_start_match() -> Dictionary:
 			r["cosmetics"] = CustomizationCatalog.serialize_loadout(GameState.get_default_outfit_for_char(str(ch["char_id"])))
 
 	action_seq = 0
+	_last_db_action_seq = 0
+	_seen_action_seqs.clear()
 	action_log.clear()
 	pending_replay_actions.clear()
 	is_online_match = true
 
 	if transport_mode == "supabase":
+		# Persist final bot & human character assignments in room_players BEFORE setting status='playing'
+		# so DB-synced guests launch with the EXACT identical roster and cosmetics!
+		for i in range(pc):
+			await SupabaseClient.rest_upsert("room_players", _roster_entry_to_db(room_code, roster[i]), "room_code,slot_index")
 		await SupabaseClient.rest_update("rooms", "code=eq.%s" % room_code.uri_encode(), {
 			"status": "playing",
 			"arena_id": resolved_arena,
 			"rng_seed": seed_val,
+			"player_count": pc,
+			"team_mode": str(room_settings.get("team_mode", "ffa")),
 		})
 
 	var clean_roster: Array[Dictionary] = []
@@ -750,7 +831,9 @@ func submit_match_action(raw_action: Dictionary) -> void:
 		return
 	var act := sanitize_action_for_network(raw_action)
 	act["seq"] = action_seq
+	_seen_action_seqs[action_seq] = true
 	action_seq += 1
+	_last_db_action_seq = maxi(_last_db_action_seq, action_seq)
 	if not act.has("actor_slot"):
 		act["actor_slot"] = local_slot_index
 	action_log.append(act)
@@ -938,6 +1021,176 @@ func _poll_ranked_matchmaking() -> void:
 				await SupabaseClient.rest_delete("matchmaking_queue", "user_id=eq.%s" % local_user_id.uri_encode())
 				matchmaking_status_changed.emit(false, "Match Classé prêt !", _mm_target_count, _mm_target_count)
 	_mm_busy = false
+
+# ==============================================================================
+# HYBRID RELIABLE POSTGRES SYNC ENGINE (ZERO-DROP FAILOVER FOR LOBBY & MATCH!)
+# ==============================================================================
+
+func _sync_host_roster_from_db_now() -> void:
+	if transport_mode != "supabase" or not is_in_room or room_code.is_empty():
+		return
+	if SupabaseClient == null or not SupabaseClient.has_valid_session():
+		return
+	var poll_code := room_code
+	var pc := clampi(int(room_settings.get("player_count", 4)), 2, 4)
+	var rp_res := await SupabaseClient.rest_select("room_players", "room_code=eq.%s&order=slot_index.asc&select=*" % poll_code.uri_encode())
+	if not is_inside_tree() or not is_in_room or room_code != poll_code:
+		return
+	if not bool(rp_res.get("ok", false)) or not (rp_res.get("data") is Array):
+		return
+	_reconcile_roster_from_db_rows(rp_res["data"] as Array, pc)
+
+func _reconcile_roster_from_db_rows(db_rows: Array, pc: int) -> bool:
+	var changed := false
+	if roster.size() != pc:
+		_resize_host_roster(pc)
+		changed = true
+
+	var db_by_slot: Dictionary = {}
+	for row in db_rows:
+		if row is Dictionary:
+			var sidx := int((row as Dictionary).get("slot_index", -1))
+			if sidx >= 0 and sidx < pc:
+				db_by_slot[sidx] = row
+
+	for i in range(pc):
+		if i == local_slot_index:
+			continue
+		if db_by_slot.has(i):
+			var d: Dictionary = db_by_slot[i]
+			var new_uid := str(d.get("user_id", "")) if d.get("user_id") != null else ""
+			var old_uid := str(roster[i].get("user_id", ""))
+			var new_pseudo := str(d.get("pseudo", "Joueur %d" % (i + 1)))
+			var new_ready := bool(d.get("is_ready", true))
+			var new_bot := bool(d.get("is_bot", false))
+			var new_ci := posmod(int(d.get("char_index", i)), GameState.CHARACTERS.size())
+			if old_uid != new_uid or str(roster[i].get("pseudo", "")) != new_pseudo or bool(roster[i].get("is_ready", false)) != new_ready or bool(roster[i].get("is_bot", false)) != new_bot or int(roster[i].get("char_index", -1)) != new_ci:
+				if old_uid.is_empty() and not new_uid.is_empty() and not new_bot:
+					chat_received.emit("Système", "%s a rejoint le salon !" % new_pseudo, -1, true)
+				roster[i] = {
+					"slot_index": i,
+					"user_id": new_uid,
+					"pseudo": new_pseudo,
+					"char_index": new_ci,
+					"cosmetics": d.get("cosmetics", {}) if d.get("cosmetics") is Dictionary else {},
+					"is_ready": new_ready,
+					"is_bot": new_bot,
+					"connected": bool(d.get("connected", true)),
+					"peer_id": 0,
+				}
+				changed = true
+		elif not str(roster[i].get("user_id", "")).is_empty():
+			var gone := str(roster[i].get("pseudo", "Joueur"))
+			roster[i] = _make_empty_slot(i)
+			chat_received.emit("Système", "%s a quitté le salon." % gone, -1, true)
+			changed = true
+	return changed
+
+func _poll_supabase_lobby_state() -> void:
+	if _db_sync_busy or transport_mode != "supabase" or not is_in_room or is_online_match:
+		return
+	if SupabaseClient == null or not SupabaseClient.has_valid_session():
+		return
+	_db_sync_busy = true
+	var poll_code := room_code
+	var status := "waiting"
+	var pc := clampi(int(room_settings.get("player_count", 4)), 2, 4)
+	var changed := false
+
+	# Guests read `rooms` for settings changes & match_start catch-up;
+	# Host already owns `rooms` so skip redundant roundtrip for 2x faster guest detection!
+	if not is_host:
+		var r_res := await SupabaseClient.rest_select("rooms", "code=eq.%s&select=*" % poll_code.uri_encode())
+		if not is_inside_tree() or not is_in_room or room_code != poll_code or is_online_match:
+			_db_sync_busy = false
+			return
+		if not bool(r_res.get("ok", false)) or not (r_res.get("data") is Array):
+			_db_sync_busy = false
+			return
+		var r_arr: Array = r_res["data"]
+		if r_arr.is_empty():
+			_db_sync_busy = false
+			leave_room("L'hôte a fermé le salon.", true)
+			return
+		var room_row: Dictionary = r_arr[0]
+		status = str(room_row.get("status", "waiting"))
+		pc = clampi(int(room_row.get("player_count", 4)), 2, 4)
+		var new_tm := str(room_row.get("team_mode", "ffa"))
+		if int(room_settings.get("player_count", 4)) != pc or str(room_settings.get("team_mode", "ffa")) != new_tm or str(room_settings.get("arena_id", "")) != str(room_row.get("arena_id", "")):
+			changed = true
+		room_settings["player_count"] = pc
+		room_settings["arena_id"] = str(room_row.get("arena_id", room_settings.get("arena_id", "ciel_eternel")))
+		room_settings["walls_override"] = int(room_row.get("walls_override", 0))
+		room_settings["turn_duration"] = float(room_row.get("turn_duration", 12.0))
+		room_settings["powers_enabled"] = bool(room_row.get("powers_enabled", true))
+		room_settings["arena_modifiers_enabled"] = bool(room_row.get("arena_modifiers_enabled", true))
+		room_settings["team_mode"] = new_tm
+		room_settings["team_mode_2v2"] = (new_tm != "ffa") and pc >= 4
+		room_settings["rng_seed"] = int(room_row.get("rng_seed", 0))
+
+	var rp_res := await SupabaseClient.rest_select("room_players", "room_code=eq.%s&order=slot_index.asc&select=*" % poll_code.uri_encode())
+	if not is_inside_tree() or not is_in_room or room_code != poll_code or is_online_match:
+		_db_sync_busy = false
+		return
+	var db_rows: Array = rp_res.get("data", []) if (bool(rp_res.get("ok", false)) and rp_res.get("data") is Array) else []
+
+	if _reconcile_roster_from_db_rows(db_rows, pc):
+		changed = true
+
+	if changed:
+		room_updated.emit()
+
+	# Guaranteed Match Start Catch-Up for Guests (even if WS match_start frame was dropped!)
+	if not is_host and status == "playing" and not is_online_match:
+		action_seq = 0
+		_last_db_action_seq = 0
+		_seen_action_seqs.clear()
+		action_log.clear()
+		pending_replay_actions.clear()
+		is_online_match = true
+		apply_roster_to_gamestate(roster, room_settings)
+		match_started.emit(room_settings.duplicate(true), roster.duplicate(true))
+	elif not is_host and status == "finished":
+		leave_room("Ce salon est terminé.", true)
+
+	_db_sync_busy = false
+
+func _poll_supabase_match_actions() -> void:
+	if _db_sync_busy or transport_mode != "supabase" or not is_in_room or not is_online_match:
+		return
+	if SupabaseClient == null or not SupabaseClient.has_valid_session():
+		return
+	_db_sync_busy = true
+	var poll_code := room_code
+	var res := await SupabaseClient.rest_select(
+		"match_actions",
+		"room_code=eq.%s&seq=gte.%d&order=seq.asc&select=seq,actor_slot,actor_user_id,action_type,payload" % [poll_code.uri_encode(), _last_db_action_seq]
+	)
+	if not is_inside_tree() or not is_online_match or room_code != poll_code:
+		_db_sync_busy = false
+		return
+	if bool(res.get("ok", false)) and res.get("data") is Array:
+		for ar in (res["data"] as Array):
+			if not (ar is Dictionary):
+				continue
+			var row: Dictionary = ar
+			var seq := int(row.get("seq", -1))
+			if seq < 0:
+				continue
+			_last_db_action_seq = maxi(_last_db_action_seq, seq + 1)
+			action_seq = maxi(action_seq, seq + 1)
+			if _seen_action_seqs.has(seq):
+				continue
+			_seen_action_seqs[seq] = true
+			if str(row.get("actor_user_id", "")) == local_user_id:
+				continue
+			var act: Dictionary = (row.get("payload", {}) as Dictionary).duplicate(true) if row.get("payload") is Dictionary else {}
+			act["seq"] = seq
+			act["actor_slot"] = int(row.get("actor_slot", act.get("actor_slot", 0)))
+			act["type"] = str(row.get("action_type", act.get("type", "")))
+			action_log.append(act)
+			remote_action_received.emit(act)
+	_db_sync_busy = false
 
 # ==============================================================================
 # INTERNAL TRANSPORT DISPATCH & EVENT HANDLING
@@ -1189,7 +1442,7 @@ func _handle_room_event(event_name: String, payload: Dictionary, _sender_peer_id
 				bool(payload.get("is_system", false))
 			)
 		"match_start":
-			if not is_host:
+			if not is_host and not is_online_match:
 				if payload.get("settings") is Dictionary:
 					room_settings = (payload["settings"] as Dictionary).duplicate(true)
 				var r_arr: Array = payload.get("roster", []) if payload.get("roster") is Array else []
@@ -1198,6 +1451,8 @@ func _handle_room_event(event_name: String, payload: Dictionary, _sender_peer_id
 					if item is Dictionary:
 						roster.append((item as Dictionary).duplicate(true))
 				action_seq = 0
+				_last_db_action_seq = 0
+				_seen_action_seqs.clear()
 				action_log.clear()
 				pending_replay_actions.clear()
 				is_online_match = true
@@ -1205,7 +1460,11 @@ func _handle_room_event(event_name: String, payload: Dictionary, _sender_peer_id
 				match_started.emit(room_settings.duplicate(true), roster.duplicate(true))
 		"match_action":
 			var seq := int(payload.get("seq", action_seq))
+			if _seen_action_seqs.has(seq):
+				return
+			_seen_action_seqs[seq] = true
 			action_seq = maxi(action_seq, seq + 1)
+			_last_db_action_seq = maxi(_last_db_action_seq, seq + 1)
 			action_log.append(payload.duplicate(true))
 			remote_action_received.emit(payload.duplicate(true))
 		"emote":

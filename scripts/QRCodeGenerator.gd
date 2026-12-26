@@ -616,21 +616,49 @@ static func build_invite_uri(room_code: String, lan_host: String = "", lan_port:
 		return "mawarivals://join?code=%s&lan=%s:%d" % [clean_code, lan_host, lan_port]
 	return "mawarivals://join?code=%s" % clean_code
 
+static func build_share_message(room_code: String, host_pseudo: String, mode_label: String, invite_uri: String) -> String:
+	var clean_code := room_code.strip_edges().to_upper()
+	return "Rejoins ma partie MAWA RIVALS ! (%s - Hote: %s)\nCode du salon : %s\nLien direct : %s" % [
+		mode_label, host_pseudo, clean_code, invite_uri
+	]
+
+static func _extract_token_until_whitespace(txt: String, start_idx: int) -> String:
+	var n := txt.length()
+	var end_idx := n
+	for i in range(start_idx, n):
+		var ch := txt.unicode_at(i)
+		if ch == 32 or ch == 10 or ch == 13 or ch == 9 or ch == 34 or ch == 39 or ch == 60 or ch == 62:
+			end_idx = i
+			break
+	return txt.substr(start_idx, end_idx - start_idx).strip_edges().trim_suffix(".").trim_suffix(",").trim_suffix(")")
+
+static func _clean_room_code(raw: String) -> String:
+	var out := ""
+	var up := raw.strip_edges().to_upper()
+	for i in range(up.length()):
+		var c := up.unicode_at(i)
+		if (c >= 48 and c <= 57) or (c >= 65 and c <= 90):
+			out += up[i]
+		else:
+			break
+	return out
+
 static func parse_invite_payload(raw_input: String) -> Dictionary:
 	var txt := raw_input.strip_edges()
 	if txt.is_empty():
 		return {"ok": false, "error": "Entre un code de salon ou colle un lien d'invitation."}
 
-	# 1. Extract URI if pasted inside a friendly chat message (e.g. "Rejoins mon salon ! mawarivals://join?code=K7MA")
+	# 1. Extract URI if pasted alone or inside a multi-line WhatsApp/Discord message!
 	var uri_idx := txt.find("mawarivals://")
 	if uri_idx < 0:
 		uri_idx = txt.find("https://")
 	if uri_idx < 0:
 		uri_idx = txt.find("http://")
 	if uri_idx >= 0:
-		var end_idx := txt.find(" ", uri_idx)
-		var uri_str := txt.substr(uri_idx) if end_idx < 0 else txt.substr(uri_idx, end_idx - uri_idx)
+		var uri_str := _extract_token_until_whitespace(txt, uri_idx)
 		var q_idx := uri_str.find("?")
+		if q_idx < 0:
+			q_idx = uri_str.find("#")
 		if q_idx >= 0:
 			var query := uri_str.substr(q_idx + 1)
 			var params: Dictionary = {}
@@ -638,9 +666,9 @@ static func parse_invite_payload(raw_input: String) -> Dictionary:
 				var kv := pair.split("=", true, 1)
 				if kv.size() == 2:
 					params[kv[0].to_lower()] = kv[1].strip_edges()
-			var code := str(params.get("code", params.get("room", ""))).to_upper()
-			var lan_val := str(params.get("lan", ""))
-			if not code.is_empty():
+			var code := _clean_room_code(str(params.get("code", params.get("room", params.get("join", "")))))
+			var lan_val := str(params.get("lan", "")).strip_edges()
+			if code.length() >= 4:
 				if not lan_val.is_empty():
 					var lan_parts := _split_host_port(lan_val)
 					if bool(lan_parts["ok"]):
@@ -653,11 +681,13 @@ static func parse_invite_payload(raw_input: String) -> Dictionary:
 						}
 				return {"ok": true, "mode": "supabase", "code": code, "lan_host": "", "lan_port": 0}
 
-	# 2. Compact LAN syntax: CODE@IP:PORT or IP:PORT
+	# 2. Compact LAN syntax: CODE@IP:PORT or IP:PORT (even inside a pasted line)
 	if "@" in txt:
-		var parts := txt.split("@", true, 1)
-		var code := parts[0].strip_edges().to_upper()
-		var hp := _split_host_port(parts[1].strip_edges())
+		var at_idx := txt.find("@")
+		var left_tok := txt.substr(0, at_idx).strip_edges().split(" ")[-1].split("\n")[-1]
+		var right_tok := _extract_token_until_whitespace(txt, at_idx + 1)
+		var code := _clean_room_code(left_tok)
+		var hp := _split_host_port(right_tok)
 		if code.length() >= 4 and bool(hp["ok"]):
 			return {
 				"ok": true,
@@ -668,7 +698,7 @@ static func parse_invite_payload(raw_input: String) -> Dictionary:
 			}
 
 	# 3. Direct IP:PORT without code
-	if ":" in txt and "." in txt:
+	if ":" in txt and "." in txt and not ("\n" in txt):
 		var hp := _split_host_port(txt)
 		if bool(hp["ok"]):
 			return {
@@ -688,9 +718,15 @@ static func parse_invite_payload(raw_input: String) -> Dictionary:
 	var code_marker := clean_upper.find("CODE")
 	if code_marker >= 0:
 		var sub := clean_upper.substr(code_marker + 4)
+		# Skip French filler words like "DU SALON"
+		var colon := sub.find(":")
+		if colon >= 0:
+			sub = sub.substr(colon + 1)
 		var m := re.search(sub)
 		if m != null:
-			return {"ok": true, "mode": "supabase", "code": m.get_string(1), "lan_host": "", "lan_port": 0}
+			var cand := m.get_string(1)
+			if cand != "DU" and cand != "SALON":
+				return {"ok": true, "mode": "supabase", "code": cand, "lan_host": "", "lan_port": 0}
 
 	return {"ok": false, "error": "Format invalide. Entre un code (ex: K7MA), un lien mawarivals:// ou CODE@IP:PORT."}
 
