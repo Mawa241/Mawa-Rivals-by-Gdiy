@@ -22,6 +22,7 @@ var _brow_l_idx: int = -1
 var _brow_r_idx: int = -1
 var _current_expr: int = MawaAccessoryData.ExpressionType.IDLE
 var _idle_mood: StringName = &"cool"
+var _eyewear_occludes_eyes: bool = false
 
 func setup(model_root: Node3D, skeleton: Skeleton3D = null) -> void:
 	_root = model_root
@@ -77,13 +78,18 @@ func set_brow_color(col: Color) -> void:
 			var mi := n as MeshInstance3D
 			var mat := StandardMaterial3D.new()
 			mat.albedo_color = col
-			mat.roughness = 0.22
-			mat.metallic = 0.04
+			mat.roughness = 0.62
+			mat.metallic = 0.0
+			mat.metallic_specular = 0.16
 			mi.material_override = mat
 
 func _set_vis(n: Node3D, v: bool) -> void:
 	if n != null:
 		n.visible = v
+
+func set_eyewear_occludes_eyes(occluded: bool) -> void:
+	_eyewear_occludes_eyes = occluded
+	set_expression(_current_expr)
 
 func set_expression(expr: int) -> void:
 	_current_expr = expr
@@ -103,8 +109,8 @@ func set_expression(expr: int) -> void:
 
 	match expr:
 		MawaAccessoryData.ExpressionType.IDLE:
-			_set_vis(_eye_l, true)
-			_set_vis(_eye_r, true)
+			_set_vis(_eye_l, not _eyewear_occludes_eyes)
+			_set_vis(_eye_r, not _eyewear_occludes_eyes)
 			if _idle_mood == &"determined":
 				_set_vis(_mouth_det, true)
 				# Determined heroic V-brow (\ /) matching Rouge & Vert!
@@ -131,8 +137,8 @@ func set_expression(expr: int) -> void:
 
 		MawaAccessoryData.ExpressionType.ATTACK_HYPE:
 			# Intense eyes + wide battle roar mouth + deep furious V-brows (\ /)!
-			_set_vis(_eye_l, true)
-			_set_vis(_eye_r, true)
+			_set_vis(_eye_l, not _eyewear_occludes_eyes)
+			_set_vis(_eye_r, not _eyewear_occludes_eyes)
 			_set_vis(_mouth_attack, true)
 			_pose_brows(Vector3(0.0, -0.024, 0.0), 26.0)
 

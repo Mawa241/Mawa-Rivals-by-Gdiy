@@ -302,18 +302,18 @@ def build_arm_and_3finger_hand(side_sign, mat_skin):
     set_smooth(palm, True)
     parts.append(palm)
 
-    # 3 Chunky Stylized Fingers (opposable thumb + 2 plump curved fingers!)
-    th0 = palm_center + Vector((-s * 0.052, -0.036, -0.008))
-    th1 = th0 + Vector((-s * 0.062, -0.034, -0.048))
-    parts.append(build_capsule_limb(f"Thumb_{tag}", th0, th1, 0.038, 0.031, segs=12, rings=4))
+    # 3 Compact Chunky Stylized Fingers (cute softly curved fingers matching reference sheets, never splayed claws!)
+    th0 = palm_center + Vector((-s * 0.048, -0.032, -0.008))
+    th1 = th0 + Vector((-s * 0.046, -0.030, -0.036))
+    parts.append(build_capsule_limb(f"Thumb_{tag}", th0, th1, 0.038, 0.032, segs=12, rings=4))
 
-    f1_0 = palm_center + Vector((s * 0.030, -0.034, -0.052))
-    f1_1 = f1_0 + Vector((s * 0.014, -0.024, -0.082))
-    parts.append(build_capsule_limb(f"Finger1_{tag}", f1_0, f1_1, 0.040, 0.032, segs=12, rings=4))
+    f1_0 = palm_center + Vector((s * 0.024, -0.032, -0.046))
+    f1_1 = f1_0 + Vector((-s * 0.008, -0.022, -0.056))
+    parts.append(build_capsule_limb(f"Finger1_{tag}", f1_0, f1_1, 0.040, 0.033, segs=12, rings=4))
 
-    f2_0 = palm_center + Vector((s * 0.052, 0.022, -0.045))
-    f2_1 = f2_0 + Vector((s * 0.024, 0.008, -0.078))
-    parts.append(build_capsule_limb(f"Finger2_{tag}", f2_0, f2_1, 0.038, 0.030, segs=12, rings=4))
+    f2_0 = palm_center + Vector((s * 0.044, 0.018, -0.042))
+    f2_1 = f2_0 + Vector((s * 0.006, 0.004, -0.054))
+    parts.append(build_capsule_limb(f"Finger2_{tag}", f2_0, f2_1, 0.038, 0.031, segs=12, rings=4))
 
     for p in parts:
         p.data.materials.clear()
@@ -427,34 +427,58 @@ def build_face_parts(mat_white, mat_black, mat_mouth_dark, mat_tongue, mat_sweat
             # v.co.y is local front-back offset (negative = more forward)
             v.co.y = surf_y + v.co.y * depth_scale
 
-    # E1. Mouth_Smile (clean confident curved smirk for Bleu & Jaune!)
+    # E1. Mouth_Smile (SINGLE continuous smooth swept tube — ZERO segmented dots!)
+    def build_smooth_curve_tube(name, pts, rad, mat, segs=12):
+        bm = bmesh.new()
+        rings = []
+        for idx, pt in enumerate(pts):
+            if idx == 0:
+                tang = (pts[1] - pt).normalized()
+            elif idx == len(pts) - 1:
+                tang = (pt - pts[idx - 1]).normalized()
+            else:
+                tang = (pts[idx + 1] - pts[idx - 1]).normalized()
+            up_r = Vector((0, 0, 1)) if abs(tang.z) < 0.85 else Vector((0, 1, 0))
+            b1 = tang.cross(up_r).normalized()
+            b2 = tang.cross(b1).normalized()
+            t_end = 1.0 - (abs(float(idx) / float(len(pts) - 1) * 2.0 - 1.0) ** 3.0) * 0.35
+            r = rad * t_end
+            rings.append([bm.verts.new(pt + (b1 * math.cos(a) + b2 * math.sin(a)) * r) for a in [(float(s)/float(segs))*2.0*math.pi for s in range(segs)]])
+        for i in range(len(rings) - 1):
+            for s in range(segs):
+                sn = (s + 1) % segs
+                bm.faces.new((rings[i][s], rings[i][sn], rings[i+1][sn], rings[i+1][s]))
+        bm.faces.new(rings[0][::-1])
+        bm.faces.new(rings[-1])
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        m = bpy.data.meshes.new(name)
+        bm.to_mesh(m)
+        bm.free()
+        o = bpy.data.objects.new(name, m)
+        bpy.context.collection.objects.link(o)
+        set_smooth(o, True)
+        o.data.materials.append(mat)
+        return o
+
     pts_sm = []
-    for k in range(13):
-        t = (float(k) / 12.0) * 2.0 - 1.0
-        mx = t * 0.105
+    for k in range(19):
+        t = (float(k) / 18.0) * 2.0 - 1.0
+        mx = t * 0.108
         mz = 0.862 + (t * t) * 0.036 + max(0.0, t) * 0.014
-        my = front_body_y(mx, mz, 0.012)
+        my = front_body_y(mx, mz, 0.011)
         pts_sm.append(Vector((mx, my, mz)))
-    m_smile = join_objects(
-        [build_capsule_limb(f"Sm_{k}", pts_sm[k], pts_sm[k+1], 0.011, 0.011, segs=10, rings=2) for k in range(len(pts_sm)-1)],
-        "Face_Mouth_Smile"
-    )
-    m_smile.data.materials.append(mat_black)
+    m_smile = build_smooth_curve_tube("Face_Mouth_Smile", pts_sm, 0.0115, mat_black)
     face_objs[m_smile.name] = m_smile
 
-    # E2. Mouth_Determined (heroic stern frown for Rouge & Vert!)
+    # E2. Mouth_Determined (SINGLE continuous smooth swept tube — ZERO segmented dots!)
     pts_det = []
-    for k in range(13):
-        t = (float(k) / 12.0) * 2.0 - 1.0
-        mx = t * 0.098
+    for k in range(19):
+        t = (float(k) / 18.0) * 2.0 - 1.0
+        mx = t * 0.100
         mz = 0.875 - (t * t) * 0.026
-        my = front_body_y(mx, mz, 0.012)
+        my = front_body_y(mx, mz, 0.011)
         pts_det.append(Vector((mx, my, mz)))
-    m_det = join_objects(
-        [build_capsule_limb(f"Dt_{k}", pts_det[k], pts_det[k+1], 0.012, 0.012, segs=10, rings=2) for k in range(len(pts_det)-1)],
-        "Face_Mouth_Determined"
-    )
-    m_det.data.materials.append(mat_black)
+    m_det = build_smooth_curve_tube("Face_Mouth_Determined", pts_det, 0.0125, mat_black)
     face_objs[m_det.name] = m_det
 
     # E3. Mouth_Laugh (thin surface-conforming D-shaped joyful laugh with dark cavity, bright white teeth bar & red-pink tongue!)
@@ -578,8 +602,8 @@ def build_skeleton():
         by = front_body_y(bx, bz, 0.026)
         add_bone(f"Bone_Brow_{t}", (bx, by, bz), (bx, by - 0.08, bz), "Body")
 
-    # Dynamic accessory bone: Bone_Glasses (exact front-eye center!)
-    add_bone("Bone_Glasses", (0.0, -0.455, 1.022), (0.0, -0.575, 1.022), "Body")
+    # Dynamic accessory bone: Bone_Glasses (clear +3.5cm forward of eyes -> ZERO sclera bleed-through!)
+    add_bone("Bone_Glasses", (0.0, -0.490, 1.022), (0.0, -0.610, 1.022), "Body")
 
     # Secondary Physics Chains (ready for Godot 4.5 SpringBoneSimulator3D!)
     add_bone("Chain_Pendant_0", (0.0, -0.455, 0.72), (0.0, -0.465, 0.64), "Body")
@@ -754,16 +778,16 @@ def create_animations(arm_obj):
             reset_pose()
             set_hips_world_offset((0.0, 0.0, dz))
             set_bone_world_rot("Body", (bx, 0.0, 0.0))
-            # Protract chunky cartoon shoulders slightly forward (-Y) & lower (-Z) so folded arms rest on chest BELOW open mouths!
-            set_bone_world_offset("Arm_L", (-0.02, -0.15, -0.125))
-            aim_bone_world("Arm_L",     ( 0.08, -0.94, -0.32))
-            aim_bone_world("Forearm_L", (-0.90, -0.43,  0.02))
-            aim_bone_world("Hand_L",    (-0.95, -0.22,  0.04))
+            # Protract chunky cartoon shoulders forward-inward so forearms TRULY CROSS over each other in front of chest!
+            set_bone_world_offset("Arm_L", (-0.06, -0.17, -0.115))
+            aim_bone_world("Arm_L",     (-0.18, -0.92, -0.34))
+            aim_bone_world("Forearm_L", (-0.96, -0.26,  0.04))
+            aim_bone_world("Hand_L",    (-0.78,  0.58, -0.15))
 
-            set_bone_world_offset("Arm_R", ( 0.02, -0.17, -0.115))
-            aim_bone_world("Arm_R",     (-0.08, -0.94, -0.28))
-            aim_bone_world("Forearm_R", ( 0.90, -0.44,  0.06))
-            aim_bone_world("Hand_R",    ( 0.95, -0.18,  0.06))
+            set_bone_world_offset("Arm_R", ( 0.06, -0.21, -0.095))
+            aim_bone_world("Arm_R",     ( 0.18, -0.92, -0.28))
+            aim_bone_world("Forearm_R", ( 0.96, -0.26,  0.08))
+            aim_bone_world("Hand_R",    ( 0.78,  0.55, -0.15))
             if f == 1:
                 hl = arm_obj.pose.bones["Hand_L"].head
                 hr = arm_obj.pose.bones["Hand_R"].head
@@ -1359,8 +1383,8 @@ def build_glasses_angular():
             o.data.materials.append(mat)
             return o
 
-        parts.append(make_wayfarer_poly(f"WFrame_{s}", 0.255, 0.195, 0.078, -0.095, 0.046, 0.000, mat_frame))
-        parts.append(make_wayfarer_poly(f"WLens_{s}",  0.212, 0.156, 0.056, -0.074, 0.020, -0.017, mat_lens))
+        parts.append(make_wayfarer_poly(f"WFrame_{s}", 0.258, 0.198, 0.088, -0.088, 0.048, 0.000, mat_frame))
+        parts.append(make_wayfarer_poly(f"WLens_{s}",  0.218, 0.162, 0.068, -0.068, 0.022, -0.017, mat_lens))
 
         # Thick sleek side temple arms running cleanly back to DJ headphones
         bpy.ops.mesh.primitive_cube_add(size=1.0, location=(s * 0.34, 0.22, 0.058))
@@ -1389,16 +1413,17 @@ def build_chain_gold():
         z_off = -0.150 * (front_fac ** 1.35) + 0.055 * max(0.0, sa)
         z_world = 0.86 + z_off
         rx_s, ry_s = body_surface_radii(z_world)
-        # Generous 4.8cm radial clearance outside exact belly-bulged torso -> ZERO clipping front OR back!
-        rx = rx_s + 0.048
-        ry = ry_s + 0.048
+        # Hug collarbone/upper-chest naturally (+0.028m front/sides, +0.038m back) with heavy Cuban links!
+        clear_pad = 0.028 + 0.012 * max(0.0, sa)
+        rx = rx_s + clear_pad
+        ry = ry_s + clear_pad
         pos = Vector((ca * rx, sa * ry, z_off))
 
         ang2 = ang + 0.06
         pos2 = Vector((math.cos(ang2) * rx, math.sin(ang2) * ry, z_off))
         tang = (pos2 - pos).normalized()
 
-        bpy.ops.mesh.primitive_torus_add(major_segments=16, minor_segments=8, major_radius=0.042, minor_radius=0.015, location=pos)
+        bpy.ops.mesh.primitive_torus_add(major_segments=16, minor_segments=10, major_radius=0.044, minor_radius=0.0185, location=pos)
         lk = bpy.context.active_object
         lk.scale = (1.28, 0.86, 0.86)
         yaw = math.atan2(tang.y, tang.x)
@@ -1663,26 +1688,44 @@ def build_cape_royal():
 
 
 def build_wristband_gold():
-    """WRISTS local origin -> Sleek chunky 24K Gold metallic cuff matching reference sheets!"""
+    """WRISTS local origin -> Seamless solid lathe-revolved 24K Gold beveled cuff hugging wrist cleanly (ZERO cylinder pinching!)."""
     clear_scene()
-    mat_gold = make_mat("Mat_WristGold", "#FFC700", metallic=0.90, roughness=0.20)
-    parts = []
+    mat_gold = make_mat("Mat_WristGold", "#FFC700", metallic=0.90, roughness=0.22)
 
-    bpy.ops.mesh.primitive_cylinder_add(vertices=28, radius=0.106, depth=0.084, location=(0, 0, 0))
-    cuff = bpy.context.active_object
-    add_subsurf(cuff, levels=1, apply_mod=True)
-    set_smooth(cuff, True)
-    cuff.data.materials.append(mat_gold)
-    parts.append(cuff)
-
-    for tz in [-0.036, 0.036]:
-        bpy.ops.mesh.primitive_torus_add(major_segments=28, minor_segments=10, major_radius=0.106, minor_radius=0.014, location=(0, 0, tz))
-        rim = bpy.context.active_object
-        set_smooth(rim, True)
-        rim.data.materials.append(mat_gold)
-        parts.append(rim)
-
-    wb = join_objects(parts, "WristbandGold")
+    # Revolve a smooth closed cross-section profile around Z (inner_r=0.084, outer_r=0.106, soft beveled rims)
+    profile = [
+        (0.086, -0.036),
+        (0.104, -0.038),
+        (0.110, -0.030),
+        (0.106, -0.018),
+        (0.105,  0.000),
+        (0.106,  0.018),
+        (0.110,  0.030),
+        (0.104,  0.038),
+        (0.086,  0.036),
+        (0.084,  0.000),
+    ]
+    segs = 32
+    bm = bmesh.new()
+    rings = []
+    for i in range(segs):
+        ang = (float(i) / float(segs)) * 2.0 * math.pi
+        ca, sa = math.cos(ang), math.sin(ang)
+        rings.append([bm.verts.new((ca * r, sa * r, z)) for (r, z) in profile])
+    np = len(profile)
+    for i in range(segs):
+        inext = (i + 1) % segs
+        for j in range(np):
+            jnext = (j + 1) % np
+            bm.faces.new((rings[i][j], rings[inext][j], rings[inext][jnext], rings[i][jnext]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    m = bpy.data.meshes.new("WristbandGold")
+    bm.to_mesh(m)
+    bm.free()
+    wb = bpy.data.objects.new("WristbandGold", m)
+    bpy.context.collection.objects.link(wb)
+    set_smooth(wb, True)
+    wb.data.materials.append(mat_gold)
     export_glb(os.path.join(OUT_ACC_DIR, "wristband_gold.glb"), [wb])
 
 
@@ -1733,20 +1776,8 @@ def build_sneaker_single(side_sign):
             v.co.z = 0.115 + (v.co.z - 0.115) * (1.0 - 0.62 * t_toe)
     set_smooth(upper, True)
 
-    # Color upper faces: red=(1,0,0) leather, green=(0,1,0) flush V-stripe on left & right sidewalls!
-    u_mesh = upper.data
-    u_ca = u_mesh.color_attributes.new(name="Color", type="BYTE_COLOR", domain="CORNER")
-    for poly in u_mesh.polygons:
-        c = poly.center
-        is_side = abs(c.x) > 0.078 and c.z > 0.068 and c.z < 0.175 and c.y > -0.115 and c.y < 0.088
-        # Angular 'V' chevron math on side wall: vertex at (y=-0.025, z=0.085), rising toward toe & heel!
-        z_v = 0.082 + abs(c.y + 0.025) * 0.72
-        is_v = is_side and abs(c.z - z_v) < 0.017
-        col_val = (0.0, 1.0, 0.0, 1.0) if is_v else (1.0, 0.0, 0.0, 1.0)
-        for li in poly.loop_indices:
-            u_ca.data[li].color = col_val
-    u_mesh.materials.clear()
-    u_mesh.materials.append(mat_sn)
+    # Tag entire upper cleanly as Red=(1,0,0) — razor-sharp 8K V-stripe is computed analytically per-pixel in mawa_sneaker.gdshader!
+    tag_vcol(upper, (1.0, 0.0, 0.0, 1.0))
     parts.append(upper)
 
     # 3. White Toe Cap, Padded High-Top Tongue & 4 Sculpted Horizontal Laces
@@ -1795,8 +1826,8 @@ def build_sneaker_single(side_sign):
 def build_base_character():
     clear_scene()
     mat_skin       = make_mat("Mat_MawaSkin",    "#007BFF", metallic=0.00, roughness=0.35)
-    mat_eye_white  = make_mat("Mat_EyeWhite",    "#FCFCFF", metallic=0.00, roughness=0.14)
-    mat_eye_black  = make_mat("Mat_EyeBlack",    "#141418", metallic=0.05, roughness=0.16)
+    mat_eye_white  = make_mat("Mat_EyeWhite",    "#FCFCFF", metallic=0.00, roughness=0.22)
+    mat_eye_black  = make_mat("Mat_EyeBlack",    "#141418", metallic=0.02, roughness=0.62)
     mat_mouth_dark = make_mat("Mat_MouthDark",   "#38070E", metallic=0.00, roughness=0.58)
     mat_tongue     = make_mat("Mat_MouthTongue", "#E5485C", metallic=0.00, roughness=0.38)
     mat_sweat      = make_mat("Mat_SweatDrop",   "#6CD4FF", metallic=0.04, roughness=0.10)

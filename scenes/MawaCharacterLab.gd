@@ -84,6 +84,8 @@ var _name_edit: LineEdit
 # Customizer Controls
 var _col_skin_primary: ColorPickerButton
 var _col_skin_shadow: ColorPickerButton
+var _col_skin_secondary: ColorPickerButton
+var _opt_skin_mode: OptionButton
 var _sld_roughness: HSlider
 var _chk_spikes: CheckButton
 var _sld_spike_scale: HSlider
@@ -126,63 +128,66 @@ func _build_studio_environment() -> void:
 	var env := Environment.new()
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.11, 0.14, 0.21, 1.0)
-	sky_mat.sky_horizon_color = Color(0.22, 0.27, 0.36, 1.0)
-	sky_mat.ground_bottom_color = Color(0.08, 0.10, 0.14, 1.0)
-	sky_mat.ground_horizon_color = Color(0.18, 0.22, 0.30, 1.0)
-	sky_mat.sky_curve = 0.22
+	# Seamless deep moody studio cyclorama (ZERO harsh grey horizon cut across character waists!)
+	sky_mat.sky_top_color = Color(0.06, 0.08, 0.13, 1.0)
+	sky_mat.sky_horizon_color = Color(0.11, 0.14, 0.21, 1.0)
+	sky_mat.ground_bottom_color = Color(0.05, 0.06, 0.10, 1.0)
+	sky_mat.ground_horizon_color = Color(0.10, 0.13, 0.19, 1.0)
+	sky_mat.sky_curve = 0.32
+	sky_mat.ground_curve = 0.28
 	sky.sky_material = sky_mat
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.84, 0.88, 0.96, 1.0)
-	env.ambient_light_energy = 0.28
+	env.ambient_light_energy = 0.24
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 0.96
-	# Subtle Glow for Jaune's Electric Cyan LED rings & gold metallic highlights
+	env.tonemap_exposure = 1.06
+	# Subtle Glow strictly for Jaune's Electric Cyan LED rings & Planche 06 emissive skins
 	env.glow_enabled = true
-	env.glow_intensity = 0.45
-	env.glow_strength = 0.82
+	env.glow_intensity = 0.42
+	env.glow_strength = 0.78
 	env.glow_bloom = 0.14
-	env.glow_hdr_threshold = 1.15
+	env.glow_hdr_threshold = 1.18
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	env.ssao_enabled = true
-	env.ssao_radius = 0.45
-	env.ssao_intensity = 1.15
+	env.ssao_radius = 0.50
+	env.ssao_intensity = 1.25
 
 	var we := WorldEnvironment.new()
 	we.name = "StudioWorldEnvironment"
 	we.environment = env
 	add_child(we)
 
-	# 1. Key Light (Front-Right-Top 3/4 warm neutral with crisp contact shadows)
+	# 1. Key Light (Sculptural 3/4 Studio Softbox — lush side-to-side depth modeling!)
 	var key := DirectionalLight3D.new()
 	key.name = "StudioKeyLight"
-	key.light_color = Color(1.0, 0.985, 0.96, 1.0)
-	key.light_energy = 1.18
+	key.light_color = Color(1.0, 0.985, 0.955, 1.0)
+	key.light_energy = 1.48
+	key.light_angular_distance = 14.0
 	key.shadow_enabled = true
 	key.shadow_bias = 0.015
 	key.shadow_normal_bias = 1.1
-	key.shadow_blur = 1.6
-	key.rotation_degrees = Vector3(-34.0, 32.0, 0.0)
+	key.shadow_blur = 2.4
+	key.rotation_degrees = Vector3(-42.0, 38.0, 0.0)
 	add_child(key)
 
-	# 2. Fill Light (Front-Left-Low cool soft bounce keeping shadows saturated)
+	# 2. Fill Light (Restrained cool bounce so velvet shadow_tint_color stays deep & sculptural!)
 	var fill := DirectionalLight3D.new()
 	fill.name = "StudioFillLight"
-	fill.light_color = Color(0.76, 0.86, 1.0, 1.0)
-	fill.light_energy = 0.28
+	fill.light_color = Color(0.72, 0.84, 1.0, 1.0)
+	fill.light_energy = 0.22
 	fill.shadow_enabled = false
-	fill.rotation_degrees = Vector3(-14.0, -52.0, 0.0)
+	fill.rotation_degrees = Vector3(-16.0, -56.0, 0.0)
 	add_child(fill)
 
-	# 3. Rim Light (Back-Top crisp edge light separating spiky silhouette & cape)
+	# 3. Rim Light (Back-top studio velvet contour rim)
 	var rim := DirectionalLight3D.new()
 	rim.name = "StudioRimLight"
 	rim.light_color = Color(0.92, 0.96, 1.0, 1.0)
-	rim.light_energy = 0.58
+	rim.light_energy = 0.68
 	rim.shadow_enabled = false
-	rim.rotation_degrees = Vector3(-26.0, 165.0, 0.0)
+	rim.rotation_degrees = Vector3(-28.0, 162.0, 0.0)
 	add_child(rim)
 
 	# Orbital Studio Camera
@@ -199,15 +204,15 @@ func _build_studio_environment() -> void:
 # ==============================================================================
 func _build_pedestals_and_characters() -> void:
 	var floor_mat := StandardMaterial3D.new()
-	floor_mat.albedo_color = Color(0.16, 0.19, 0.25, 1.0)
-	floor_mat.roughness = 0.72
-	floor_mat.metallic = 0.06
+	floor_mat.albedo_color = Color(0.08, 0.10, 0.14, 1.0)
+	floor_mat.roughness = 0.82
+	floor_mat.metallic = 0.05
 
 	var stage_floor := MeshInstance3D.new()
 	stage_floor.name = "StudioFloor"
 	var fm := CylinderMesh.new()
-	fm.top_radius = 16.0
-	fm.bottom_radius = 16.0
+	fm.top_radius = 22.0
+	fm.bottom_radius = 22.0
 	fm.height = 0.10
 	fm.radial_segments = 64
 	stage_floor.mesh = fm
@@ -215,15 +220,16 @@ func _build_pedestals_and_characters() -> void:
 	stage_floor.position = Vector3(0.0, -0.17, 0.0)
 	add_child(stage_floor)
 
+	# Sleek AAA Matte Satin Graphite-Slate Showcase Plinth (NO blown-out white rectangle!)
 	var ped_mat := StandardMaterial3D.new()
-	ped_mat.albedo_color = Color(0.84, 0.87, 0.91, 1.0)
-	ped_mat.roughness = 0.52
-	ped_mat.metallic = 0.04
+	ped_mat.albedo_color = Color(0.18, 0.20, 0.26, 1.0)
+	ped_mat.roughness = 0.72
+	ped_mat.metallic = 0.10
 
 	var trim_mat := StandardMaterial3D.new()
-	trim_mat.albedo_color = Color(0.24, 0.28, 0.36, 1.0)
-	trim_mat.roughness = 0.35
-	trim_mat.metallic = 0.45
+	trim_mat.albedo_color = Color(0.68, 0.56, 0.28, 1.0)
+	trim_mat.roughness = 0.34
+	trim_mat.metallic = 0.82
 
 	# --- LINEUP ROOT (Vert, Bleu, Rouge, Jaune side by side on neutral pedestal) ---
 	_lineup_root = Node3D.new()
@@ -440,8 +446,8 @@ func _build_ui() -> void:
 	btn_rand.pressed.connect(randomize_custom_character)
 	vbox.add_child(btn_rand)
 
-	# 2. SKIN PALETTE & SPIKES
-	vbox.add_child(_make_section_header("PEAU VINYLE PBR & POINTES"))
+	# 2. SKIN PALETTE, ORGANIC VELVET SATIN & PLANCHE 06 FINISHES
+	vbox.add_child(_make_section_header("MATIÈRE VELOURS SATINÉ & SKINS (PLANCHE 06)"))
 	var skin_grid := GridContainer.new()
 	skin_grid.columns = 2
 	skin_grid.add_theme_constant_override("h_separation", 8)
@@ -450,8 +456,34 @@ func _build_ui() -> void:
 
 	_col_skin_primary = _add_color_picker(skin_grid, "Peau Primaire", Color("#D81E27"), _on_skin_changed)
 	_col_skin_shadow = _add_color_picker(skin_grid, "Teinte d'Ombre", Color("#56080E"), _on_skin_changed)
+	_col_skin_secondary = _add_color_picker(skin_grid, "Couleur Skin 2", Color("#FFC700"), _on_skin_finish_changed)
 
-	_sld_roughness = _add_slider(vbox, "Roughness Vinyle", 0.15, 0.70, 0.01, 0.35, _on_skin_changed)
+	var finish_row := HBoxContainer.new()
+	finish_row.add_theme_constant_override("separation", 8)
+	vbox.add_child(finish_row)
+	var f_lbl := Label.new()
+	f_lbl.text = "Matière / Skin :"
+	f_lbl.custom_minimum_size = Vector2(118, 0)
+	f_lbl.add_theme_font_size_override("font_size", 12)
+	finish_row.add_child(f_lbl)
+	_opt_skin_mode = OptionButton.new()
+	_opt_skin_mode.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for s_lbl in [
+		"Velours Satiné (Canonique)",
+		"Dégradé Bi-Ton",
+		"Métal Satiné Brossé",
+		"Camouflage Tactique",
+		"Damier Racing",
+		"Circuit Cyber Néon",
+		"Nébuleuse Cosmique",
+		"Veines Élémentaires",
+		"Prisme Holographique",
+	]:
+		_opt_skin_mode.add_item(s_lbl)
+	_opt_skin_mode.item_selected.connect(func(_i: int): _on_skin_finish_changed())
+	finish_row.add_child(_opt_skin_mode)
+
+	_sld_roughness = _add_slider(vbox, "Velours / Satiné", 0.36, 0.85, 0.01, 0.50, _on_skin_changed)
 
 	var spike_row := HBoxContainer.new()
 	vbox.add_child(spike_row)
@@ -690,7 +722,10 @@ func randomize_custom_character() -> void:
 	var snk_stripe := Color("#FFC700") if use_gold_stripe else Color(1.0, 1.0, 1.0, 1.0)
 	var snk_metal := 0.85 if use_gold_stripe else 0.0
 
-	_custom_char.set_skin_palette(primary, shadow, _rng.randf_range(0.28, 0.42))
+	_custom_char.set_skin_palette(primary, shadow, _rng.randf_range(0.46, 0.58))
+	var rand_mode := 0 if _rng.randf() < 0.55 else _rng.randi_range(1, 8)
+	var rand_sec := Color.from_hsv(fmod(hue + _rng.randf_range(0.25, 0.60), 1.0), 0.90, 0.96)
+	_custom_char.set_skin_finish(rand_mode, rand_sec)
 	_custom_char.set_sneaker_palette(snk_upper, snk_stripe, Color.WHITE, Color(0.96, 0.96, 0.96), snk_metal)
 	_custom_char.set_spikes(_rng.randf() < 0.90, _rng.randf_range(0.75, 1.15))
 
@@ -744,6 +779,11 @@ func _on_skin_changed(_unused: Variant = null) -> void:
 		return
 	_custom_char.set_skin_palette(_col_skin_primary.color, _col_skin_shadow.color, _sld_roughness.value)
 
+func _on_skin_finish_changed(_unused: Variant = null) -> void:
+	if _syncing_ui:
+		return
+	_custom_char.set_skin_finish(_opt_skin_mode.selected, _col_skin_secondary.color)
+
 func _on_spikes_changed() -> void:
 	if _syncing_ui:
 		return
@@ -786,6 +826,8 @@ func _sync_customizer_ui_from_character() -> void:
 	_syncing_ui = true
 	_col_skin_primary.color = _custom_char.current_skin_primary
 	_col_skin_shadow.color = _custom_char.current_skin_shadow
+	_col_skin_secondary.color = _custom_char.current_skin_secondary
+	_opt_skin_mode.select(clampi(_custom_char.current_skin_mode, 0, 8))
 	_sld_roughness.value = _custom_char.current_skin_roughness
 	_chk_spikes.button_pressed = _custom_char.current_spikes_enabled
 	_sld_spike_scale.value = _custom_char.current_spike_scale

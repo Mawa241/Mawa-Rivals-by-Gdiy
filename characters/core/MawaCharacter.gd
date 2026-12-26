@@ -10,6 +10,7 @@ class_name MawaCharacter
 
 const BASE_MODEL_SCENE: PackedScene = preload("res://assets/characters/base/mawa_base.glb")
 const SKIN_SHADER: Shader = preload("res://characters/shaders/mawa_skin.gdshader")
+const SOFT_SHADOW_SHADER: Shader = preload("res://shaders/soft_ground_shadow.gdshader")
 const DEFAULT_SNEAKER_DATA: MawaAccessoryData = preload("res://characters/accessories/sneakers_hightop.tres")
 
 @export var initial_config: MawaCharacterConfig
@@ -20,6 +21,9 @@ var _anim_player: AnimationPlayer
 var _body_mesh: MeshInstance3D
 var _skin_meshes: Array[MeshInstance3D] = []
 var _skin_mat: ShaderMaterial
+var _arm_skin_mat: ShaderMaterial
+var _leg_skin_mat: ShaderMaterial
+var _shadow_disc: MeshInstance3D
 
 var socket_system: MawaSocketSystem
 var facial_controller: MawaFacialController
@@ -29,7 +33,9 @@ var current_config_id: StringName = &"custom_mawa"
 var current_display_name: String = "Mawa Hero"
 var current_skin_primary: Color = Color(0.0, 0.482, 1.0, 1.0)
 var current_skin_shadow: Color = Color(0.0, 0.227, 0.608, 1.0)
-var current_skin_roughness: float = 0.35
+var current_skin_secondary: Color = Color(0.28, 0.86, 1.0, 1.0)
+var current_skin_mode: int = 0
+var current_skin_roughness: float = 0.50
 var current_brow_color: Color = Color(0.094, 0.094, 0.102, 1.0)
 var current_spikes_enabled: bool = true
 var current_spike_scale: float = 1.0
@@ -70,15 +76,47 @@ func _ensure_initialized() -> void:
 				if anim != null:
 					anim.loop_mode = Animation.LOOP_LINEAR
 
-	# Bind unique vinyl-toy ShaderMaterial across Body + Arms + Legs (single shared base mesh!)
+	# Bind Organic Velvet Satin ShaderMaterial with tailored AO modes for Body (0), Arms (1), Legs (2)!
 	_skin_mat = ShaderMaterial.new()
 	_skin_mat.shader = SKIN_SHADER
+	_skin_mat.set_shader_parameter("ao_is_limb", 0.0)
+
+	_arm_skin_mat = ShaderMaterial.new()
+	_arm_skin_mat.shader = SKIN_SHADER
+	_arm_skin_mat.set_shader_parameter("ao_is_limb", 1.0)
+
+	_leg_skin_mat = ShaderMaterial.new()
+	_leg_skin_mat.shader = SKIN_SHADER
+	_leg_skin_mat.set_shader_parameter("ao_is_limb", 2.0)
+
 	_skin_meshes.clear()
-	for mname in ["MawaBaseBody", "MawaArm_L", "MawaArm_R", "MawaLeg_L", "MawaLeg_R"]:
-		var mi := _model_root.find_child(mname, true, false) as MeshInstance3D
+	for entry in [
+		["MawaBaseBody", _skin_mat],
+		["MawaArm_L", _arm_skin_mat],
+		["MawaArm_R", _arm_skin_mat],
+		["MawaLeg_L", _leg_skin_mat],
+		["MawaLeg_R", _leg_skin_mat],
+	]:
+		var mi := _model_root.find_child(str(entry[0]), true, false) as MeshInstance3D
 		if mi != null:
-			mi.material_override = _skin_mat
+			mi.material_override = entry[1] as Material
 			_skin_meshes.append(mi)
+
+	# Grounded studio Gaussian contact shadow directly beneath sneaker soles (Y = 0.002)
+	_shadow_disc = MeshInstance3D.new()
+	_shadow_disc.name = "SoftContactShadow"
+	var qm := QuadMesh.new()
+	qm.size = Vector2(1.26, 1.26)
+	_shadow_disc.mesh = qm
+	_shadow_disc.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	_shadow_disc.position = Vector3(0.0, 0.003, -0.02)
+	_shadow_disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var sm_sh := ShaderMaterial.new()
+	sm_sh.shader = SOFT_SHADOW_SHADER
+	sm_sh.set_shader_parameter("shadow_color", Color(0.01, 0.01, 0.04, 0.56))
+	sm_sh.set_shader_parameter("softness", 4.6)
+	_shadow_disc.material_override = sm_sh
+	add_child(_shadow_disc)
 
 	# Initialize modular Socket System & Unified Facial Controller
 	socket_system = MawaSocketSystem.new()
@@ -124,6 +162,7 @@ func apply_config(config: MawaCharacterConfig) -> void:
 	current_brow_color = config.brow_color
 
 	set_skin_palette(config.skin_primary_color, config.skin_shadow_color, config.skin_roughness)
+	set_skin_finish(config.skin_mode, config.skin_secondary_color)
 	facial_controller.set_brow_color(config.brow_color)
 	facial_controller.set_idle_mood(config.idle_mood)
 	set_sneaker_palette(
@@ -159,15 +198,25 @@ func unequip_slot(slot: MawaAccessoryData.SocketSlot) -> void:
 	_ensure_initialized()
 	socket_system.unequip_slot(int(slot))
 
-func set_skin_palette(primary: Color, shadow: Color, roughness: float = 0.35) -> void:
+func set_skin_palette(primary: Color, shadow: Color, roughness: float = 0.50) -> void:
 	_ensure_initialized()
 	current_skin_primary = primary
 	current_skin_shadow = shadow
-	current_skin_roughness = clampf(roughness, 0.12, 0.85)
-	if _skin_mat != null:
-		_skin_mat.set_shader_parameter("primary_color", current_skin_primary)
-		_skin_mat.set_shader_parameter("shadow_tint_color", current_skin_shadow)
-		_skin_mat.set_shader_parameter("roughness_val", current_skin_roughness)
+	current_skin_roughness = clampf(roughness, 0.36, 0.88)
+	for sm in [_skin_mat, _arm_skin_mat, _leg_skin_mat]:
+		if sm != null:
+			sm.set_shader_parameter("primary_color", current_skin_primary)
+			sm.set_shader_parameter("shadow_tint_color", current_skin_shadow)
+			sm.set_shader_parameter("roughness_val", current_skin_roughness)
+
+func set_skin_finish(mode: int, secondary: Color = Color(0.28, 0.86, 1.0, 1.0)) -> void:
+	_ensure_initialized()
+	current_skin_mode = clampi(mode, 0, 8)
+	current_skin_secondary = secondary
+	for sm in [_skin_mat, _arm_skin_mat, _leg_skin_mat]:
+		if sm != null:
+			sm.set_shader_parameter("skin_mode", current_skin_mode)
+			sm.set_shader_parameter("secondary_color", current_skin_secondary)
 
 func set_sneaker_palette(upper: Color, stripe: Color, laces: Color, sole: Color, stripe_metal: float = 0.0) -> void:
 	_ensure_initialized()
@@ -188,10 +237,11 @@ func set_spikes(enabled: bool, scale_val: float = 1.0) -> void:
 func set_expression(expr: MawaAccessoryData.ExpressionType) -> void:
 	_ensure_initialized()
 	current_expression = expr
-	if facial_controller != null:
-		facial_controller.set_expression(int(expr))
 	if socket_system != null:
 		socket_system.apply_expression_rules(int(expr))
+	if facial_controller != null:
+		facial_controller.set_eyewear_occludes_eyes(_is_eyewear_currently_visible())
+		facial_controller.set_expression(int(expr))
 
 func play_anim(anim_name: StringName) -> void:
 	_ensure_initialized()
@@ -227,6 +277,8 @@ func export_current_config(custom_name: String = "Custom Mawa") -> MawaCharacter
 	cfg.display_name = custom_name
 	cfg.skin_primary_color = current_skin_primary
 	cfg.skin_shadow_color = current_skin_shadow
+	cfg.skin_secondary_color = current_skin_secondary
+	cfg.skin_mode = current_skin_mode
 	cfg.skin_roughness = current_skin_roughness
 	cfg.brow_color = current_brow_color
 	cfg.spikes_enabled = current_spikes_enabled
@@ -244,6 +296,27 @@ func export_current_config(custom_name: String = "Custom Mawa") -> MawaCharacter
 
 func _on_accessory_changed(_slot: int, _item: MawaAccessoryData) -> void:
 	_sync_spike_blendshapes()
+	_sync_contact_ao_uniforms()
+	if facial_controller != null:
+		facial_controller.set_eyewear_occludes_eyes(_is_eyewear_currently_visible())
+
+func _is_eyewear_currently_visible() -> bool:
+	if socket_system == null:
+		return false
+	var item := socket_system.get_equipped_item(int(MawaAccessoryData.SocketSlot.EYES))
+	if item == null:
+		return false
+	return not item.hide_on_expressions.has(int(current_expression))
+
+func _sync_contact_ao_uniforms() -> void:
+	if _skin_mat == null or socket_system == null:
+		return
+	var has_crown := socket_system.get_equipped_item(int(MawaAccessoryData.SocketSlot.HEAD_TOP)) != null or socket_system.get_equipped_item(int(MawaAccessoryData.SocketSlot.FOREHEAD)) != null
+	var has_glasses := socket_system.get_equipped_item(int(MawaAccessoryData.SocketSlot.EYES)) != null
+	var has_collar := socket_system.get_equipped_item(int(MawaAccessoryData.SocketSlot.NECK)) != null or socket_system.get_equipped_item(int(MawaAccessoryData.SocketSlot.BACK)) != null
+	_skin_mat.set_shader_parameter("ao_crown_amount", 1.0 if has_crown else 0.0)
+	_skin_mat.set_shader_parameter("ao_glasses_amount", 1.0 if has_glasses else 0.0)
+	_skin_mat.set_shader_parameter("ao_collar_amount", 1.0 if has_collar else 0.0)
 
 func _sync_spike_blendshapes() -> void:
 	if _body_mesh == null or _body_mesh.mesh == null:

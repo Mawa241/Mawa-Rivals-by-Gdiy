@@ -3,6 +3,7 @@ class_name MawaSocketSystem
 
 const SNEAKER_SHADER: Shader = preload("res://characters/shaders/mawa_sneaker.gdshader")
 const LED_PULSE_SHADER: Shader = preload("res://characters/shaders/mawa_led_pulse.gdshader")
+const ACCESSORY_PBR_SHADER: Shader = preload("res://shaders/accessory_pbr.gdshader")
 
 signal accessory_changed(slot: int, item: MawaAccessoryData)
 
@@ -32,7 +33,7 @@ func setup(skeleton: Skeleton3D) -> void:
 	_register_socket(MawaAccessoryData.SocketSlot.HEAD_TOP, "HeadTop", Vector3(0.0, 1.29, 0.0), Basis.IDENTITY)
 	_register_socket(MawaAccessoryData.SocketSlot.FOREHEAD, "Body", Vector3(0.0, 1.185, 0.0), Basis.IDENTITY)
 	_register_socket(MawaAccessoryData.SocketSlot.EARS, "Body", Vector3(0.0, 1.01, 0.0), Basis.IDENTITY)
-	_register_socket(MawaAccessoryData.SocketSlot.EYES, "Bone_Glasses", Vector3(0.0, 1.022, 0.455), Basis.IDENTITY)
+	_register_socket(MawaAccessoryData.SocketSlot.EYES, "Bone_Glasses", Vector3(0.0, 1.022, 0.490), Basis.IDENTITY)
 	_register_socket(MawaAccessoryData.SocketSlot.NECK, "Body", Vector3(0.0, 0.86, 0.0), Basis.IDENTITY)
 	_register_socket(MawaAccessoryData.SocketSlot.NECK_PENDANT, "Chain_Pendant_0", Vector3(0.0, 0.72, 0.455), Basis.IDENTITY)
 	_register_socket(MawaAccessoryData.SocketSlot.BACK, "Body", Vector3(0.0, 0.84, 0.0), Basis.IDENTITY)
@@ -159,11 +160,11 @@ func equip_accessory(item: MawaAccessoryData) -> void:
 		mk.add_child(inst)
 		spawned.append(inst)
 
-		# Apply dedicated shaders/zone recoloring cleanly
+		# Apply AAA PBR tactile shaders cleanly (Organic Velvet, Plush Ermine, Brushed Metal, Matte Polymer!)
 		if slot == MawaAccessoryData.SocketSlot.FEET:
 			_apply_material_recursive(inst, _sneaker_mat)
-		elif item.uses_led_pulse:
-			_apply_led_pulse_shader(inst, item.led_color)
+		else:
+			_upgrade_accessory_materials_pbr(inst, item)
 		if not item.recolorable_zones.is_empty():
 			_apply_recolor_zones(inst, item.recolorable_zones)
 
@@ -269,16 +270,72 @@ func _apply_material_recursive(node: Node, mat: Material) -> void:
 	for c in node.get_children():
 		_apply_material_recursive(c, mat)
 
-func _apply_led_pulse_shader(node: Node, led_col: Color) -> void:
+func _upgrade_accessory_materials_pbr(node: Node, item: MawaAccessoryData) -> void:
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
-		if mi.name.contains("LED") or (mi.mesh != null and mi.mesh.get_surface_count() > 0 and str(mi.mesh.surface_get_material(0).resource_name).contains("LED")):
-			var lm := ShaderMaterial.new()
-			lm.shader = LED_PULSE_SHADER
-			lm.set_shader_parameter("led_color", led_col)
-			mi.material_override = lm
+		if mi.mesh != null:
+			for s_idx in range(mi.mesh.get_surface_count()):
+				var orig_mat: Material = mi.mesh.surface_get_material(s_idx)
+				var mname: String = str(orig_mat.resource_name) if orig_mat != null else mi.name
+				var std: StandardMaterial3D = orig_mat as StandardMaterial3D
+				var base_col: Color = std.albedo_color if std != null else Color.WHITE
+
+				# 1. Pulsing Electric Cyan LED Ring
+				if item.uses_led_pulse and (mi.name.contains("LED") or mname.contains("LED")):
+					var lm := ShaderMaterial.new()
+					lm.shader = LED_PULSE_SHADER
+					lm.set_shader_parameter("led_color", item.led_color)
+					mi.set_surface_override_material(s_idx, lm)
+					continue
+
+				# 2. Glossy Dark Lenses & Faceted Ruby Gems stay crisp refractive-looking StandardMaterial3D
+				if mname.contains("Lens") or mname.contains("Ruby") or mname.contains("PixelWhite"):
+					continue
+
+				# 3. Map every tactile material class onto shaders/accessory_pbr.gdshader!
+				var pbr := ShaderMaterial.new()
+				pbr.shader = ACCESSORY_PBR_SHADER
+				pbr.set_shader_parameter("albedo_color", base_col)
+
+				if mname.contains("Ermine"):
+					# Class 3: Ultra-Plush Matte White Ermine Fur (ZERO plastic shine!)
+					pbr.set_shader_parameter("material_class", 3)
+					pbr.set_shader_parameter("pattern_scale", 110.0)
+					pbr.set_shader_parameter("relief_strength", 0.14)
+					pbr.set_shader_parameter("roughness_val", 0.94)
+					pbr.set_shader_parameter("metallic_val", 0.0)
+				elif mname.contains("Spot"):
+					# Class 3: Matte Black Fur Ermine Spots
+					pbr.set_shader_parameter("material_class", 3)
+					pbr.set_shader_parameter("pattern_scale", 95.0)
+					pbr.set_shader_parameter("relief_strength", 0.10)
+					pbr.set_shader_parameter("roughness_val", 0.90)
+					pbr.set_shader_parameter("metallic_val", 0.0)
+				elif mname.contains("Velvet") or mname.contains("HeadbandRed"):
+					# Class 0: Rich Woven Velvet / Crimson Twill Cloth
+					pbr.set_shader_parameter("material_class", 0)
+					pbr.set_shader_parameter("pattern_scale", 92.0)
+					pbr.set_shader_parameter("relief_strength", 0.11)
+					pbr.set_shader_parameter("roughness_val", 0.84)
+					pbr.set_shader_parameter("metallic_val", 0.0)
+				elif mname.contains("Gold") or mname.contains("Silver") or mname.contains("Trim"):
+					# Class 4: Brushed Satin Cast Metal (24K Crown Gold, Cuban Chains, Brushed Silver Plate)
+					pbr.set_shader_parameter("material_class", 4)
+					pbr.set_shader_parameter("pattern_scale", 85.0)
+					pbr.set_shader_parameter("relief_strength", 0.075)
+					pbr.set_shader_parameter("roughness_val", 0.28)
+					pbr.set_shader_parameter("metallic_val", 0.88)
+				else:
+					# Class 2: Soft-Touch Matte Technical Polymer / Leather (DJ Headphones, Glasses Frames, Ink)
+					pbr.set_shader_parameter("material_class", 2)
+					pbr.set_shader_parameter("pattern_scale", 80.0)
+					pbr.set_shader_parameter("relief_strength", 0.065)
+					pbr.set_shader_parameter("roughness_val", 0.56)
+					pbr.set_shader_parameter("metallic_val", 0.06)
+
+				mi.set_surface_override_material(s_idx, pbr)
 	for c in node.get_children():
-		_apply_led_pulse_shader(c, led_col)
+		_upgrade_accessory_materials_pbr(c, item)
 
 func _apply_recolor_zones(node: Node, zones: Dictionary) -> void:
 	if node is MeshInstance3D:
