@@ -46,7 +46,7 @@ var current_sneaker_sole: Color = Color(0.96, 0.96, 0.96, 1.0)
 var current_sneaker_stripe_metallic: float = 0.0
 var current_expression: MawaAccessoryData.ExpressionType = MawaAccessoryData.ExpressionType.IDLE
 var current_idle_mood: StringName = &"cool"
-var current_anim: StringName = &"idle_a_pose"
+var current_anim: StringName = &"idle_relaxed"
 
 var _initialized: bool = false
 var _stealth_ghost_active: bool = false
@@ -72,13 +72,18 @@ func _ensure_initialized() -> void:
 	_anim_player = _find_node_of_type(_model_root, AnimationPlayer) as AnimationPlayer
 	_body_mesh = _model_root.find_child("MawaBaseBody", true, false) as MeshInstance3D
 
-	# Configure looping on cyclical animations cleanly
+	# Configure looping ONLY on continuous cyclical animations; waiting fidgets & combat actions stay one-shot!
 	if _anim_player != null:
-		for aname in [&"idle_a_pose", &"idle_crossed_arms", &"idle_fighter", &"run", &"victory"]:
+		for aname in [&"idle_relaxed", &"idle_a_pose", &"idle_fighter", &"run", &"victory"]:
 			if _anim_player.has_animation(aname):
 				var anim := _anim_player.get_animation(aname)
 				if anim != null:
 					anim.loop_mode = Animation.LOOP_LINEAR
+		for oneshot_name in [&"idle_look_around", &"idle_warmup", &"idle_taunt_wave", &"jump", &"attack", &"hurt"]:
+			if _anim_player.has_animation(oneshot_name):
+				var oanim := _anim_player.get_animation(oneshot_name)
+				if oanim != null:
+					oanim.loop_mode = Animation.LOOP_NONE
 
 	# Bind Organic Velvet Satin ShaderMaterial with tailored AO modes for Body (0), Arms (1), Legs (2)!
 	_skin_mat = ShaderMaterial.new()
@@ -247,18 +252,25 @@ func set_expression(expr: MawaAccessoryData.ExpressionType) -> void:
 		facial_controller.set_eyewear_occludes_eyes(_is_eyewear_currently_visible())
 		facial_controller.set_expression(int(expr))
 
-func play_anim(anim_name: StringName) -> void:
+func play_anim(anim_name: StringName, blend_time: float = 0.16) -> void:
 	_ensure_initialized()
-	current_anim = anim_name
+	# Never use crossed arms — route any legacy alias cleanly to natural grounded idle_relaxed!
+	var resolved_anim: StringName = &"idle_relaxed" if anim_name == &"idle_crossed_arms" else anim_name
+	current_anim = resolved_anim
 	if _anim_player == null:
 		return
-	if _anim_player.has_animation(anim_name):
-		_anim_player.play(anim_name, 0.16)
+	if _anim_player.has_animation(resolved_anim):
+		_anim_player.play(resolved_anim, blend_time)
+	elif _anim_player.has_animation(&"idle_relaxed"):
+		_anim_player.play(&"idle_relaxed", blend_time)
 	elif _anim_player.has_animation(&"idle_a_pose"):
-		_anim_player.play(&"idle_a_pose", 0.16)
+		_anim_player.play(&"idle_a_pose", blend_time)
 	# Re-apply expression rules after animation switch so Bone_Glasses override stays synced
 	if socket_system != null:
 		socket_system.apply_expression_rules(int(current_expression))
+
+func is_anim_playing() -> bool:
+	return _anim_player != null and _anim_player.is_playing()
 
 func get_skeleton() -> Skeleton3D:
 	_ensure_initialized()

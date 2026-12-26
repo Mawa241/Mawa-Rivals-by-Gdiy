@@ -29,7 +29,10 @@ var equipped_cosmetics: Dictionary = {}
 var _visual_root: Node3D
 var _body_pivot: Node3D
 var _mawa_char: MawaCharacter
-var _default_mawa_pose: StringName = &"idle_crossed_arms"
+var _default_mawa_pose: StringName = &"idle_relaxed"
+var _idle_fidget_timer: float = 3.5
+var _playing_idle_fidget: bool = false
+var _last_fidget_idx: int = -1
 var _face_root: Node3D
 var _accessory_root: Node3D
 var _cosmetic_root: Node3D
@@ -137,6 +140,8 @@ func setup(p_id: int, p_char_id: String, p_color: Color, p_accent: Color, p_anim
 	accent_color = p_accent
 	anim_tempo = clampf(p_anim_tempo, 0.75, 1.45)
 	_bob_time = float(p_id) * 1.4
+	_idle_fidget_timer = randf_range(2.2, 5.2) + float(p_id) * 0.65
+	_playing_idle_fidget = false
 	if p_cosmetics.is_empty():
 		equipped_cosmetics = GameState.get_default_outfit_for_char(p_char_id)
 	else:
@@ -792,10 +797,13 @@ func get_mawa_character() -> MawaCharacter:
 	return _mawa_char
 
 func _play_mawa_anim(anim_name: StringName) -> void:
+	_playing_idle_fidget = false
 	if _mawa_char != null:
 		_mawa_char.play_anim(anim_name)
 
 func _restore_mawa_idle_anim() -> void:
+	_playing_idle_fidget = false
+	_idle_fidget_timer = randf_range(2.8, 6.2)
 	if _mawa_char != null:
 		_mawa_char.play_anim(&"victory" if _is_victory_dancing else _default_mawa_pose)
 
@@ -1124,7 +1132,7 @@ func _rebuild_cosmetics() -> void:
 	if _mawa_char != null:
 		var adapt: Dictionary = MawaLoadoutAdapter.apply_to_character(_mawa_char, char_id, base_color, accent_color, eq)
 		handled = adapt.get("handled", {}) as Dictionary
-		_default_mawa_pose = adapt.get("default_pose", &"idle_crossed_arms") as StringName
+		_default_mawa_pose = adapt.get("default_pose", &"idle_relaxed") as StringName
 		var eff_p: Color = adapt.get("primary_color", base_color) as Color
 		var eff_s: Color = adapt.get("secondary_color", accent_color) as Color
 		if _stealth_mat != null:
@@ -2629,6 +2637,34 @@ func animate_turn_ready() -> void:
 	_update_ground_shadow()
 	_is_animating = false
 
+func animate_power_attack(target_world: Vector3) -> void:
+	if _body_pivot == null:
+		return
+	if _is_animating:
+		_face_toward(target_world)
+		set_expression("angry", 1.4)
+		_play_mawa_anim(&"attack")
+		return
+	_is_animating = true
+	_face_toward(target_world)
+	set_expression("angry", 1.5)
+	_play_mawa_anim(&"attack")
+	var tw := _start_anim_tween()
+	tw.set_parallel(true)
+	tw.tween_property(_body_pivot, "scale", Vector3(0.95, 1.07, 0.95), 0.10).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_body_pivot, "rotation_degrees:x", -9.0, 0.10)
+	tw.chain().set_parallel(true)
+	tw.tween_property(_body_pivot, "scale", Vector3(1.13, 0.89, 1.13), 0.11).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_IN)
+	tw.tween_property(_body_pivot, "rotation_degrees:x", 13.0, 0.11)
+	tw.chain().set_parallel(true)
+	tw.tween_property(_body_pivot, "scale", Vector3.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_body_pivot, "rotation_degrees:x", 0.0, 0.18)
+	await tw.finished
+	_body_pivot.scale = Vector3.ONE
+	_body_pivot.rotation_degrees = Vector3.ZERO
+	_restore_mawa_idle_anim()
+	_is_animating = false
+
 func animate_wall_cast(wall_world: Vector3) -> void:
 	if _is_animating or _body_pivot == null:
 		set_expression("smug", 1.4)
@@ -2808,32 +2844,50 @@ func _process(delta: float) -> void:
 			_left_foot.rotation_degrees = _left_foot.rotation_degrees.lerp(Vector3.ZERO, blend)
 			_right_foot.rotation_degrees = _right_foot.rotation_degrees.lerp(Vector3.ZERO, blend)
 		elif _is_victory_dancing:
-			# Continuous energetic podium victory dance synced cleanly with Pixar Blender victory animation!
+			# Grounded podium victory celebration synced cleanly with Blender victory animation (ZERO floating!)
 			var groove := _bob_time * 1.45
 			var bounce := absf(sin(groove))
-			_visual_root.position = _visual_root.position.lerp(Vector3(0.0, bounce * 0.045, 0.0), blend)
+			_visual_root.position = _visual_root.position.lerp(Vector3.ZERO, blend)
 			_body_pivot.position.y = lerpf(_body_pivot.position.y, 0.0, blend)
-			_body_pivot.scale = _body_pivot.scale.lerp(Vector3(1.0 + (1.0 - bounce) * 0.035, 0.97 + bounce * 0.05, 1.0 + (1.0 - bounce) * 0.035), blend)
+			_body_pivot.scale = _body_pivot.scale.lerp(Vector3(1.0 + (1.0 - bounce) * 0.03, 0.98 + bounce * 0.04, 1.0 + (1.0 - bounce) * 0.03), blend)
 			if char_id in ["vert", "noir"]:
-				_body_pivot.rotation_degrees = _body_pivot.rotation_degrees.lerp(Vector3(sin(groove * 0.5) * 4.0, sin(groove) * 12.0, cos(groove) * 5.0), blend)
+				_body_pivot.rotation_degrees = _body_pivot.rotation_degrees.lerp(Vector3(sin(groove * 0.5) * 4.0, sin(groove) * 10.0, cos(groove) * 4.0), blend)
 			elif char_id in ["rouge", "orange", "vert_lime"]:
-				_body_pivot.rotation_degrees = _body_pivot.rotation_degrees.lerp(Vector3(-3.0 + bounce * 5.0, 0.0, sin(groove * 0.7) * 5.0), blend)
+				_body_pivot.rotation_degrees = _body_pivot.rotation_degrees.lerp(Vector3(-2.0 + bounce * 4.0, 0.0, sin(groove * 0.7) * 4.0), blend)
 			else:
-				_body_pivot.rotation_degrees = _body_pivot.rotation_degrees.lerp(Vector3(0.0, sin(groove * 0.6) * 10.0, sin(groove) * 6.5), blend)
+				_body_pivot.rotation_degrees = _body_pivot.rotation_degrees.lerp(Vector3(0.0, sin(groove * 0.6) * 8.0, sin(groove) * 5.0), blend)
 			_left_foot.rotation_degrees = _left_foot.rotation_degrees.lerp(Vector3.ZERO, blend)
 			_right_foot.rotation_degrees = _right_foot.rotation_degrees.lerp(Vector3.ZERO, blend)
 		else:
-			# Feet remain 100% anchored on the floor (y = 0.0); subtle Pixar-safe secondary weight shift!
+			# Feet remain 100% anchored on the floor (y = 0.0); autonomous living waiting animations between turns!
 			_visual_root.position = _visual_root.position.lerp(Vector3.ZERO, blend)
 			_left_foot.rotation_degrees = _left_foot.rotation_degrees.lerp(Vector3.ZERO, blend)
 			_right_foot.rotation_degrees = _right_foot.rotation_degrees.lerp(Vector3.ZERO, blend)
 
-			var turn_boost: float = 1.65 if is_active_turn else 0.70
-			var sy: float = 1.0 + breath * 0.011 * turn_boost
-			var sxz: float = 1.0 - breath * 0.007 * turn_boost
+			# Living randomized waiting animations (look around, warmup bounce, playful wave — arms along body!)
+			if _mawa_char != null and _talk_timer <= 0.0 and current_expression in ["idle", "smug"]:
+				if _playing_idle_fidget:
+					if not _mawa_char.is_anim_playing():
+						_playing_idle_fidget = false
+						_mawa_char.play_anim(_default_mawa_pose, 0.24)
+						_idle_fidget_timer = randf_range(3.2, 6.8)
+				else:
+					_idle_fidget_timer -= delta
+					if _idle_fidget_timer <= 0.0:
+						var pool: Array[StringName] = [&"idle_look_around", &"idle_warmup", &"idle_taunt_wave"]
+						var idx: int = randi() % pool.size()
+						if idx == _last_fidget_idx:
+							idx = (idx + 1) % pool.size()
+						_last_fidget_idx = idx
+						_playing_idle_fidget = true
+						_mawa_char.play_anim(pool[idx], 0.22)
+
+			var turn_boost: float = 1.45 if is_active_turn else 0.65
+			var sy: float = 1.0 + breath * 0.009 * turn_boost
+			var sxz: float = 1.0 - breath * 0.006 * turn_boost
 			var target_scale := Vector3(sxz, sy, sxz)
 			var target_by: float = 0.0
-			var target_rot := Vector3(0.0, sin(_bob_time * 0.5) * (3.2 if is_active_turn else 1.4), sin(_bob_time * 0.65) * (1.8 if is_active_turn else 0.8))
+			var target_rot := Vector3(0.0, sin(_bob_time * 0.5) * (2.6 if is_active_turn else 1.2), sin(_bob_time * 0.65) * (1.5 if is_active_turn else 0.6))
 
 			_body_pivot.scale = _body_pivot.scale.lerp(target_scale, blend)
 			_body_pivot.position.y = lerpf(_body_pivot.position.y, target_by, blend)

@@ -310,11 +310,11 @@ func _apply_arena_environment() -> void:
 
 		# Grounded Contact Occlusion under pawns, stone chamfers, walls & braziers
 		env.ssao_enabled = bool(qprof["ssao_enabled"])
-		env.ssao_radius = 0.68
-		env.ssao_intensity = float(qprof.get("ssao_intensity", 1.35))
-		env.ssao_power = 1.45
-		env.ssao_detail = 0.72
-		env.ssao_horizon = 0.06
+		env.ssao_radius = 0.58
+		env.ssao_intensity = minf(float(qprof.get("ssao_intensity", 1.10)), 0.85)
+		env.ssao_power = 1.35
+		env.ssao_detail = 0.28
+		env.ssao_horizon = 0.18
 
 		# Disable stochastic SSIL to guarantee zero temporal pixel noise/shimmer on matte stone tiles!
 		env.ssil_enabled = false
@@ -388,12 +388,13 @@ func _apply_arena_environment() -> void:
 		dir_light.light_angular_distance = 0.65
 		dir_light.look_at_from_position(Vector3(-11.2, 11.4, -9.6), Vector3.ZERO, Vector3.UP)
 		dir_light.shadow_enabled = bool(qprof["shadow_enabled"])
-		dir_light.shadow_blur = float(qprof["shadow_blur"])
+		dir_light.shadow_blur = maxf(float(qprof["shadow_blur"]), 1.55)
 		dir_light.shadow_opacity = float(qprof["shadow_opacity"])
-		dir_light.shadow_bias = 0.006
-		dir_light.shadow_normal_bias = 0.16
+		# Calibrated Vulkan Forward+ shadow biases -> ZERO shadow-acne stripes on the floating stone plateau!
+		dir_light.shadow_bias = 0.065
+		dir_light.shadow_normal_bias = 1.35
 		dir_light.directional_shadow_mode = int(qprof["shadow_mode"]) as DirectionalLight3D.ShadowMode
-		dir_light.directional_shadow_max_distance = float(qprof["shadow_max_distance"])
+		dir_light.directional_shadow_max_distance = minf(float(qprof["shadow_max_distance"]), 26.0)
 		dir_light.directional_shadow_blend_splits = not use_low
 
 	# Subtle opposite sky fill keeping shadow interiors readable without washing out cast shadows
@@ -657,6 +658,7 @@ func _build_board_3d() -> void:
 	base_mi.mesh = base_mesh
 	base_mi.material_override = base_mat
 	base_mi.position = Vector3(0, -0.32, 0)
+	base_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	board_root.add_child(base_mi)
 
 	# Stepped Carved Architectural Stone Table Deck (replaces old floating island cone & neon under-rim tubes!)
@@ -666,6 +668,7 @@ func _build_board_3d() -> void:
 	under_mi_1.mesh = _build_beveled_box_mesh(Vector3(TILE_SPACING * 9.0 + 1.18, 0.56, TILE_SPACING * 9.0 + 1.18), 0.055)
 	under_mi_1.material_override = deck_mat
 	under_mi_1.position = Vector3(0, -0.44, 0)
+	under_mi_1.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	board_root.add_child(under_mi_1)
 
 	var under_cornice := MeshInstance3D.new()
@@ -673,6 +676,7 @@ func _build_board_3d() -> void:
 	under_cornice.mesh = _build_beveled_box_mesh(Vector3(cornice_span, 0.24, cornice_span), 0.042)
 	under_cornice.material_override = deck_low_mat
 	under_cornice.position = Vector3(0, -0.78, 0)
+	under_cornice.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	board_root.add_child(under_cornice)
 
 	# 9x9 Honed Natural Veined Stone Slabs — warm cream travertine vs weathered mineral-veined slate!
@@ -692,7 +696,8 @@ func _build_board_3d() -> void:
 			tm.mesh = tile_mesh
 			tm.material_override = mat_a if (gx + gy) % 2 == 0 else mat_b
 			tm.position = Vector3((float(gx) - 4.0) * TILE_SPACING, TILE_BASE_Y, (float(gy) - 4.0) * TILE_SPACING)
-			tm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			# Flat floor slabs RECEIVE shadows from pawns/walls/gifts/pillars without self-shadowing acne stripes!
+			tm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			board_root.add_child(tm)
 			_tile_meshes[Vector2i(gx, gy)] = tm
 
@@ -2227,11 +2232,11 @@ func _process(delta: float) -> void:
 	TimeOfDaySystem.advance(delta)
 	_apply_time_of_day_lighting()
 
-	# Gentle enchanting floating levitation on the arena plateau (textures locked via board_inv_xform -> ZERO shimmer!)
+	# Gentle enchanting floating levitation on the arena plateau (textures locked via board_inv_xform + ultra-smooth tilt -> ZERO shimmer or crawl!)
 	if board_root != null:
-		var fl_y := sin(anim_time * 0.90) * 0.145 + sin(anim_time * 0.45) * 0.032
-		var fl_rx := sin(anim_time * 0.62) * 0.48
-		var fl_rz := cos(anim_time * 0.51) * 0.56
+		var fl_y := sin(anim_time * 0.85) * 0.115 + sin(anim_time * 0.42) * 0.022
+		var fl_rx := sin(anim_time * 0.52) * 0.16
+		var fl_rz := cos(anim_time * 0.44) * 0.18
 		board_root.position.y = fl_y
 		board_root.rotation_degrees = Vector3(fl_rx, 0.0, fl_rz)
 		var inv_board := board_root.global_transform.affine_inverse()
@@ -3096,7 +3101,7 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 	if hidden_from_viewer:
 		# TRUE INVISIBILITY: rivals NEVER see the stealthed pawn move, hop, depress tiles, or drop dust!
 		if pawn_nodes.has(player_id):
-			pawn_nodes[player_id].position = grid_to_world(final_target)
+			pawn_nodes[player_id].position = grid_to_world_seated(final_target)
 		_sync_tile_depressions()
 		await get_tree().create_timer(0.22).timeout
 		if not is_inside_tree():
@@ -3258,7 +3263,7 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 				pl["pos"] = sp_dest
 				if hidden_from_viewer:
 					if pawn_nodes.has(player_id):
-						pawn_nodes[player_id].position = grid_to_world(sp_dest)
+						pawn_nodes[player_id].position = grid_to_world_seated(sp_dest)
 					_sync_tile_depressions()
 				else:
 					_release_tile_if_vacated(prev_sp_pos, player_id)
@@ -3434,6 +3439,8 @@ func _execute_power_laser_wall(player_id: int, power_index: int, wx: int, wy: in
 		_track_human_mission("laser_wall_used", 1)
 		_advance_tutorial_if_step(3)
 	var wall_world := wall_to_world(wx, wy)
+	if pawn_nodes.has(player_id) and _is_pawn_visible_to_viewer(player_id):
+		pawn_nodes[player_id].animate_wall_cast(wall_world)
 	_spawn_laser_wall_visual(wx, wy, horizontal, pl["color"])
 	AudioManager.play_sfx("wall", 0.08, 1.0)
 	AudioManager.play_sfx("swap", 0.06, 0.72)
@@ -3478,6 +3485,8 @@ func _execute_power_trap(player_id: int, power_index: int, trap_type: String, ti
 		await get_tree().create_timer(0.28).timeout
 		return
 	logic.traps[tile] = {"type": trap_type, "owner": player_id, "ttl": 10}
+	if pawn_nodes.has(player_id) and _is_pawn_visible_to_viewer(player_id):
+		pawn_nodes[player_id].animate_power_attack(grid_to_world(tile))
 	_spawn_trap_visual(tile, trap_type, pl["color"])
 	_sync_trap_visibility()
 	AudioManager.play_sfx("gift" if trap_type == "banana" else "blackhole")
@@ -3511,6 +3520,8 @@ func _execute_power_turret(player_id: int, power_index: int, tile: Vector2i) -> 
 		await get_tree().create_timer(0.28).timeout
 		return
 	logic.turrets[tile] = {"owner": player_id, "ammo": 3, "ttl": 8}
+	if pawn_nodes.has(player_id) and _is_pawn_visible_to_viewer(player_id):
+		pawn_nodes[player_id].animate_power_attack(grid_to_world(tile))
 	_spawn_turret_visual(tile, pl["color"], pl["accent"])
 	AudioManager.play_sfx("turret_place")
 	GameState.trigger_haptic(26)
@@ -3538,6 +3549,11 @@ func _execute_power_dynamite(player_id: int, power_index: int, tile: Vector2i) -
 		GameState.record_stat("traps_placed", 1)
 		_advance_tutorial_if_step(3)
 	var blast_world := grid_to_world(tile)
+	if pawn_nodes.has(player_id) and _is_pawn_visible_to_viewer(player_id):
+		pawn_nodes[player_id].animate_power_attack(blast_world)
+		await get_tree().create_timer(0.18).timeout
+		if not is_inside_tree():
+			return
 
 	AudioManager.play_sfx("dynamite")
 	GameState.trigger_haptic(55)
@@ -3579,10 +3595,13 @@ func _execute_power_dynamite(player_id: int, power_index: int, tile: Vector2i) -
 		_show_combo_callout("KABOUM !", "Dynamite explosive de %s !" % pl["name"], Color(1.0, 0.34, 0.16))
 		_trigger_rivalry_exchange("dynamite_hit", player_id, hit_rivals[0], "happy", "dizzy", true)
 		for oid in hit_rivals:
+			var old_op: Vector2i = logic.players[oid]["pos"]
 			var kb := logic.compute_turret_knockback(oid, tile)
 			logic.players[oid]["pos"] = kb
 			logic.players[oid]["traps_triggered"] += 1
-			await pawn_nodes[oid].animate_turret_hit(grid_to_world(kb))
+			_release_tile_if_vacated(old_op, oid)
+			await pawn_nodes[oid].animate_turret_hit(grid_to_world_seated(kb))
+			_sync_tile_depressions(kb)
 	elif broken_count > 0:
 		_show_toast("BOUM ! La Dynamite de %s pulvérise %d mur(s) !" % [pl["display_name"], broken_count], Color(1.0, 0.40, 0.16))
 		dialogue_director.propose_event("hammer_smash", player_id, -1, logic.players, _build_banter_context())
@@ -3637,12 +3656,15 @@ func _fire_single_turret(turret_tile: Vector2i, target_player_id: int) -> void:
 		target_pl["pos"] = kb_tile
 		_show_toast("RAT-TAT-TAT ! La Mitrailleuse repousse %s !" % target_pl["display_name"], Color(1.0, 0.48, 0.18))
 		_trigger_rivalry_exchange("turret_hit", owner_id, target_player_id, "smug", "dizzy", true)
-		await pawn_nodes[target_player_id].animate_turret_hit(grid_to_world(kb_tile))
+		_release_tile_if_vacated(old_pos, target_player_id)
+		await pawn_nodes[target_player_id].animate_turret_hit(grid_to_world_seated(kb_tile))
+		_sync_tile_depressions(kb_tile)
 	else:
 		target_pl["stunned_turns"] = 1
 		_show_toast("RAT-TAT-TAT ! %s est étourdi pour 1 tour !" % target_pl["display_name"], Color(1.0, 0.48, 0.18))
 		_trigger_rivalry_exchange("turret_hit", owner_id, target_player_id, "smug", "dizzy", true)
-		await pawn_nodes[target_player_id].animate_turret_hit(grid_to_world(old_pos))
+		await pawn_nodes[target_player_id].animate_turret_hit(grid_to_world_seated(old_pos))
+		_sync_tile_depressions(old_pos)
 
 	# Consume 1 ammo; remove turret when empty
 	if logic.turrets.has(turret_tile):
@@ -3868,6 +3890,8 @@ func _execute_power_swap(player_id: int, power_index: int, rival_id: int) -> voi
 	_show_toast("Échange ! %s et %s inversent leurs positions !" % [pl["display_name"], rv["display_name"]], Color(0.22, 0.90, 1.0))
 	var pw := grid_to_world(p_pos)
 	var rw := grid_to_world(r_pos)
+	if pawn_nodes.has(player_id) and _is_pawn_visible_to_viewer(player_id):
+		pawn_nodes[player_id].animate_power_attack(rw)
 	VFX_LAB.call("spawn_electric_trail", vfx_root, pw, rw, Color(0.22, 0.90, 1.0))
 	VFX_LAB.call("spawn_explosion_energy", vfx_root, pw, Color(0.22, 0.90, 1.0), Color(0.62, 0.22, 1.0), 0.85)
 	VFX_LAB.call("spawn_explosion_energy", vfx_root, rw, Color(1.0, 0.84, 0.22), Color(0.22, 0.90, 1.0), 0.85)
@@ -3905,12 +3929,13 @@ func _format_rank_label(rank: int) -> String:
 			return "%de" % rank
 
 func _get_victory_podium_pos(pl: Dictionary) -> Vector3:
+	# Exact top surface of the 0.50m-tall stone bleacher curb positioned at y=0.16 -> 0.16 + 0.25 = 0.41m (ZERO floating!)
 	var half_span: float = TILE_SPACING * 4.5 + 0.36
 	var is_y_goal := str(pl.get("goal_axis", "y")) == "y"
 	var dir_sign := 1.0 if int(pl.get("goal_val", 8)) == 8 else -1.0
 	if is_y_goal:
-		return Vector3(0.0, 0.56, dir_sign * half_span)
-	return Vector3(dir_sign * half_span, 0.56, 0.0)
+		return Vector3(0.0, 0.41, dir_sign * half_span)
+	return Vector3(dir_sign * half_span, 0.41, 0.0)
 
 func _on_player_finished_camp(player_id: int) -> void:
 	if match_over or logic.is_player_finished(player_id):

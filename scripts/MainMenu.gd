@@ -452,8 +452,8 @@ func _build_home_view() -> Control:
 	_home_hero_preview.configure_preview(512, true, false)
 	_home_hero_preview.anchor_left = 0.5
 	_home_hero_preview.anchor_right = 0.5
-	_home_hero_preview.anchor_top = 0.145
-	_home_hero_preview.anchor_bottom = 0.675
+	_home_hero_preview.anchor_top = 0.172
+	_home_hero_preview.anchor_bottom = 0.702
 	_home_hero_preview.offset_left = -205.0
 	_home_hero_preview.offset_right = 205.0
 	_home_hero_preview.offset_top = 0.0

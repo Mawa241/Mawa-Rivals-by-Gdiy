@@ -112,25 +112,25 @@ void fragment() {
 
 	// Analytically fwidth-filtered branching marble veins & stone fissures (100% shimmer-free at every angle!)
 	vec3 warp_p = stone_p + vec3(
-		(macro_n - 0.5) * 1.55,
+		(macro_n - 0.5) * 1.45,
 		0.0,
-		(vnoise3(stone_p_rot * 1.6 + vec3(11.4, 5.2, 19.8)) - 0.5) * 1.55
+		(vnoise3(stone_p_rot * 1.45 + vec3(11.4, 5.2, 19.8)) - 0.5) * 1.45
 	);
-	float ridge_a = abs(vnoise3(warp_p * 1.75) - 0.5);
-	float ridge_b = abs(vnoise3(warp_p * 2.95 + vec3(7.9, 3.1, 14.6)) - 0.5);
-	float fw_ra = max(fwidth(ridge_a), 0.018);
-	float fw_rb = max(fwidth(ridge_b), 0.022);
-	float broad_vein = (1.0 - smoothstep(0.016, max(0.135, 0.016 + fw_ra * 2.2), ridge_a)) * nyquist_fade(fw_w, 2.0);
-	float hairline_crack = (1.0 - smoothstep(0.008, max(0.044, 0.008 + fw_rb * 2.4), ridge_b)) * nyquist_fade(fw_w, 3.0);
+	float ridge_a = abs(vnoise3(warp_p * 1.55) - 0.5);
+	float ridge_b = abs(vnoise3(warp_p * 2.45 + vec3(7.9, 3.1, 14.6)) - 0.5);
+	float fw_ra = max(fwidth(ridge_a), 0.026);
+	float fw_rb = max(fwidth(ridge_b), 0.032);
+	float broad_vein = (1.0 - smoothstep(0.020, max(0.145, 0.020 + fw_ra * 2.8), ridge_a)) * nyquist_fade(fw_w, 1.8);
+	float hairline_crack = (1.0 - smoothstep(0.014, max(0.062, 0.014 + fw_rb * 3.0), ridge_b)) * nyquist_fade(fw_w, 2.4);
 
-	// Natural quarry color variation across slabs + rich branching marble veins + hairline stone cracks
+	// Natural quarry color variation across slabs + rich branching marble veins + subtle stone fissures
 	// (Clean mesh chamfer normals preserved with ZERO micro-normal perturbation -> zero specular pixel sparkle!)
 	vec3 col = albedo_color.rgb * (0.955 + (cell_rnd - 0.5) * 0.085);
-	col = mix(col, vein_color.rgb, clamp(broad_vein * 0.52 + (macro_n - 0.5) * 0.24, 0.0, 0.72));
-	// Secondary mineral vein & dark stone fissure
-	col = mix(col, mix(vein_color.rgb, min(col * 1.18 + vec3(0.05), vec3(0.98)), step(0.48, cell_rnd)), hairline_crack * 0.36);
-	col *= 1.0 - hairline_crack * 0.18 * step(cell_rnd, 0.48);
-	col *= 0.97 + (fine_n - 0.5) * 0.05;
+	col = mix(col, vein_color.rgb, clamp(broad_vein * 0.48 + (macro_n - 0.5) * 0.22, 0.0, 0.68));
+	// Secondary mineral vein & soft stone fissure
+	col = mix(col, mix(vein_color.rgb, min(col * 1.14 + vec3(0.04), vec3(0.96)), step(0.48, cell_rnd)), hairline_crack * 0.26);
+	col *= 1.0 - hairline_crack * 0.14 * step(cell_rnd, 0.48);
+	col *= 0.98 + (fine_n - 0.5) * 0.03;
 
 	float rough = clamp(base_roughness + (macro_n - 0.5) * 0.10 + (fine_n - 0.5) * 0.06, 0.58, 0.90);
 	float metal = clamp(metallic_val, 0.0, 0.25);

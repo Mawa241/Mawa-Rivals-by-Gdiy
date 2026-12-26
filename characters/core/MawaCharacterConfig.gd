@@ -25,7 +25,7 @@ class_name MawaCharacterConfig
 @export_range(0.0, 0.95, 0.05) var sneaker_stripe_metallic: float = 0.0
 
 @export_group("Pose & Expression")
-@export var default_pose: StringName = &"idle_crossed_arms"
+@export var default_pose: StringName = &"idle_relaxed"
 @export var default_expression: MawaAccessoryData.ExpressionType = MawaAccessoryData.ExpressionType.IDLE
 @export var idle_mood: StringName = &"cool" # &"cool" (smile/smirk) or &"determined" (stern brow & mouth)
 

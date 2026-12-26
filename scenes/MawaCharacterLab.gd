@@ -35,7 +35,10 @@ enum LabMode {
 
 const ANIM_LIST: Array[Dictionary] = [
 	{"id": &"idle_a_pose", "label": "A-Pose"},
-	{"id": &"idle_crossed_arms", "label": "Crossed Arms"},
+	{"id": &"idle_relaxed", "label": "Idle Relaxed"},
+	{"id": &"idle_look_around", "label": "Look Around"},
+	{"id": &"idle_warmup", "label": "Warmup"},
+	{"id": &"idle_taunt_wave", "label": "Wave"},
 	{"id": &"idle_fighter", "label": "Fighter"},
 	{"id": &"run", "label": "Run"},
 	{"id": &"jump", "label": "Jump"},
@@ -734,7 +737,7 @@ func randomize_custom_character() -> void:
 	var moods: Array[StringName] = [&"cool", &"determined"]
 	_custom_char.facial_controller.set_idle_mood(moods[_rng.randi_range(0, 1)])
 	_custom_char.current_idle_mood = moods[_rng.randi_range(0, 1)]
-	var poses: Array[StringName] = [&"idle_crossed_arms", &"idle_fighter", &"idle_a_pose", &"victory"]
+	var poses: Array[StringName] = [&"idle_relaxed", &"idle_warmup", &"idle_taunt_wave", &"victory"]
 	_custom_char.play_anim(poses[_rng.randi_range(0, poses.size() - 1)])
 	_custom_char.set_expression(MawaAccessoryData.ExpressionType.IDLE)
 

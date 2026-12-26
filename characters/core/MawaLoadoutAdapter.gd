@@ -28,7 +28,7 @@ const CANONICAL_HERO_PALETTES: Dictionary = {
 		"shadow": Color("003A9B"),
 		"brow": Color("141418"),
 		"mood": &"cool",
-		"pose": &"idle_crossed_arms",
+		"pose": &"idle_relaxed",
 		"sneaker_upper": Color("007BFF"),
 		"sneaker_stripe": Color("FFFFFF"),
 		"sneaker_laces": Color("FFFFFF"),
@@ -40,7 +40,7 @@ const CANONICAL_HERO_PALETTES: Dictionary = {
 		"shadow": Color("56080E"),
 		"brow": Color("18181A"),
 		"mood": &"determined",
-		"pose": &"idle_crossed_arms",
+		"pose": &"idle_relaxed",
 		"sneaker_upper": Color("D81E27"),
 		"sneaker_stripe": Color("FFC700"),
 		"sneaker_laces": Color("F5F5F5"),
@@ -52,7 +52,7 @@ const CANONICAL_HERO_PALETTES: Dictionary = {
 		"shadow": Color("0B5D1E"),
 		"brow": Color("18181A"),
 		"mood": &"determined",
-		"pose": &"idle_fighter",
+		"pose": &"idle_relaxed",
 		"sneaker_upper": Color("19B832"),
 		"sneaker_stripe": Color("FFFFFF"),
 		"sneaker_laces": Color("FFFFFF"),
@@ -64,7 +64,7 @@ const CANONICAL_HERO_PALETTES: Dictionary = {
 		"shadow": Color("E59800"),
 		"brow": Color("18181A"),
 		"mood": &"cool",
-		"pose": &"idle_crossed_arms",
+		"pose": &"idle_relaxed",
 		"sneaker_upper": Color("FFD200"),
 		"sneaker_stripe": Color("FFFFFF"),
 		"sneaker_laces": Color("FFFFFF"),
@@ -83,12 +83,9 @@ static func _compute_rich_shadow_tint(primary: Color) -> Color:
 		return Color.from_hsv(maxf(0.08, h - 0.03), minf(1.0, s * 1.05), clampf(primary.v * 0.78, 0.25, 0.90))
 	return Color.from_hsv(h, s, v)
 
-static func get_default_pose_for_char(char_id: String) -> StringName:
-	if CANONICAL_HERO_PALETTES.has(char_id):
-		return CANONICAL_HERO_PALETTES[char_id]["pose"] as StringName
-	if char_id in ["vert_lime", "noir", "gris_anthracite"]:
-		return &"idle_fighter"
-	return &"idle_crossed_arms"
+static func get_default_pose_for_char(_char_id: String) -> StringName:
+	# Natural arms-along-body grounded idle for all heroes (ZERO crossed arms!)
+	return &"idle_relaxed"
 
 static func _resolve_slot(eq: Dictionary, vars: Dictionary, slot_key: String) -> Dictionary:
 	var cid: String = str(eq.get(slot_key, "none"))
@@ -118,7 +115,7 @@ static func apply_to_character(
 	# Returns { "handled": Dictionary(slot -> bool), "primary_color": Color, "secondary_color": Color, "default_pose": StringName }
 	var handled: Dictionary = {}
 	if character == null:
-		return {"handled": handled, "primary_color": base_color, "secondary_color": accent_color, "default_pose": &"idle_crossed_arms"}
+		return {"handled": handled, "primary_color": base_color, "secondary_color": accent_color, "default_pose": &"idle_relaxed"}
 
 	var eq: Dictionary = CustomizationCatalog.normalize_loadout(loadout)
 	var vars: Dictionary = eq.get("variants", {}) if eq.get("variants") is Dictionary else {}

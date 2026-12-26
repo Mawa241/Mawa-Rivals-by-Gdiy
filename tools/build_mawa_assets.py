@@ -923,55 +923,125 @@ def create_animations(arm_obj):
 
     MAIN_BONES = ["Hips", "Body", "Arm_L", "Forearm_L", "Hand_L", "Arm_R", "Forearm_R", "Hand_R", "Leg_L", "Foot_L", "Leg_R", "Foot_R"]
 
+    def pose_arms_relaxed(sway_l=0.0, sway_r=0.0, out_extra=0.0):
+        # Natural relaxed arms hanging smoothly along the sides of the body (ZERO crossed arms, ZERO stiff T-pose!)
+        aim_bone_world("Arm_L",     ( 0.34 + out_extra, -0.10 + sway_l, -0.93))
+        aim_bone_world("Forearm_L", ( 0.14 + out_extra * 0.5, -0.34 + sway_l * 0.8, -0.93))
+        aim_bone_world("Hand_L",    ( 0.08, -0.30 + sway_l * 0.6, -0.95))
+
+        aim_bone_world("Arm_R",     (-0.34 - out_extra, -0.10 + sway_r, -0.93))
+        aim_bone_world("Forearm_R", (-0.14 - out_extra * 0.5, -0.34 + sway_r * 0.8, -0.93))
+        aim_bone_world("Hand_R",    (-0.08, -0.30 + sway_r * 0.6, -0.95))
+
     def anim_a_pose():
-        for f, dz, bx in [(1, 0.0, 0.0), (15, 0.008, 1.5), (30, 0.0, 0.0)]:
+        # Grounded neutral rest pose — Hips stays strictly at Z=0 so sneaker soles NEVER float!
+        for f, dz, bx in [(1, 0.0, 0.0), (15, 0.010, 1.5), (30, 0.0, 0.0)]:
             reset_pose()
-            set_bone_world_offset("Hips", (0.0, 0.0, dz))
+            set_bone_world_offset("Body", (0.0, 0.0, dz))
             set_bone_world_rot("Body", (bx, 0.0, 0.0))
+            pose_arms_relaxed(0.0, 0.0, 0.04)
             kf_all(MAIN_BONES, f, include_loc=True)
     build_action("idle_a_pose", anim_a_pose, 30)
 
-    def anim_crossed():
-        for f, dz, bx in [(1, 0.0, 0.0), (18, 0.010, 1.8), (36, 0.0, 0.0)]:
+    def anim_relaxed():
+        # Canonical Living Idle — arms naturally along the body, relaxed athletic breathing, feet 100% glued to floor!
+        phases = [
+            (1,   0.000,  0.0,  0.0,  0.00,  0.00),
+            (11,  0.014,  1.8,  2.5, -0.05,  0.05),
+            (21,  0.002,  0.2,  0.0,  0.00,  0.00),
+            (31,  0.014,  1.6, -2.5,  0.05, -0.05),
+            (41,  0.000,  0.0,  0.0,  0.00,  0.00),
+        ]
+        for f, dz, bx, bz, sl, sr in phases:
             reset_pose()
-            set_bone_world_offset("Hips", (0.0, 0.0, dz))
-            set_bone_world_rot("Body", (bx, 0.0, 0.0))
-            set_bone_world_offset("Arm_L", (-0.06, -0.17, -0.115))
-            aim_bone_world("Arm_L",     (-0.18, -0.92, -0.34))
-            aim_bone_world("Forearm_L", (-0.96, -0.26,  0.04))
-            aim_bone_world("Hand_L",    (-0.78,  0.58, -0.15))
-
-            set_bone_world_offset("Arm_R", ( 0.06, -0.21, -0.095))
-            aim_bone_world("Arm_R",     ( 0.18, -0.92, -0.28))
-            aim_bone_world("Forearm_R", ( 0.96, -0.26,  0.08))
-            aim_bone_world("Hand_R",    ( 0.78,  0.55, -0.15))
+            set_bone_world_offset("Body", (0.0, 0.0, dz))
+            set_bone_world_rot("Body", (bx, 0.0, bz))
+            pose_arms_relaxed(sl, sr, 0.0)
             kf_all(MAIN_BONES, f, include_loc=True)
-    build_action("idle_crossed_arms", anim_crossed, 36)
+    build_action("idle_relaxed", anim_relaxed, 41)
+
+    def anim_look_around():
+        # Random Waiting Anim #1 — looks left & right scouting rivals on the arena, arms naturally at sides, feet planted!
+        phases = [
+            (1,   0.000,  0.0,   0.0,  0.00,  0.00),
+            (12,  0.010,  2.0,  22.0,  0.10, -0.10),
+            (22,  0.008,  1.5,  20.0,  0.08, -0.08),
+            (34,  0.010,  2.0, -22.0, -0.10,  0.10),
+            (44,  0.008,  1.5, -20.0, -0.08,  0.08),
+            (54,  0.000,  0.0,   0.0,  0.00,  0.00),
+        ]
+        for f, dz, bx, yaw_z, sl, sr in phases:
+            reset_pose()
+            set_bone_world_offset("Body", (0.0, 0.0, dz))
+            set_bone_world_rot("Body", (bx, 0.0, yaw_z))
+            pose_arms_relaxed(sl, sr, 0.04)
+            kf_all(MAIN_BONES, f, include_loc=True)
+    build_action("idle_look_around", anim_look_around, 54)
+
+    def anim_warmup():
+        # Random Waiting Anim #2 — energetic torso bounce & playful arm swing at sides ready to move, feet planted!
+        phases = [
+            (1,   0.000,  0.0,  0.0,  0.00,  0.00),
+            (8,  -0.028,  5.5, -5.0, -0.28,  0.26),
+            (15,  0.018, -2.0,  4.0,  0.24, -0.26),
+            (22, -0.026,  5.0,  5.0,  0.26, -0.28),
+            (29,  0.018, -2.0, -4.0, -0.26,  0.24),
+            (36, -0.014,  2.5,  0.0, -0.08,  0.08),
+            (44,  0.000,  0.0,  0.0,  0.00,  0.00),
+        ]
+        for f, dz, bx, bz, sl, sr in phases:
+            reset_pose()
+            set_bone_world_offset("Body", (0.0, 0.0, dz))
+            set_bone_world_rot("Body", (bx, 0.0, bz))
+            pose_arms_relaxed(sl, sr, 0.08)
+            kf_all(MAIN_BONES, f, include_loc=True)
+    build_action("idle_warmup", anim_warmup, 44)
+
+    def anim_taunt_wave():
+        # Random Waiting Anim #3 — cheeky confident wave / pump with right arm, left arm relaxed along body, feet planted!
+        phases = [
+            (1,   0.000,  0.0,  0.0,  False, 0.0),
+            (10,  0.014, -4.0, -6.0,  True,  0.45),
+            (18,  0.018, -5.0,  5.0,  True,  0.82),
+            (26,  0.014, -4.0, -5.0,  True,  0.42),
+            (34,  0.018, -5.0,  4.0,  True,  0.80),
+            (48,  0.000,  0.0,  0.0,  False, 0.0),
+        ]
+        for f, dz, bx, roll_y, raised, z_val in phases:
+            reset_pose()
+            set_bone_world_offset("Body", (0.0, 0.0, dz))
+            set_bone_world_rot("Body", (bx, roll_y, 0.0))
+            pose_arms_relaxed(0.0, 0.0, 0.03)
+            if raised:
+                aim_bone_world("Arm_R",     (-0.72, -0.22, z_val))
+                aim_bone_world("Forearm_R", (-0.36, -0.25, 0.90))
+                aim_bone_world("Hand_R",    (-0.22, -0.25, 0.94))
+            kf_all(MAIN_BONES, f, include_loc=True)
+    build_action("idle_taunt_wave", anim_taunt_wave, 48)
 
     def anim_fighter():
-        for f, dz, yaw_b in [(1, 0.0, -5.0), (14, 0.012, 5.0), (28, 0.0, -5.0)]:
+        # Athletic ready stance — arms down/forward at flanks (NEVER crossed!), feet strictly planted at Z=0!
+        for f, dz, yaw_b in [(1, 0.0, -4.0), (16, 0.014, 4.0), (32, 0.0, -4.0)]:
             reset_pose()
-            set_bone_world_offset("Hips", (0.0, 0.0, dz))
-            set_bone_world_rot("Body", (5.0, 0.0, yaw_b))
-            set_bone_world_offset("Arm_L", ( 0.01, -0.09, -0.03))
-            aim_bone_world("Arm_L",     ( 0.34, -0.70, -0.62))
-            aim_bone_world("Forearm_L", (-0.34, -0.88,  0.34))
-            aim_bone_world("Hand_L",    (-0.42, -0.82,  0.38))
+            set_bone_world_offset("Body", (0.0, 0.0, dz))
+            set_bone_world_rot("Body", (4.5, 0.0, yaw_b))
+            aim_bone_world("Arm_L",     ( 0.44, -0.28, -0.85))
+            aim_bone_world("Forearm_L", ( 0.16, -0.78, -0.60))
+            aim_bone_world("Hand_L",    ( 0.08, -0.86, -0.50))
 
-            set_bone_world_offset("Arm_R", (-0.01, -0.11, -0.03))
-            aim_bone_world("Arm_R",     (-0.32, -0.74, -0.58))
-            aim_bone_world("Forearm_R", ( 0.34, -0.88,  0.30))
-            aim_bone_world("Hand_R",    ( 0.40, -0.84,  0.34))
+            aim_bone_world("Arm_R",     (-0.44, -0.28, -0.85))
+            aim_bone_world("Forearm_R", (-0.16, -0.78, -0.60))
+            aim_bone_world("Hand_R",    (-0.08, -0.86, -0.50))
             kf_all(MAIN_BONES, f, include_loc=True)
-    build_action("idle_fighter", anim_fighter, 28)
+    build_action("idle_fighter", anim_fighter, 32)
 
     def anim_run():
         phases = [
-            (1,  0.01,  10.0,  10.0, -0.65,  0.65,  0.48, -0.42),
-            (6,  0.07,  12.0,   0.0,  0.00,  0.00,  0.00,  0.00),
-            (11, 0.01,  10.0, -10.0,  0.65, -0.65, -0.42,  0.48),
-            (16, 0.07,  12.0,   0.0,  0.00,  0.00,  0.00,  0.00),
-            (21, 0.01,  10.0,  10.0, -0.65,  0.65,  0.48, -0.42),
+            (1,  0.00,  10.0,  10.0, -0.65,  0.65,  0.48, -0.42),
+            (6,  0.05,  12.0,   0.0,  0.00,  0.00,  0.00,  0.00),
+            (11, 0.00,  10.0, -10.0,  0.65, -0.65, -0.42,  0.48),
+            (16, 0.05,  12.0,   0.0,  0.00,  0.00,  0.00,  0.00),
+            (21, 0.00,  10.0,  10.0, -0.65,  0.65,  0.48, -0.42),
         ]
         for f, dz, bx, bz, ay_l, ay_r, ly_l, ly_r in phases:
             reset_pose()
@@ -987,42 +1057,52 @@ def create_animations(arm_obj):
     build_action("run", anim_run, 21)
 
     def anim_jump():
-        for f, dz, bx, az_arm, leg_y in [(1, 0.0, 0.0, -0.65, 0.0), (6, -0.06, 10.0, -0.78, 0.15), (14, 0.34, -8.0, 0.62, -0.35), (22, -0.04, 8.0, -0.68, 0.12), (28, 0.0, 0.0, -0.65, 0.0)]:
+        # Dynamic Pixar leap — crouch -> explosive launch (arms thrown UP, legs striding) -> grounded landing!
+        phases = [
+            (1,  0.00,  0.00,   0.0, ( 0.34, -0.10, -0.93), (-0.34, -0.10, -0.93),  0.00,  0.00),
+            (5,  0.00, -0.05,  12.0, ( 0.38,  0.48, -0.79), (-0.38,  0.48, -0.79),  0.14,  0.14),
+            (13, 0.08,  0.02, -10.0, ( 0.56, -0.34,  0.75), (-0.56, -0.34,  0.75), -0.46,  0.34),
+            (21, 0.00, -0.04,   9.0, ( 0.44, -0.22, -0.87), (-0.44, -0.22, -0.87),  0.10,  0.10),
+            (28, 0.00,  0.00,   0.0, ( 0.34, -0.10, -0.93), (-0.34, -0.10, -0.93),  0.00,  0.00),
+        ]
+        for f, h_dz, b_dz, bx, al, ar, ll, lr in phases:
             reset_pose()
-            set_bone_world_offset("Hips", (0.0, 0.0, dz))
+            set_bone_world_offset("Hips", (0.0, 0.0, h_dz))
+            set_bone_world_offset("Body", (0.0, 0.0, b_dz))
             set_bone_world_rot("Body", (bx, 0.0, 0.0))
-            aim_bone_world("Arm_L",     ( 0.72, -0.22, az_arm))
-            aim_bone_world("Forearm_L", ( 0.52, -0.38, az_arm + 0.25))
-            aim_bone_world("Arm_R",     (-0.72, -0.22, az_arm))
-            aim_bone_world("Forearm_R", (-0.52, -0.38, az_arm + 0.25))
-            aim_bone_world("Leg_L",     ( 0.08, leg_y, -0.94))
-            aim_bone_world("Leg_R",     (-0.08, leg_y, -0.94))
+            aim_bone_world("Arm_L", al)
+            aim_bone_world("Forearm_L", (al[0] * 0.65, al[1] - 0.18, al[2] + 0.16))
+            aim_bone_world("Arm_R", ar)
+            aim_bone_world("Forearm_R", (ar[0] * 0.65, ar[1] - 0.18, ar[2] + 0.16))
+            aim_bone_world("Leg_L", ( 0.06, ll, -0.92))
+            aim_bone_world("Leg_R", (-0.06, lr, -0.92))
             kf_all(MAIN_BONES, f, include_loc=True)
     build_action("jump", anim_jump, 28)
 
     def anim_attack():
+        # Dramatic unmistakable combat punch / power throw — big coil wind-up -> explosive forward strike -> grounded recovery!
         frames = [
-            (1,  0.00,   0.0, ( 0.45, -0.45, -0.72), (-0.45, -0.45, -0.72), (-0.25, -0.82, 0.20)),
-            (6, -0.03, -24.0, ( 0.40, -0.75, -0.35), (-0.65,  0.55, -0.40), (-0.55,  0.40, 0.15)),
-            (12, 0.03,  30.0, ( 0.65,  0.45, -0.52), (-0.18, -0.96,  0.12), (-0.08, -0.98, 0.08)),
-            (19, 0.01,  14.0, ( 0.55,  0.10, -0.65), (-0.28, -0.88,  0.02), (-0.15, -0.92, 0.10)),
-            (26, 0.00,   0.0, ( 0.45, -0.45, -0.72), (-0.45, -0.45, -0.72), (-0.25, -0.82, 0.20)),
+            (1,   0.00,   0.0,   0.0, ( 0.34, -0.10, -0.93), ( 0.14, -0.34, -0.93), (-0.34, -0.10, -0.93), (-0.14, -0.34, -0.93)),
+            (6,  -0.04,  -6.0, -34.0, ( 0.38, -0.86, -0.28), ( 0.22, -0.92,  0.18), (-0.70,  0.64,  0.28), (-0.56,  0.54,  0.62)),
+            (12,  0.02,  14.0,  38.0, ( 0.66,  0.58, -0.46), ( 0.56,  0.56, -0.58), (-0.14, -0.98,  0.16), (-0.08, -0.99,  0.12)),
+            (18,  0.00,   8.0,  22.0, ( 0.52,  0.24, -0.80), ( 0.38,  0.12, -0.90), (-0.22, -0.94,  0.04), (-0.14, -0.96,  0.08)),
+            (26,  0.00,   0.0,   0.0, ( 0.34, -0.10, -0.93), ( 0.14, -0.34, -0.93), (-0.34, -0.10, -0.93), (-0.14, -0.34, -0.93)),
         ]
-        for f, dz, by, al_d, ar_d, fr_d in frames:
+        for f, b_dz, bx, by, al_d, fl_d, ar_d, fr_d in frames:
             reset_pose()
-            set_bone_world_offset("Hips", (0.0, 0.0, dz))
-            set_bone_world_rot("Body", (6.0, 0.0, by))
+            set_bone_world_offset("Body", (0.0, 0.0, b_dz))
+            set_bone_world_rot("Body", (bx, 0.0, by))
             aim_bone_world("Arm_L", al_d)
-            aim_bone_world("Forearm_L", (al_d[0] * 0.5, al_d[1] - 0.3, 0.15))
+            aim_bone_world("Forearm_L", fl_d)
             aim_bone_world("Arm_R", ar_d)
             aim_bone_world("Forearm_R", fr_d)
             kf_all(MAIN_BONES, f, include_loc=True)
     build_action("attack", anim_attack, 26)
 
     def anim_hurt():
-        for f, dy, dz, bx, gl_deg in [(1, 0.0, 0.0, 0.0, 0.0), (5, 0.12, -0.03, -20.0, 15.0), (12, 0.07, -0.01, -14.0, 13.0), (22, 0.0, 0.0, 0.0, 0.0)]:
+        for f, dy, b_dz, bx, gl_deg in [(1, 0.0, 0.0, 0.0, 0.0), (5, 0.10, -0.03, -20.0, 15.0), (12, 0.05, -0.01, -14.0, 13.0), (22, 0.0, 0.0, 0.0, 0.0)]:
             reset_pose()
-            set_bone_world_offset("Hips", (0.0, dy, dz))
+            set_bone_world_offset("Body", (0.0, dy, b_dz))
             set_bone_world_rot("Body", (bx, 0.0, 0.0))
             aim_bone_world("Arm_L",     ( 0.85,  0.22,  0.20))
             aim_bone_world("Forearm_L", ( 0.72, -0.15,  0.55))
@@ -1033,16 +1113,24 @@ def create_animations(arm_obj):
     build_action("hurt", anim_hurt, 22)
 
     def anim_victory():
-        for f, dz, bz, z_arm in [(1, 0.0, 0.0, 0.65), (8, 0.15, 7.0, 0.90), (16, 0.0, 0.0, 0.60), (24, 0.15, -7.0, 0.90), (32, 0.0, 0.0, 0.65)]:
+        # Grounded joyous celebration — feet land solidly on podium at frames 1, 17, 33 with lively triumphant arm pumps!
+        for f, h_dz, b_dz, bz, z_arm in [
+            (1,  0.00, -0.02,  0.0, 0.58),
+            (9,  0.06,  0.02,  7.0, 0.92),
+            (17, 0.00, -0.02,  0.0, 0.56),
+            (25, 0.06,  0.02, -7.0, 0.92),
+            (33, 0.00, -0.02,  0.0, 0.58),
+        ]:
             reset_pose()
-            set_bone_world_offset("Hips", (0.0, 0.0, dz))
-            set_bone_world_rot("Body", (-5.0, 0.0, bz))
+            set_bone_world_offset("Hips", (0.0, 0.0, h_dz))
+            set_bone_world_offset("Body", (0.0, 0.0, b_dz))
+            set_bone_world_rot("Body", (-4.0, 0.0, bz))
             aim_bone_world("Arm_L",     ( 0.68, -0.18, z_arm))
             aim_bone_world("Forearm_L", ( 0.28, -0.18, 0.94))
             aim_bone_world("Arm_R",     (-0.68, -0.18, z_arm))
             aim_bone_world("Forearm_R", (-0.28, -0.18, 0.94))
             kf_all(MAIN_BONES, f, include_loc=True)
-    build_action("victory", anim_victory, 32)
+    build_action("victory", anim_victory, 33)
     reset_pose()
 
 
@@ -2138,8 +2226,13 @@ def build_base_character():
 
 
 def main():
+    import sys
+    base_only = "--base-only" in sys.argv
     print("=== MAWA RIVALS — PIXAR / TOY STORY 4 GRADE BLENDER 5.2.4 LTS BUILD ===")
     build_base_character()
+    if base_only:
+        print("=== MAWA RIVALS — BASE CHARACTER + GROUNDED LIVING ANIMATIONS EXPORTED! ===")
+        return
     build_crown_royal()
     build_headband_ninja()
     build_headphones_dj()

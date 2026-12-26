@@ -155,8 +155,8 @@ func _build_studio_ui() -> void:
 	if ResourceLoader.exists("res://assets/ui/podium_stage.png"):
 		podium.texture = load("res://assets/ui/podium_stage.png")
 	podium.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	podium.offset_top = -78
-	podium.offset_bottom = 4
+	podium.offset_top = -92
+	podium.offset_bottom = 14
 	podium.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	podium.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	podium.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -165,6 +165,8 @@ func _build_studio_ui() -> void:
 	_preview_3d = PawnPreview3D.new()
 	_preview_3d.configure_preview(420, true, true)
 	_preview_3d.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_preview_3d.offset_top = 12
+	_preview_3d.offset_bottom = 12
 	stage_holder.add_child(_preview_3d)
 
 	# Floating Preview-Mode Banner (when previewing a locked item or full set!)
