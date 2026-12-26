@@ -20,15 +20,18 @@ var _kc_time_lbl: Label
 var _kc_play_btn: Button
 var _kc_speed_btns: Dictionary = {}
 var _kc_stage: Control
+var _kc_video_player: VideoStreamPlayer
 var _kc_video_tex: TextureRect
 var _kc_fallback_grid: GridContainer
 var _kc_pawns: Array[TextureRect] = []
 var _kc_flash: ColorRect
 var _kc_event_badge: Label
 var _kc_download_btn: Button
+var _kc_open_video_btn: Button
 var _kc_open_folder_btn: Button
 var _kc_status_lbl: Label
 var _kc_web_video_mounted: bool = false
+var _kc_native_video_mounted: bool = false
 var _toast_lbl: Label
 var _toast_panel: PanelContainer
 var _toast_tween: Tween
@@ -54,6 +57,19 @@ func _process(delta: float) -> void:
 	if _killcam_modal != null and _killcam_modal.visible:
 		if _kc_web_video_mounted:
 			ReplayRecorder.update_web_video_overlay_rect(_kc_stage.get_global_rect(), get_viewport().get_visible_rect().size)
+		elif _kc_native_video_mounted and _kc_video_player != null:
+			if not _kc_video_player.is_playing() and _kc_playing:
+				_kc_video_player.play()
+			_kc_time = clampf(_kc_video_player.stream_position, 0.0, maxf(0.1, _kc_duration))
+			_kc_slider.set_value_no_signal(_kc_time)
+			_kc_time_lbl.text = "%d:%02d / %d:%02d" % [
+				int(_kc_time) / 60, int(_kc_time) % 60,
+				int(_kc_duration) / 60, int(_kc_duration) % 60,
+			]
+			_kc_event_badge.text = "MATCH INTÉGRAL • 25 FPS • %d:%02d / %d:%02d" % [
+				int(_kc_time) / 60, int(_kc_time) % 60,
+				int(_kc_duration) / 60, int(_kc_duration) % 60,
+			]
 		else:
 			if _kc_playing:
 				_kc_time += delta * _kc_speed
@@ -103,7 +119,9 @@ func _build_ui() -> void:
 	back_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		ReplayRecorder.discard_recording(false)
-		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
+		if OnlineMultiplayer != null and OnlineMultiplayer.is_in_room:
+			OnlineMultiplayer.leave_room("", false)
+		SceneTransition.transition_to("res://scenes/MainMenu.tscn")
 	)
 	l_box.add_child(back_btn)
 
@@ -392,8 +410,8 @@ func _build_ui() -> void:
 	vbox.add_child(btn_row)
 
 	_kc_open_btn = Button.new()
-	_kc_open_btn.text = "▶  REPLAY VIDÉO"
-	_kc_open_btn.custom_minimum_size = Vector2(215, 58)
+	_kc_open_btn.text = "▶  REPLAY INTÉGRAL"
+	_kc_open_btn.custom_minimum_size = Vector2(236, 58)
 	UITheme.style_cyan_button(_kc_open_btn, 18, 26)
 	_kc_open_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
@@ -417,7 +435,7 @@ func _build_ui() -> void:
 		ReplayRecorder.discard_recording(false)
 		if OnlineMultiplayer != null and OnlineMultiplayer.is_in_room:
 			OnlineMultiplayer.leave_room("", false)
-		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
+		SceneTransition.transition_to("res://scenes/MainMenu.tscn")
 	)
 	btn_row.add_child(menu_btn)
 
@@ -432,7 +450,7 @@ func _build_ui() -> void:
 			OnlineMultiplayer.leave_room("", false)
 		if GameState.game_mode == "ranked":
 			GameState.prepare_ranked_match(GameState.player_count)
-		get_tree().change_scene_to_file("res://scenes/GameArena.tscn")
+		SceneTransition.transition_to("res://scenes/GameArena.tscn")
 	)
 	btn_row.add_child(rematch_btn)
 
@@ -570,7 +588,7 @@ func _build_killcam_modal() -> void:
 	sp1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hdr_row.add_child(sp1)
 
-	hdr_row.add_child(UITheme.make_banner_header("REPLAY VIDÉO", "DE LA PARTIE", 24))
+	hdr_row.add_child(UITheme.make_banner_header("REPLAY INTÉGRAL", "PARTIE COMPLÈTE", 24))
 
 	var sp2 := Control.new()
 	sp2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -582,8 +600,8 @@ func _build_killcam_modal() -> void:
 	))
 	hdr_row.add_child(rec_pill)
 	var rec_lbl := Label.new()
-	rec_lbl.text = "● VIDÉO"
-	UITheme.apply_label_style(rec_lbl, 15, Color.WHITE, true, 2)
+	rec_lbl.text = "● FHD 25 FPS • WEBM"
+	UITheme.apply_label_style(rec_lbl, 14, Color.WHITE, true, 2)
 	rec_pill.add_child(rec_lbl)
 
 	# Middle split: Recorded Video Viewport (left) + Key Moment & Reactions (right)
@@ -643,7 +661,15 @@ func _build_killcam_modal() -> void:
 		_kc_stage.add_child(pt)
 		_kc_pawns.append(pt)
 
-	# Native captured video frame display
+	# Native real-time 25 FPS VideoStreamPlayer (full-match Player POV playback)
+	_kc_video_player = VideoStreamPlayer.new()
+	_kc_video_player.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_kc_video_player.expand = true
+	_kc_video_player.loop = true
+	_kc_video_player.visible = false
+	_kc_stage.add_child(_kc_video_player)
+
+	# Native captured video frame fallback display
 	_kc_video_tex = TextureRect.new()
 	_kc_video_tex.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_kc_video_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -658,9 +684,9 @@ func _build_killcam_modal() -> void:
 	_kc_stage.add_child(_kc_flash)
 
 	_kc_event_badge = Label.new()
-	_kc_event_badge.text = "REPLAY ENREGISTRÉ"
+	_kc_event_badge.text = "MATCH INTÉGRAL • 25 FPS"
 	_kc_event_badge.position = Vector2(14, 12)
-	UITheme.apply_label_style(_kc_event_badge, 15, Color(1.0, 0.92, 0.30), true, 3)
+	UITheme.apply_label_style(_kc_event_badge, 14, Color(1.0, 0.92, 0.30), true, 3)
 	_kc_stage.add_child(_kc_event_badge)
 
 	# Controls bar: Play/Pause + Slider + Time + 1x/2x/4x
@@ -677,6 +703,8 @@ func _build_killcam_modal() -> void:
 		_kc_play_btn.text = "⏸" if _kc_playing else "▶"
 		if _kc_web_video_mounted:
 			ReplayRecorder.set_web_video_playing(_kc_playing)
+		elif _kc_native_video_mounted and _kc_video_player != null:
+			_kc_video_player.paused = not _kc_playing
 	)
 	ctrl_row.add_child(_kc_play_btn)
 
@@ -688,7 +716,10 @@ func _build_killcam_modal() -> void:
 	_kc_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_kc_slider.value_changed.connect(func(v: float):
 		_kc_time = v
-		_update_killcam_visuals()
+		if _kc_native_video_mounted and _kc_video_player != null:
+			_kc_video_player.stream_position = clampf(v, 0.0, maxf(0.1, _kc_duration))
+		else:
+			_update_killcam_visuals()
 	)
 	ctrl_row.add_child(_kc_slider)
 
@@ -701,7 +732,7 @@ func _build_killcam_modal() -> void:
 	for sp in [1.0, 2.0, 4.0]:
 		var sb := Button.new()
 		sb.text = "%dx" % int(sp)
-		sb.custom_minimum_size = Vector2(48, 36)
+		sb.custom_minimum_size = Vector2(54, 38)
 		var speed_val: float = sp
 		sb.pressed.connect(func():
 			AudioManager.play_sfx("click")
@@ -726,7 +757,7 @@ func _build_killcam_modal() -> void:
 	info_col.add_theme_constant_override("separation", 12)
 	body_row.add_child(info_col)
 
-	# Moment clé card
+	# Full-Match POV Summary card (NO highlight cuts — full match from start to Victory!)
 	var km_card := PanelContainer.new()
 	km_card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
 		Color(0.20, 0.10, 0.44, 0.96), UITheme.COL_BORDER_GOLD, 18, 3, 14, 12, 8
@@ -738,28 +769,36 @@ func _build_killcam_modal() -> void:
 	km_card.add_child(kmv)
 
 	var km_hdr := Label.new()
-	km_hdr.text = "★  MOMENT CLÉ"
-	UITheme.apply_label_style(km_hdr, 18, Color(1.0, 0.88, 0.24), true, 3)
+	km_hdr.text = "★  PARTIE INTÉGRALE (POINT DE VUE JOUEUR)"
+	UITheme.apply_label_style(km_hdr, 15, Color(1.0, 0.88, 0.24), true, 3)
 	kmv.add_child(km_hdr)
 
 	var km_row := HBoxContainer.new()
 	km_row.add_theme_constant_override("separation", 12)
 	kmv.add_child(km_row)
 
-	var actor_cid := str(stats.get("key_actor_char_id", stats.get("winner_char_id", "bleu")))
+	var actor_cid := str(stats.get("winner_char_id", "bleu"))
 	var km_av := PawnPreview3D.new()
 	km_av.configure_preview(128, false, false)
 	km_av.custom_minimum_size = Vector2(68, 68)
 	km_row.add_child(km_av)
 	km_av.set_preview_character(actor_cid, stats.get("winner_cosmetics", GameState.get_default_outfit_for_char(actor_cid)), false, false)
 	km_av.set_portrait_mode()
-	km_av.set_expression("smug", 10.0)
+	km_av.set_expression("happy", 10.0)
 
+	var arena_info: Dictionary = GameState.get_active_arena()
+	var dur_sec := int(roundf(ReplayRecorder.get_effective_duration()))
 	var km_txt := Label.new()
-	km_txt.text = str(stats.get("key_moment", "%s remporte la victoire au dernier moment !" % str(stats.get("winner_name", "BlueMaster"))))
+	km_txt.text = "Match complet sur %s (%d:%02d)\n%d tours • %d murs • %d pièges\nExport FHD 1920×1080 • 25 FPS • .WEBM" % [
+		str(arena_info.get("name", "Arène")),
+		dur_sec / 60, dur_sec % 60,
+		int(stats.get("turns_played", 0)),
+		int(stats.get("walls_placed", 0)),
+		int(stats.get("traps_triggered", 0)),
+	]
 	km_txt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	km_txt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	UITheme.apply_label_style(km_txt, 16, Color.WHITE, false, 2)
+	UITheme.apply_label_style(km_txt, 14, Color.WHITE, false, 2)
 	km_row.add_child(km_txt)
 
 	# Rival Reactions Grid (2x2)
@@ -810,20 +849,20 @@ func _build_killcam_modal() -> void:
 		)
 		r_grid.add_child(rb)
 
-	# Bottom Replay Actions: TÉLÉCHARGER VIDÉO (GREEN) + OUVRIR DOSSIER (CYAN) + FERMER (PURPLE) + REVANCHE (GOLD)
+	# Bottom Replay Actions: TÉLÉCHARGER WEBM (GREEN) + LIRE FHD (CYAN) + DOSSIER (CYAN) + FERMER (PURPLE) + REVANCHE (GOLD)
 	var bot := HBoxContainer.new()
 	bot.alignment = BoxContainer.ALIGNMENT_CENTER
-	bot.add_theme_constant_override("separation", 12)
+	bot.add_theme_constant_override("separation", 10)
 	kv.add_child(bot)
 
 	_kc_download_btn = Button.new()
-	_kc_download_btn.text = "⬇  TÉLÉCHARGER MP4"
-	_kc_download_btn.custom_minimum_size = Vector2(246, 52)
-	UITheme.style_green_button(_kc_download_btn, 17, 26)
+	_kc_download_btn.text = "⬇  TÉLÉCHARGER .WEBM (FHD)"
+	_kc_download_btn.custom_minimum_size = Vector2(276, 52)
+	UITheme.style_green_button(_kc_download_btn, 16, 26)
 	_kc_download_btn.pressed.connect(func():
 		AudioManager.play_sfx("gift")
 		_kc_download_btn.disabled = true
-		_kc_status_lbl.text = "Exportation de la vidéo en cours..."
+		_kc_status_lbl.text = "Sauvegarde de la partie complète (.webm 1920×1080 • 25 FPS)..."
 		await get_tree().process_frame
 		var res := ReplayRecorder.download_video()
 		_kc_download_btn.disabled = false
@@ -835,11 +874,26 @@ func _build_killcam_modal() -> void:
 	)
 	bot.add_child(_kc_download_btn)
 
+	_kc_open_video_btn = Button.new()
+	_kc_open_video_btn.text = "▶ LIRE FHD"
+	_kc_open_video_btn.custom_minimum_size = Vector2(138, 52)
+	_kc_open_video_btn.visible = (not OS.has_feature("web") and ReplayRecorder.is_webm_ready())
+	UITheme.style_cyan_button(_kc_open_video_btn, 16, 26)
+	_kc_open_video_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		var path_to_open := ReplayRecorder.last_saved_video_path
+		if path_to_open.is_empty():
+			path_to_open = ReplayRecorder.current_webm_path
+		if not path_to_open.is_empty() and FileAccess.file_exists(path_to_open):
+			OS.shell_open(path_to_open)
+	)
+	bot.add_child(_kc_open_video_btn)
+
 	_kc_open_folder_btn = Button.new()
-	_kc_open_folder_btn.text = "📂 OUVRIR"
-	_kc_open_folder_btn.custom_minimum_size = Vector2(142, 52)
+	_kc_open_folder_btn.text = "📂 DOSSIER"
+	_kc_open_folder_btn.custom_minimum_size = Vector2(136, 52)
 	_kc_open_folder_btn.visible = (not OS.has_feature("web") and not ReplayRecorder.last_saved_video_path.is_empty())
-	UITheme.style_cyan_button(_kc_open_folder_btn, 17, 26)
+	UITheme.style_cyan_button(_kc_open_folder_btn, 16, 26)
 	_kc_open_folder_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		if not ReplayRecorder.last_saved_video_path.is_empty():
@@ -849,8 +903,8 @@ func _build_killcam_modal() -> void:
 
 	var close_kc := Button.new()
 	close_kc.text = "FERMER"
-	close_kc.custom_minimum_size = Vector2(160, 52)
-	UITheme.style_purple_button(close_kc, 18, 26)
+	close_kc.custom_minimum_size = Vector2(134, 52)
+	UITheme.style_purple_button(close_kc, 17, 26)
 	close_kc.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		_close_killcam()
@@ -859,14 +913,14 @@ func _build_killcam_modal() -> void:
 
 	var replay_match := Button.new()
 	replay_match.text = "REVANCHE"
-	replay_match.custom_minimum_size = Vector2(176, 52)
-	UITheme.style_gold_button(replay_match, 19, 26)
+	replay_match.custom_minimum_size = Vector2(158, 52)
+	UITheme.style_gold_button(replay_match, 18, 26)
 	replay_match.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		ReplayRecorder.discard_recording(true)
 		if GameState.game_mode == "ranked":
 			GameState.prepare_ranked_match(GameState.player_count)
-		get_tree().change_scene_to_file("res://scenes/GameArena.tscn")
+		SceneTransition.transition_to("res://scenes/GameArena.tscn")
 	)
 	bot.add_child(replay_match)
 
@@ -883,9 +937,21 @@ func _open_killcam() -> void:
 	_killcam_modal.visible = true
 
 	var has_web_vid := ReplayRecorder.is_web_video_ready()
+	var has_native_vid := ReplayRecorder.is_native_video_ready()
+	var has_webm := ReplayRecorder.is_webm_ready()
 	var has_native_frames := ReplayRecorder.get_native_frame_count() > 0
 
 	_kc_web_video_mounted = false
+	_kc_native_video_mounted = false
+	for sp in _kc_speed_btns:
+		var sb: Button = _kc_speed_btns[sp]
+		sb.visible = true
+	if _kc_video_player != null:
+		_kc_video_player.stop()
+		_kc_video_player.visible = false
+	if _kc_open_video_btn != null:
+		_kc_open_video_btn.visible = (not OS.has_feature("web") and has_webm)
+
 	if has_web_vid:
 		_kc_video_tex.visible = false
 		_kc_fallback_grid.visible = false
@@ -893,7 +959,7 @@ func _open_killcam() -> void:
 			pt.visible = false
 		_kc_event_badge.visible = false
 		_kc_download_btn.disabled = false
-		_kc_status_lbl.text = "Vidéo prête à être téléchargée pour tes réseaux sociaux ! Supprimée automatiquement à la fermeture."
+		_kc_status_lbl.text = "Match intégral enregistré en WebM 25 FPS (point de vue joueur) ! Télécharge-le avant de fermer."
 		await get_tree().process_frame
 		if is_inside_tree() and _killcam_modal.visible:
 			_kc_web_video_mounted = ReplayRecorder.mount_web_video_overlay(
@@ -902,14 +968,34 @@ func _open_killcam() -> void:
 			)
 			if _kc_web_video_mounted:
 				ReplayRecorder.set_web_video_speed(_kc_speed)
+	elif has_native_vid and _kc_video_player != null:
+		var stream := VideoStreamTheora.new()
+		stream.file = ReplayRecorder.current_preview_ogv_path
+		_kc_video_player.stream = stream
+		_kc_video_player.paused = false
+		_kc_video_player.visible = true
+		_kc_video_player.play()
+		_kc_native_video_mounted = true
+		_kc_speed = 1.0
+		_refresh_kc_speed_buttons()
+		for sp in _kc_speed_btns:
+			var sb: Button = _kc_speed_btns[sp]
+			sb.visible = is_equal_approx(float(sp), 1.0)
+		_kc_video_tex.visible = false
+		_kc_fallback_grid.visible = false
+		for pt in _kc_pawns:
+			pt.visible = false
+		_kc_event_badge.visible = true
+		_kc_download_btn.disabled = not has_webm
+		_kc_status_lbl.text = "Partie intégrale enregistrée (%d images à 25 FPS). Télécharge la vidéo Full HD 1920×1080 (.webm) !" % ReplayRecorder.recorded_frame_count
 	elif has_native_frames:
 		_kc_video_tex.visible = true
 		_kc_fallback_grid.visible = false
 		for pt in _kc_pawns:
 			pt.visible = false
 		_kc_event_badge.visible = true
-		_kc_download_btn.disabled = false
-		_kc_status_lbl.text = "Partie enregistrée (%d séquences). Télécharge la vidéo MP4 pour la partager sur tes réseaux sociaux !" % ReplayRecorder.get_native_frame_count()
+		_kc_download_btn.disabled = not has_webm
+		_kc_status_lbl.text = "Partie intégrale enregistrée (%d images). Télécharge la vidéo WebM FHD 25 FPS !" % ReplayRecorder.get_native_frame_count()
 		_update_killcam_visuals()
 	else:
 		_kc_video_tex.visible = false
@@ -917,12 +1003,19 @@ func _open_killcam() -> void:
 		for pt in _kc_pawns:
 			pt.visible = true
 		_kc_event_badge.visible = true
-		_kc_download_btn.disabled = true
+		_kc_download_btn.disabled = not has_webm
 		_kc_status_lbl.text = "Enregistrement vidéo indisponible dans cet environnement (aperçu simulé)."
 		_update_killcam_visuals()
 
 func _close_killcam() -> void:
 	_kc_web_video_mounted = false
+	_kc_native_video_mounted = false
+	for sp in _kc_speed_btns:
+		var sb: Button = _kc_speed_btns[sp]
+		sb.visible = true
+	if _kc_video_player != null:
+		_kc_video_player.stop()
+		_kc_video_player.visible = false
 	_killcam_modal.visible = false
 	ReplayRecorder.unmount_web_video_overlay()
 

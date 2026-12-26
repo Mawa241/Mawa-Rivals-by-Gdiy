@@ -10,7 +10,7 @@ display_name = "Lunettes Anguleuses"
 slot = 3
 mesh_scene = ExtResource("2_mesh")
 exclusive_tags = Array[StringName]([&"eyewear"])
-hide_on_expressions = Array[int]([1])
+hide_on_expressions = Array[int]([1, 2])
 expression_offset_overrides = {
 2: {
 "pos": Vector3(-0.015, -0.022, 0.018),

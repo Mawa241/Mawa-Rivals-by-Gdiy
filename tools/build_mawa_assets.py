@@ -401,32 +401,14 @@ def build_organic_body_with_spikes(mat_skin):
             BODY_CENTER_Z + d.z * BODY_RZ,
         ))
 
-        # Sculpt genuine Pixar facial anatomy into the front ovoid:
-        # 1) Soft recessed eye sockets so eyeballs nest INSIDE the head!
-        # 2) Subtle plump cartoon cheek cushions below outer eyes!
-        # 3) Subtle heroic brow ridge just above sockets!
+        # Smooth continuous Pixar vinyl-satin ovoid front face (ZERO concave panda-eye shadow holes!)
+        # Subtle plump lower cheeks & soft heroic brow volume preserve collectible toy silhouette!
         if d.y < -0.25:
             front_w = max(0.0, (-d.y - 0.25) / 0.75)
-            for ec in (eye_l_c, eye_r_c):
-                dx_e = (base_p.x - ec.x) / 0.106
-                dz_e = (base_p.z - ec.z) / 0.120
-                r2_e = dx_e * dx_e + dz_e * dz_e
-                if r2_e < 1.35:
-                    # Smooth recessed socket basin + delicate puffy eyelid rim right around r=1.0!
-                    recess = math.exp(-r2_e * 2.2) * 0.038
-                    rim_puff = math.exp(-((math.sqrt(r2_e) - 0.96) / 0.24) ** 2) * 0.011
-                    base_p.y += (recess - rim_puff) * front_w
-
-            # Soft adorable Toy Story cheek cushions (below outer eyes)
             for sx in (1.0, -1.0):
                 dx_c = (base_p.x - sx * 0.235) / 0.145
                 dz_c = (base_p.z - 0.905) / 0.105
-                base_p.y -= math.exp(-(dx_c * dx_c + dz_c * dz_c)) * 0.014 * front_w
-
-            # Subtle sculptural brow ridge
-            dx_b = base_p.x / 0.25
-            dz_b = (base_p.z - 1.135) / 0.055
-            base_p.y -= math.exp(-(dx_b * dx_b * 0.65 + dz_b * dz_b)) * 0.012 * front_w
+                base_p.y -= math.exp(-(dx_c * dx_c + dz_c * dz_c)) * 0.011 * front_w
 
         smooth_coords.append(base_p.copy())
 
@@ -527,111 +509,125 @@ def build_leg(side_sign, mat_skin):
 
 
 # ==============================================================================
-# 3. PIXAR MULTI-LAYER EYES (SCLERA + IRIS + PUPIL + CORNEA), TAPERED BROWS & MOUTHS
+# 3. EXACT PIXAR REFERENCE FACIAL RIG (MATCHES ALL 4 OFFICIAL CHARACTER SHEETS!)
+# - Smooth un-dented front face -> ZERO dark socket holes under ^ ^ or > < eyes!
+# - Crisp black-rimmed oval eyes with large glossy pupils & bright catchlights
+# - 3 dedicated sculpted brow sets (Fierce Wedge, Happy Arched ∩∩, Worried / \)
+# - Bold ^ ^ laughing arcs, pinched > < wincing eyes, large D-shaped open laugh,
+#   wide gritted clenched-teeth grimace, and wide trapezoid battle roar!
 # ==============================================================================
 def build_face_parts(mat_sclera, mat_iris, mat_pupil, mat_brow, mat_mouth_dark, mat_tongue, mat_sweat):
     face_objs = {}
 
-    # A. Pixar Multi-Layer Expressive Eyes seated inside the sculpted eye sockets!
+    def conform_to_front_surface(obj, depth_scale=0.010, extra_out=0.012):
+        for v in obj.data.vertices:
+            surf_y = front_body_y(v.co.x, v.co.z, extra_out)
+            v.co.y = surf_y + v.co.y * depth_scale
+
+    # A. Bold Expressive Eyes (Rouge / Vert IDLE & ATTACK) — crisp dark eye rim + pure white oval + intense focused pupil!
     for side, tag in [(1.0, "L"), (-1.0, "R")]:
-        ex = side * 0.122
-        ez = 1.022
-        ey = front_body_y(ex, ez, -0.032)
+        ex = side * 0.120
+        ez = 1.020
 
-        # 1) Sculpted warm ivory Sclera sphere seated snugly inside the recessed eye socket
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=26, ring_count=16, radius=1.0, location=(ex, ey, ez))
-        sclera = bpy.context.active_object
-        sclera.scale = (0.095, 0.068, 0.108)
-        sclera.rotation_euler = (math.radians(-6.0), 0.0, math.radians(-side * 12.0))
-        bpy.ops.object.transform_apply(scale=True, rotation=True)
-        set_smooth(sclera, True)
-        sclera.data.materials.append(mat_sclera)
+        # Curved oval helper flush against smooth ovoid face
+        def make_eye_oval(name, cx, cz, rx, rz, mat, extra_out, flat_top_slope=0.0):
+            bm = bmesh.new()
+            segs = 32
+            cf = bm.verts.new((cx, -1.0, cz))
+            cb = bm.verts.new((cx,  0.4, cz))
+            rf, rb = [], []
+            for i in range(segs):
+                a = (float(i) / float(segs)) * 2.0 * math.pi
+                px = cx + math.cos(a) * rx
+                pz = cz + math.sin(a) * rz
+                if flat_top_slope > 0.0:
+                    # Fierce angled brow cut across top third of eye matching Rouge & Vert reference sheets!
+                    cut_z = cz + rz * 0.50 + (px - cx) * (side * flat_top_slope)
+                    if pz > cut_z:
+                        pz = cut_z
+                rf.append(bm.verts.new((px, -0.75, pz)))
+                rb.append(bm.verts.new((px,  0.45, pz)))
+            for i in range(segs):
+                n = (i + 1) % segs
+                bm.faces.new((cf, rf[i], rf[n]))
+                bm.faces.new((cb, rb[n], rb[i]))
+                bm.faces.new((rf[i], rb[i], rb[n], rf[n]))
+            bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+            m = bpy.data.meshes.new(name)
+            bm.to_mesh(m)
+            bm.free()
+            o = bpy.data.objects.new(name, m)
+            bpy.context.collection.objects.link(o)
+            set_smooth(o, True)
+            conform_to_front_surface(o, depth_scale=0.014, extra_out=extra_out)
+            o.data.materials.append(mat)
+            return o
 
-        # 2) Rich Espresso/Dark-Slate Iris Ring (gives Pixar life & warmth instead of flat black dot!)
-        px = side * 0.114
-        pz = 1.015
-        py = front_body_y(px, pz, 0.022)
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=22, ring_count=14, radius=1.0, location=(px, py, pz))
-        iris = bpy.context.active_object
-        iris.scale = (0.054, 0.024, 0.062)
-        iris.rotation_euler = (math.radians(-6.0), 0.0, math.radians(-side * 12.0))
-        bpy.ops.object.transform_apply(scale=True, rotation=True)
-        set_smooth(iris, True)
-        iris.data.materials.append(mat_iris)
+        # 1) Crisp dark cartoon eye rim outline
+        e_rim = make_eye_oval(f"EyeRim_{tag}", ex, ez, 0.104, 0.118, mat_brow, extra_out=0.009, flat_top_slope=0.38)
+        # 2) Pure bright-white sculpted sclera
+        e_scl = make_eye_oval(f"EyeScl_{tag}", ex, ez, 0.095, 0.109, mat_sclera, extra_out=0.015, flat_top_slope=0.38)
+        # 3) Bold intense dark pupil shifted slightly inward toward nose bridge
+        px = side * 0.104
+        pz = 1.014
+        e_pup = make_eye_oval(f"EyePup_{tag}", px, pz, 0.044, 0.052, mat_pupil, extra_out=0.022, flat_top_slope=0.22)
+        # 4) Crisp glossy white Pixar specular catchlights
+        hl1 = make_eye_oval(f"EyeHL1_{tag}", px - 0.016, pz + 0.022, 0.016, 0.015, mat_sclera, extra_out=0.027)
+        hl2 = make_eye_oval(f"EyeHL2_{tag}", px + 0.014, pz - 0.018, 0.008, 0.008, mat_sclera, extra_out=0.027)
 
-        # 3) Deep Jet-Black Glossy Pupil Center
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=12, radius=1.0, location=(px, py - 0.011, pz))
-        pupil = bpy.context.active_object
-        pupil.scale = (0.037, 0.018, 0.044)
-        pupil.rotation_euler = (math.radians(-6.0), 0.0, math.radians(-side * 12.0))
-        bpy.ops.object.transform_apply(scale=True, rotation=True)
-        set_smooth(pupil, True)
-        pupil.data.materials.append(mat_pupil)
-
-        # 4) Sculpted Dual Specular Catchlights (Pixar signature upper-key + lower-bounce eye sparkle!)
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=0.016, location=(px - 0.016, py - 0.027, pz + 0.022))
-        hl1 = bpy.context.active_object
-        hl1.scale = (1.15, 0.45, 0.92)
-        bpy.ops.object.transform_apply(scale=True)
-        set_smooth(hl1, True)
-        hl1.data.materials.append(mat_sclera)
-
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=10, ring_count=8, radius=0.008, location=(px + 0.016, py - 0.027, pz - 0.018))
-        hl2 = bpy.context.active_object
-        hl2.scale = (1.0, 0.45, 1.0)
-        bpy.ops.object.transform_apply(scale=True)
-        set_smooth(hl2, True)
-        hl2.data.materials.append(mat_sclera)
-
-        eye_grp = join_objects([sclera, iris, pupil, hl1, hl2], f"Face_Eye_{tag}")
+        eye_grp = join_objects([e_rim, e_scl, e_pup, hl1, hl2], f"Face_Eye_{tag}")
         face_objs[eye_grp.name] = eye_grp
 
-    # B. Smooth Swept Happy Laughing Eyes (^ ^ arcs)
+    # B. Bold Joyful Laughing Closed-Eye Arcs (^ ^) — thick crisp upward crescents matching ALL 4 sheets!
     for side, tag in [(1.0, "L"), (-1.0, "R")]:
         pts = []
-        for k in range(17):
-            t = (float(k) / 16.0) * 2.0 - 1.0
-            ax = side * 0.125 + t * 0.084
-            az = 1.012 + (1.0 - t * t) * 0.060
-            ay = front_body_y(ax, az, 0.016)
+        for k in range(21):
+            t = (float(k) / 20.0) * 2.0 - 1.0
+            ax = side * 0.128 + t * 0.094
+            # High joyful crescent arch bowing steeply upward!
+            az = 0.996 + (1.0 - t * t) ** 0.85 * 0.078
+            ay = front_body_y(ax, az, 0.017)
             pts.append(Vector((ax, ay, az)))
-        arc_obj = build_smooth_curve_tube(f"Face_EyeLaugh_{tag}", pts, 0.023, mat_brow, segs=12, taper_ends=0.45)
+        arc_obj = build_smooth_curve_tube(f"Face_EyeLaugh_{tag}", pts, 0.026, mat_brow, segs=12, taper_ends=0.58)
         face_objs[arc_obj.name] = arc_obj
 
-    # C. Smooth Swept Hurt Wincing Eyes
+    # C. Authentic Comic Pinched-Shut Wincing Eyes (> <) — matching Rouge, Vert & Jaune HURT / DAMAGE!
     for side, tag in [(1.0, "L"), (-1.0, "R")]:
-        pts = []
-        for k in range(15):
-            t = (float(k) / 14.0) * 2.0 - 1.0
-            ax = side * 0.125 + t * 0.074
-            az = 1.012 - (1.0 - t * t) * 0.028 + t * (-side * 0.016)
-            ay = front_body_y(ax, az, 0.016)
-            pts.append(Vector((ax, ay, az)))
-        h_obj = build_smooth_curve_tube(f"Face_EyeHurt_{tag}", pts, 0.020, mat_brow, segs=12, taper_ends=0.45)
+        # Inner pinch vertex points toward nose bridge; upper & lower strokes flare outward smoothly!
+        pts_hi = []
+        pts_lo = []
+        for k in range(11):
+            u = float(k) / 10.0  # 0 = inner nose pinch, 1 = outer corner
+            ax = side * (0.068 + u * 0.125)
+            az_hi = 1.018 + (u ** 0.92) * 0.048
+            az_lo = 1.018 - (u ** 0.92) * 0.042
+            pts_hi.append(Vector((ax, front_body_y(ax, az_hi, 0.018), az_hi)))
+            pts_lo.append(Vector((ax, front_body_y(ax, az_lo, 0.018), az_lo)))
+        t_hi = build_smooth_curve_tube(f"EyeHurtHi_{tag}", pts_hi, 0.021, mat_brow, segs=10, taper_ends=0.45)
+        t_lo = build_smooth_curve_tube(f"EyeHurtLo_{tag}", pts_lo, 0.021, mat_brow, segs=10, taper_ends=0.45)
+        h_obj = join_objects([t_hi, t_lo], f"Face_EyeHurt_{tag}")
         face_objs[h_obj.name] = h_obj
 
-    # D. Sculpted Tapered Pixar Eyebrows (bold thick inner bridge, clean arch, softly tapered outer tail!)
+    # D1. Heavy Tapered Fierce Comic Eyebrows (IDLE & ATTACK — slashing cleanly across top of eyes/sunglasses!)
     for side, tag in [(1.0, "L"), (-1.0, "R")]:
-        bx_c = side * 0.128
-        bz_c = 1.132
+        bx_c = side * 0.130
+        bz_c = 1.114
         bm = bmesh.new()
-        steps = 12
+        steps = 14
         rings = []
         for k in range(steps + 1):
-            u = float(k) / float(steps)  # 0 = inner end, 1 = outer tip
-            x = bx_c + side * (-0.088 + u * 0.178)
-            z = bz_c + 0.012 * math.sin(u * math.pi)
-            y = front_body_y(x, z, 0.024)
-            # Bold inner thickness (0.036) tapering sleekly toward outer tip (0.021)
-            hz = 0.035 * (1.0 - u * 0.42)
-            hy = 0.024 * (1.0 - u * 0.30)
+            u = float(k) / float(steps)  # 0 = inner bridge, 1 = outer temple tip
+            x = bx_c + side * (-0.098 + u * 0.205)
+            z = bz_c + 0.010 * math.sin(u * math.pi)
+            y = front_body_y(x, z, 0.028)
+            hz = 0.042 * (1.0 - u * 0.44)
+            hy = 0.024 * (1.0 - u * 0.28)
             ring = []
             for s_i in range(10):
                 ang = (float(s_i) / 10.0) * 2.0 * math.pi
-                # Slightly squared-off superellipse cross-section for crisp Pixar character brows!
                 ca, sa = math.cos(ang), math.sin(ang)
-                ca_s = math.copysign(abs(ca) ** 0.72, ca)
-                sa_s = math.copysign(abs(sa) ** 0.72, sa)
+                ca_s = math.copysign(abs(ca) ** 0.68, ca)
+                sa_s = math.copysign(abs(sa) ** 0.68, sa)
                 ring.append(bm.verts.new((x, y + ca_s * hy, z + sa_s * hz)))
             rings.append(ring)
         for i in range(len(rings) - 1):
@@ -651,39 +647,62 @@ def build_face_parts(mat_sclera, mat_iris, mat_pupil, mat_brow, mat_mouth_dark, 
         brow.data.materials.append(mat_brow)
         face_objs[brow.name] = brow
 
-    # Helper to wrap any sculpted cartoon mouth cleanly onto curved front torso
-    def conform_to_front_surface(obj, depth_scale=0.010, extra_out=0.011):
-        for v in obj.data.vertices:
-            surf_y = front_body_y(v.co.x, v.co.z, extra_out)
-            v.co.y = surf_y + v.co.y * depth_scale
+    # D2. Dedicated Joyful Curved Eyebrows for LAUGH / VICTORY (high expressive happy crescents!)
+    for side, tag in [(1.0, "L"), (-1.0, "R")]:
+        pts = []
+        for k in range(17):
+            t = (float(k) / 16.0) * 2.0 - 1.0
+            ax = side * 0.132 + t * 0.088
+            az = 1.132 + (1.0 - t * t) * 0.044 - t * (side * 0.010)
+            ay = front_body_y(ax, az, 0.022)
+            pts.append(Vector((ax, ay, az)))
+        bl = build_smooth_curve_tube(f"Face_BrowLaugh_{tag}", pts, 0.022, mat_brow, segs=10, taper_ends=0.52)
+        face_objs[bl.name] = bl
 
-    # E1. Smooth Continuous Pixar Smile
-    pts_sm = [Vector((t * 0.108, front_body_y(t * 0.108, 0.862 + (t * t) * 0.036 + max(0.0, t) * 0.014, 0.010), 0.862 + (t * t) * 0.036 + max(0.0, t) * 0.014)) for t in [(float(k) / 18.0) * 2.0 - 1.0 for k in range(19)]]
-    face_objs["Face_Mouth_Smile"] = build_smooth_curve_tube("Face_Mouth_Smile", pts_sm, 0.0115, mat_brow, segs=12, taper_ends=0.45)
+    # D3. Dedicated Worried Pained Eyebrows for HURT / DAMAGE (curved inverted-V / \!)
+    for side, tag in [(1.0, "L"), (-1.0, "R")]:
+        pts = []
+        for k in range(17):
+            u = float(k) / 16.0  # 0 = inner high end, 1 = outer drooping end
+            ax = side * (0.056 + u * 0.165)
+            az = 1.158 - (u ** 1.15) * 0.058 + math.sin(u * math.pi) * 0.014
+            ay = front_body_y(ax, az, 0.024)
+            pts.append(Vector((ax, ay, az)))
+        bh = build_smooth_curve_tube(f"Face_BrowHurt_{tag}", pts, 0.023, mat_brow, segs=10, taper_ends=0.45)
+        face_objs[bh.name] = bh
 
-    # E2. Smooth Continuous Pixar Determined Frown
-    pts_det = [Vector((t * 0.100, front_body_y(t * 0.100, 0.875 - (t * t) * 0.026, 0.010), 0.875 - (t * t) * 0.026)) for t in [(float(k) / 18.0) * 2.0 - 1.0 for k in range(19)]]
-    face_objs["Face_Mouth_Determined"] = build_smooth_curve_tube("Face_Mouth_Determined", pts_det, 0.0125, mat_brow, segs=12, taper_ends=0.45)
+    # E1. Sleek Confident Smirk Smile (BLEU & JAUNE IDLE)
+    pts_sm = []
+    for k in range(21):
+        t = (float(k) / 20.0) * 2.0 - 1.0
+        mx = t * 0.112
+        mz = 0.858 + (t * t) * 0.038 + max(0.0, t) * 0.018
+        pts_sm.append(Vector((mx, front_body_y(mx, mz, 0.012), mz)))
+    face_objs["Face_Mouth_Smile"] = build_smooth_curve_tube("Face_Mouth_Smile", pts_sm, 0.011, mat_brow, segs=10, taper_ends=0.52)
 
-    def make_flat_disc(name, cx, cz, rx, rz, flat_top=None, mat=None, y_layer=0.0):
+    # E2. Crisp Determined Heroic Frown (ROUGE & VERT IDLE)
+    pts_det = []
+    for k in range(21):
+        t = (float(k) / 20.0) * 2.0 - 1.0
+        mx = t * 0.108
+        mz = 0.878 - (t * t) * 0.032
+        pts_det.append(Vector((mx, front_body_y(mx, mz, 0.012), mz)))
+    face_objs["Face_Mouth_Determined"] = build_smooth_curve_tube("Face_Mouth_Determined", pts_det, 0.0125, mat_brow, segs=10, taper_ends=0.48)
+
+    def make_shaped_mouth_plate(name, pt_fn, mat, y_layer=0.0, segs=36):
         bm = bmesh.new()
-        segs = 28
-        center_f = bm.verts.new((cx, -1.0, cz))
-        center_b = bm.verts.new((cx,  0.4, cz))
-        rim_f, rim_b = [], []
-        for i in range(segs):
-            a = (float(i) / float(segs)) * 2.0 * math.pi
-            px = cx + math.cos(a) * rx
-            pz = cz + math.sin(a) * rz
-            if flat_top is not None and pz > flat_top:
-                pz = flat_top
-            rim_f.append(bm.verts.new((px, -0.8, pz)))
-            rim_b.append(bm.verts.new((px,  0.4, pz)))
+        pts_2d = [pt_fn(float(i) / float(segs)) for i in range(segs)]
+        cx = sum(p[0] for p in pts_2d) / float(segs)
+        cz = sum(p[1] for p in pts_2d) / float(segs)
+        cf = bm.verts.new((cx, -0.95, cz))
+        cb = bm.verts.new((cx,  0.40, cz))
+        rf = [bm.verts.new((p[0], -0.78, p[1])) for p in pts_2d]
+        rb = [bm.verts.new((p[0],  0.40, p[1])) for p in pts_2d]
         for i in range(segs):
             n = (i + 1) % segs
-            bm.faces.new((center_f, rim_f[i], rim_f[n]))
-            bm.faces.new((center_b, rim_b[n], rim_b[i]))
-            bm.faces.new((rim_f[i], rim_b[i], rim_b[n], rim_f[n]))
+            bm.faces.new((cf, rf[i], rf[n]))
+            bm.faces.new((cb, rb[n], rb[i]))
+            bm.faces.new((rf[i], rb[i], rb[n], rf[n]))
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
         m = bpy.data.meshes.new(name)
         bm.to_mesh(m)
@@ -691,41 +710,76 @@ def build_face_parts(mat_sclera, mat_iris, mat_pupil, mat_brow, mat_mouth_dark, 
         o = bpy.data.objects.new(name, m)
         bpy.context.collection.objects.link(o)
         set_smooth(o, True)
-        conform_to_front_surface(o, depth_scale=0.010, extra_out=0.011 + y_layer)
+        conform_to_front_surface(o, depth_scale=0.011, extra_out=0.011 + y_layer)
         o.data.materials.append(mat)
         return o
 
-    # E3. Laugh Mouth
-    lz = 0.855
+    # E3. BIG JOYFUL D-SHAPED OPEN LAUGH MOUTH (ALL 4 SHEETS — wide grin, full pure-white upper teeth, crimson interior, big pink tongue!)
+    def laugh_d_pt(u, rx, rz, z_c, top_cut):
+        a = u * 2.0 * math.pi
+        ca, sa = math.cos(a), math.sin(a)
+        px = ca * rx
+        # Smile curve lifts top corners slightly for authentic joyful D-mouth!
+        pz = z_c + sa * rz
+        top_edge = z_c + top_cut + (ca * ca) * 0.018
+        if pz > top_edge:
+            pz = top_edge
+        return (px, pz)
+
+    lz = 0.858
     face_objs["Face_Mouth_Laugh"] = join_objects([
-        make_flat_disc("LOut", 0.0, lz, 0.145, 0.088, flat_top=lz + 0.036, mat=mat_brow, y_layer=0.000),
-        make_flat_disc("LCav", 0.0, lz, 0.132, 0.076, flat_top=lz + 0.028, mat=mat_mouth_dark, y_layer=0.004),
-        make_flat_disc("LTee", 0.0, lz + 0.018, 0.118, 0.026, flat_top=lz + 0.028, mat=mat_sclera, y_layer=0.008),
-        make_flat_disc("LTng", 0.0, lz - 0.044, 0.078, 0.030, flat_top=lz - 0.020, mat=mat_tongue, y_layer=0.008),
+        make_shaped_mouth_plate("LOut", lambda u: laugh_d_pt(u, 0.172, 0.114, lz, 0.036), mat_brow, y_layer=0.000),
+        make_shaped_mouth_plate("LCav", lambda u: laugh_d_pt(u, 0.156, 0.098, lz, 0.025), mat_mouth_dark, y_layer=0.005),
+        make_shaped_mouth_plate("LTee", lambda u: laugh_d_pt(u, 0.150, 0.030, lz + 0.006, 0.025), mat_sclera, y_layer=0.010),
+        make_shaped_mouth_plate("LTng", lambda u: (math.cos(u * 2.0 * math.pi) * 0.106, lz - 0.056 + math.sin(u * 2.0 * math.pi) * 0.040), mat_tongue, y_layer=0.010),
     ], "Face_Mouth_Laugh")
 
-    # E4. Hurt Grimace
-    hz = 0.858
-    pts_hl = [Vector((t * 0.102, front_body_y(t * 0.102, hz, 0.026), hz)) for t in [-1.0, -0.5, 0.0, 0.5, 1.0]]
-    face_objs["Face_Mouth_Hurt"] = join_objects([
-        make_flat_disc("HOut", 0.0, hz, 0.125, 0.048, flat_top=None, mat=mat_brow, y_layer=0.000),
-        make_flat_disc("HTee", 0.0, hz, 0.108, 0.035, flat_top=None, mat=mat_sclera, y_layer=0.005),
-        build_smooth_curve_tube("HLine", pts_hl, 0.0055, mat_brow, segs=8, taper_ends=0.2),
-    ], "Face_Mouth_Hurt")
+    # E4. WIDE CLENCHED-TEETH GRIMACE (ALL 4 SHEETS HURT / DAMAGE — curved bean shape filled with white gritted teeth & tooth lines!)
+    def hurt_bean_pt(u, rx, rz, z_c):
+        a = u * 2.0 * math.pi
+        ca, sa = math.cos(a), math.sin(a)
+        px = ca * rx
+        # Classic clenched-teeth grimace arches slightly UP in center and curves DOWN at corners!
+        arch = -0.020 * (ca * ca) + 0.008 * (1.0 - ca * ca)
+        pz = z_c + sa * rz + arch
+        return (px, pz)
 
-    # E5. Attack Roar
+    hz = 0.854
+    pts_hmid = [Vector((t * 0.132, front_body_y(t * 0.132, hz - 0.020 * (t * t) + 0.006, 0.027), hz - 0.020 * (t * t) + 0.006)) for t in [(float(k) / 14.0) * 2.0 - 1.0 for k in range(15)]]
+    hurt_parts = [
+        make_shaped_mouth_plate("HOut", lambda u: hurt_bean_pt(u, 0.152, 0.062, hz), mat_brow, y_layer=0.000),
+        make_shaped_mouth_plate("HTee", lambda u: hurt_bean_pt(u, 0.136, 0.046, hz), mat_sclera, y_layer=0.006),
+        build_smooth_curve_tube("HMidLine", pts_hmid, 0.0062, mat_brow, segs=8, taper_ends=0.25),
+    ]
+    # 3 crisp subtle vertical clenched-teeth divider lines!
+    for tx in (-0.062, 0.0, 0.062):
+        z_arch = hz - 0.020 * ((tx / 0.136) ** 2) + 0.006
+        vpts = [Vector((tx, front_body_y(tx, z_arch + dv, 0.027), z_arch + dv)) for dv in (-0.036, 0.0, 0.036)]
+        hurt_parts.append(build_smooth_curve_tube(f"HVert_{tx:.2f}", vpts, 0.0046, mat_brow, segs=6, taper_ends=0.30))
+    face_objs["Face_Mouth_Hurt"] = join_objects(hurt_parts, "Face_Mouth_Hurt")
+
+    # E5. HUGE WIDE-OPEN BATTLE ROAR (ALL 4 SHEETS ATTACK / HYPE — shouting trapezoid with upper + lower teeth & pink tongue!)
+    def roar_trap_pt(u, rx, rz, z_c):
+        a = u * 2.0 * math.pi
+        ca, sa = math.cos(a), math.sin(a)
+        # Wider bottom jaw & narrower rounded shouting upper arch!
+        w_mod = 1.0 + 0.16 * max(0.0, -sa) - 0.12 * max(0.0, sa)
+        px = ca * rx * w_mod
+        pz = z_c + sa * rz
+        return (px, pz)
+
     az = 0.848
     face_objs["Face_Mouth_Attack"] = join_objects([
-        make_flat_disc("AOut", 0.0, az, 0.145, 0.106, flat_top=None, mat=mat_brow, y_layer=0.000),
-        make_flat_disc("ACav", 0.0, az, 0.132, 0.094, flat_top=None, mat=mat_mouth_dark, y_layer=0.004),
-        make_flat_disc("ATu",  0.0, az + 0.062, 0.098, 0.022, flat_top=az + 0.078, mat=mat_sclera, y_layer=0.008),
-        make_flat_disc("ATl",  0.0, az - 0.068, 0.088, 0.020, flat_top=None, mat=mat_sclera, y_layer=0.008),
-        make_flat_disc("ATng", 0.0, az - 0.022, 0.075, 0.032, flat_top=None, mat=mat_tongue, y_layer=0.007),
+        make_shaped_mouth_plate("AOut", lambda u: roar_trap_pt(u, 0.148, 0.112, az), mat_brow, y_layer=0.000),
+        make_shaped_mouth_plate("ACav", lambda u: roar_trap_pt(u, 0.132, 0.096, az), mat_mouth_dark, y_layer=0.005),
+        make_shaped_mouth_plate("ATu",  lambda u: (math.cos(u * 2.0 * math.pi) * 0.104, az + 0.072 + math.sin(u * 2.0 * math.pi) * 0.022), mat_sclera, y_layer=0.010),
+        make_shaped_mouth_plate("ATl",  lambda u: (math.cos(u * 2.0 * math.pi) * 0.112, az - 0.074 + math.sin(u * 2.0 * math.pi) * 0.020), mat_sclera, y_layer=0.010),
+        make_shaped_mouth_plate("ATng", lambda u: (math.cos(u * 2.0 * math.pi) * 0.088, az - 0.026 + math.sin(u * 2.0 * math.pi) * 0.036), mat_tongue, y_layer=0.009),
     ], "Face_Mouth_Attack")
 
-    # F. Glossy Sculpted Sweat Drops
+    # F. Glossy Sculpted Sweat Drops (2 flying off upper-right temple + 1 running down cheek, matching ALL 4 sheets!)
     drops = []
-    for dx, dz, sc in [(0.34, 1.32, 1.0), (0.42, 1.24, 0.72), (-0.30, 0.96, 0.56)]:
+    for dx, dz, sc in [(0.34, 1.33, 1.05), (0.43, 1.24, 0.74), (-0.28, 0.96, 0.58)]:
         bpy.ops.mesh.primitive_uv_sphere_add(segments=14, ring_count=10, radius=0.030 * sc, location=(dx, -0.34, dz))
         drp = bpy.context.active_object
         for v in drp.data.vertices:
@@ -2324,13 +2378,13 @@ def build_sneaker_single(side_sign):
 def build_base_character():
     clear_scene()
     mat_skin       = make_mat("Mat_MawaSkin",    "#007BFF", metallic=0.00, roughness=0.50, wire_vcol_ao=True)
-    mat_sclera     = make_mat("Mat_EyeWhite",    "#FAF9F6", metallic=0.00, roughness=0.14)
-    mat_iris       = make_mat("Mat_EyeIris",     "#2B1C16", metallic=0.04, roughness=0.10)
-    mat_pupil      = make_mat("Mat_EyePupil",    "#0A0A0D", metallic=0.05, roughness=0.06)
-    mat_brow       = make_mat("Mat_EyeBlack",    "#141418", metallic=0.00, roughness=0.68)
-    mat_mouth_dark = make_mat("Mat_MouthDark",   "#38070E", metallic=0.00, roughness=0.60)
-    mat_tongue     = make_mat("Mat_MouthTongue", "#E5485C", metallic=0.00, roughness=0.40)
-    mat_sweat      = make_mat("Mat_SweatDrop",   "#6CD4FF", metallic=0.04, roughness=0.08)
+    mat_sclera     = make_mat("Mat_EyeWhite",    "#FFFFFF", metallic=0.00, roughness=0.14)
+    mat_iris       = make_mat("Mat_EyeIris",     "#221612", metallic=0.04, roughness=0.10)
+    mat_pupil      = make_mat("Mat_EyePupil",    "#0A0A0E", metallic=0.04, roughness=0.06)
+    mat_brow       = make_mat("Mat_EyeBlack",    "#141418", metallic=0.00, roughness=0.62)
+    mat_mouth_dark = make_mat("Mat_MouthDark",   "#4D0915", metallic=0.00, roughness=0.55)
+    mat_tongue     = make_mat("Mat_MouthTongue", "#FF5472", metallic=0.00, roughness=0.38)
+    mat_sweat      = make_mat("Mat_SweatDrop",   "#7CE2FF", metallic=0.02, roughness=0.08)
 
     body = build_organic_body_with_spikes(mat_skin)
     arm_l = build_arm_and_3finger_hand(1.0, mat_skin)
@@ -2339,8 +2393,8 @@ def build_base_character():
     leg_r = build_leg(-1.0, mat_skin)
     face_objs = build_face_parts(mat_sclera, mat_iris, mat_pupil, mat_brow, mat_mouth_dark, mat_tongue, mat_sweat)
 
-    # Bake TRUE RAYTRACED 3D BVH AMBIENT OCCLUSION across Body, Arms & Legs (joint crevices, eye sockets, spike roots, finger gaps!)
-    occluders = [body, arm_l, arm_r, leg_l, leg_r, face_objs["Face_Eye_L"], face_objs["Face_Eye_R"]]
+    # Bake TRUE RAYTRACED 3D BVH AO strictly across Body, Arms & Legs (NEVER include eye meshes so skin stays 100% spotless on LAUGH & HURT!)
+    occluders = [body, arm_l, arm_r, leg_l, leg_r]
     bake_bvh_ao(body,  occluders, max_dist=0.34, strength=0.72)
     bake_bvh_ao(arm_l, [body, arm_l], max_dist=0.26, strength=0.68)
     bake_bvh_ao(arm_r, [body, arm_r], max_dist=0.26, strength=0.68)

@@ -218,7 +218,8 @@ func _ready() -> void:
 	dialogue_director.bubble_requested.connect(_on_director_bubble_requested)
 	dialogue_director.bubble_ended.connect(_on_director_bubble_ended)
 	dialogue_director.silent_reaction_requested.connect(_on_director_silent_reaction)
-	TimeOfDaySystem.randomize_for_scene(-1)
+	# Every match ALWAYS starts in bright, crisp Day mode, then naturally transitions toward Sunset & Night!
+	TimeOfDaySystem.set_phase_01(TimeOfDaySystem.PHASE_DAY)
 	_apply_arena_environment()
 	_init_containers()
 	_build_board_3d()
@@ -1254,6 +1255,15 @@ func _build_sky_backdrop_3d() -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = ARENA_WORLD_BLUR_SHADER
 	mat.set_shader_parameter("backdrop_tex", tex)
+	# Bind dedicated pixel-aligned Night Vista painting (bg_<arena>_night.jpg) for genuine Day -> Sunset -> Starlit Night transition!
+	var night_bp: String = str(_active_arena.get("night_backdrop_path", bp.replace(".jpg", "_night.jpg")))
+	if ResourceLoader.exists(night_bp):
+		var night_tex: Texture2D = load(night_bp)
+		if night_tex != null:
+			mat.set_shader_parameter("night_backdrop_tex", night_tex)
+			mat.set_shader_parameter("has_night_tex", 1.0)
+	else:
+		mat.set_shader_parameter("has_night_tex", 0.0)
 	mat.set_shader_parameter("tint_color", _active_arena.get("backdrop_tint", Color(1.0, 1.0, 1.0, 1.0)))
 	mat.set_shader_parameter("blur_radius", float(_active_arena.get("backdrop_blur", 0.0024)))
 	mat.set_shader_parameter("dof_depth_gradient", 0.55)
@@ -4426,9 +4436,9 @@ func _trigger_match_end() -> void:
 	if not is_inside_tree():
 		return
 	ReplayRecorder.stop_recording()
-	await get_tree().create_timer(0.45).timeout
+	await get_tree().create_timer(0.35).timeout
 	if is_inside_tree():
-		get_tree().change_scene_to_file("res://scenes/VictoryScreen.tscn")
+		SceneTransition.transition_to("res://scenes/VictoryScreen.tscn")
 
 # ==============================================================================
 # 3D VISUALS: WALLS, GIFTS, TRAPS, HIGHLIGHTS, VFX
@@ -7015,7 +7025,7 @@ func _build_pause_menu() -> void:
 		if OnlineMultiplayer != null and OnlineMultiplayer.is_in_room:
 			OnlineMultiplayer.leave_room("Abandon")
 		get_tree().paused = false
-		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
+		SceneTransition.transition_to("res://scenes/MainMenu.tscn")
 	)
 	q_btns.add_child(abandon_btn)
 

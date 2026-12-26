@@ -3284,9 +3284,9 @@ func _start_loading_to_arena(mode_title: String) -> void:
 		if not is_inside_tree():
 			return
 
-	await get_tree().create_timer(0.16).timeout
+	await get_tree().create_timer(0.14).timeout
 	if is_inside_tree():
-		get_tree().change_scene_to_file("res://scenes/GameArena.tscn")
+		SceneTransition.transition_to("res://scenes/GameArena.tscn")
 
 # ==============================================================================
 # 3. MON PROFIL / COMPOSE TON STYLE (+ HISTORIQUE DES PARTIES)
