@@ -23,6 +23,7 @@ var _notif_turn_btn: Button
 var _notif_rew_btn: Button
 var _cb_btn: Button
 var _large_txt_btn: Button
+var _fullscreen_btn: Button
 var _fx_qual_btn: Button
 var _gpu_diag_lbl: Label
 var _audio_hdr: Label
@@ -250,6 +251,11 @@ func _build() -> void:
 		GameState.app_settings["large_text"] = not bool(GameState.app_settings.get("large_text", false))
 		_sync_from_state()
 	)
+	if PlatformService != null and PlatformService.can_toggle_fullscreen():
+		_fullscreen_btn = _add_toggle_row(rv, "Plein écran (F11)", func():
+			PlatformService.toggle_fullscreen()
+			_sync_from_state()
+		)
 	_fx_qual_btn = _add_toggle_row(rv, "Graphismes & GPU", func():
 		var cur_q := GraphicsQualityManager.normalize_quality(str(GameState.app_settings.get("fx_quality", "medium")))
 		var nxt_q := "medium" if cur_q == "high" else ("low" if cur_q == "medium" else "high")
@@ -485,6 +491,8 @@ func _sync_from_state() -> void:
 	UITheme.style_toggle_button(_notif_rew_btn, bool(GameState.app_settings.get("notif_rewards", true)), "ON", "OFF", 13)
 	UITheme.style_toggle_button(_cb_btn, bool(GameState.app_settings.get("colorblind_mode", false)), "ON", "OFF", 13)
 	UITheme.style_toggle_button(_large_txt_btn, bool(GameState.app_settings.get("large_text", false)), "ON", "OFF", 13)
+	if _fullscreen_btn != null and PlatformService != null:
+		UITheme.style_toggle_button(_fullscreen_btn, PlatformService.is_fullscreen(), "ON", "OFF", 13)
 	if _fx_qual_btn != null:
 		var fq := GraphicsQualityManager.normalize_quality(str(GameState.app_settings.get("fx_quality", "medium")))
 		_fx_qual_btn.text = GraphicsQualityManager.get_label(fq)

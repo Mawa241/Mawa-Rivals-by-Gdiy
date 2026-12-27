@@ -11,6 +11,7 @@ config/features=PackedStringArray("4.5", "Forward Plus")
 
 PillowfortGamepad="*res://pillowfort/gamepad.gd"
 PillowfortStorage="*res://pillowfort/storage.gd"
+PlatformService="*res://scripts/systems/PlatformService.gd"
 GpuDiagnostics="*res://scripts/systems/GpuDiagnostics.gd"
 GameState="*res://scripts/GameState.gd"
 AudioManager="*res://scripts/AudioManager.gd"

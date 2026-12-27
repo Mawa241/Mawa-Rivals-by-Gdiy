@@ -2280,6 +2280,9 @@ func trigger_haptic(duration_ms: int = 24) -> void:
 		return
 	if DisplayServer.get_name() == "headless":
 		return
+	if PlatformService != null:
+		PlatformService.trigger_haptic("light", duration_ms)
+		return
 	Input.vibrate_handheld(clampi(duration_ms, 8, 120))
 
 func get_active_missions() -> Array[Dictionary]:

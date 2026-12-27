@@ -17,9 +17,12 @@ supabase/.branches/
 POUSSER_GITHUB.bat
 
 # --- 2. GODOT 4 CACHES, IMPORTS LOCAUX & EXPORTS / BUILDS ---
+# Note: export_presets.cfg (sans secrets) est versionné pour les builds CI/CD multi-plateformes ;
+# export_credentials.cfg (signatures/keystores) reste strictement ignoré.
 .godot/
 .import/
-export_presets.cfg
+export_credentials.cfg
+build/
 exports/
 builds/
 dist/
