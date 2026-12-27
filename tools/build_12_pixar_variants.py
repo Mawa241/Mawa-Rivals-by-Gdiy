@@ -122,19 +122,19 @@ PIXAR_12 = {
         },
     },
     "fjord_boreal": {
-        "src": "chateau_royal",
-        # Lush green hills -> frost-dusted silver-emerald Nordic pines & glacial fjord!
+        "src": "royaume_glace",
+        # Arctic blue glacier -> crisp frost-white cliffs, sapphire-emerald Nordic fjord water & violet-green aurora!
         "hue_remaps": [
-            (0.28, 0.14, 0.48, 0.72, 0.88),
-            (0.11, 0.10, 0.56, 0.42, 0.95),
+            (0.56, 0.12, 0.49, 1.15, 0.98),
+            (0.75, 0.14, 0.44, 1.25, 1.04),
         ],
-        "rgb_tint": [0.88, 0.96, 1.08],
-        "day_glows": [(0.50, 0.10, 0.42, 0.16, (0.38, 0.94, 0.88), 0.18)],
+        "rgb_tint": [0.94, 1.02, 1.02],
+        "day_glows": [(0.50, 0.08, 0.42, 0.16, (0.28, 0.96, 0.78), 0.24)],
         "night": {
-            "seed": 922, "sky_cut": 0.32, "sky_lum_thr": 0.56,
+            "seed": 922, "sky_cut": 0.26, "sky_lum_thr": 0.56,
             "moon_pos": (0.24, 0.12), "moon_r": 0.034, "crescent": False, "aurora": True,
-            "moon_tint": [0.24, 0.38, 0.68], "lamp_col": [1.0, 0.78, 0.30],
-            "glows": [(0.36, 0.36, 0.18, 0.14, (1.0, 0.72, 0.24), 0.36), (0.50, 0.14, 0.35, 0.14, (0.20, 0.96, 0.76), 0.24)],
+            "moon_tint": [0.18, 0.42, 0.60], "lamp_col": [0.32, 0.98, 0.78],
+            "glows": [(0.50, 0.12, 0.40, 0.16, (0.18, 0.98, 0.74), 0.34), (0.16, 0.62, 0.14, 0.14, (0.34, 0.94, 0.88), 0.26)],
         },
     },
     "colonie_mars": {

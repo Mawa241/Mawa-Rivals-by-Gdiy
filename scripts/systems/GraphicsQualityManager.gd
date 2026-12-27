@@ -133,8 +133,10 @@ static func apply_to_subviewport(svp: SubViewport, base_size_px: int, quality_id
 	if svp == null:
 		return
 	var prof := get_profile(quality_id)
-	var scaled := clampi(int(roundf(float(base_size_px) * float(prof["preview_scale"]))), 72, 640)
-	svp.size = Vector2i(scaled, scaled)
+	var parent_c := svp.get_parent() as SubViewportContainer
+	if parent_c == null or not parent_c.stretch:
+		var scaled := clampi(int(roundf(float(base_size_px) * float(prof["preview_scale"]))), 72, 640)
+		svp.size = Vector2i(scaled, scaled)
 	svp.msaa_3d = int(prof["preview_msaa"]) as Viewport.MSAA
 	svp.use_taa = false
 
