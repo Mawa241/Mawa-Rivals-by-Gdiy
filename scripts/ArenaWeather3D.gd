@@ -155,9 +155,41 @@ func setup(arena_id: String, corner_lights: Array[OmniLight3D] = [], _rim_glow_m
 		"grande_muraille", "paris_eiffel":
 			_spawn_swarm("leaf", _scaled(26, pmult), "leaf", [Color(0.98, 0.74, 0.24, 0.88), Color(0.90, 0.42, 0.18, 0.84), Color(0.96, 0.58, 0.20, 0.86)], 0.16, 0.32, false, false)
 			_spawn_swarm("bokeh", _scaled(14, pmult), "firefly", [Color(1.0, 0.84, 0.42, 0.84), Color(1.0, 0.70, 0.32, 0.78)], 0.16, 0.30, true, true, true)
-		"cite_steampunk":
-			_spawn_swarm("ember", _scaled(22, pmult), "ember", [Color(1.0, 0.80, 0.30, 0.90), Color(1.0, 0.56, 0.18, 0.86)], 0.14, 0.28, true, true)
-			_spawn_swarm("steam", _scaled(18, pmult), "rise_sway", [Color(0.92, 0.90, 0.86, 0.36), Color(0.78, 0.84, 0.94, 0.30)], 0.46, 0.86, false, true)
+		"cite_steampunk", "laboratoire_alchimie":
+			_spawn_swarm("ember", _scaled(22, pmult), "ember", [Color(1.0, 0.80, 0.30, 0.90), Color(0.46, 0.98, 0.62, 0.84)], 0.14, 0.28, true, true)
+			_spawn_swarm("steam", _scaled(18, pmult), "rise_sway", [Color(0.86, 0.94, 0.90, 0.36), Color(0.68, 0.88, 0.96, 0.30)], 0.46, 0.86, false, true)
+		"atlantis_abysses", "cite_emeraude", "atoll_corail", "lagon_pirates":
+			_spawn_swarm("bokeh", _scaled(28, pmult), "rise_sway", [Color(0.56, 0.96, 1.0, 0.78), Color(0.32, 0.98, 0.84, 0.72), Color(0.92, 0.99, 1.0, 0.66)], 0.12, 0.28, true, true)
+			_spawn_swarm("star", _scaled(14, pmult), "firefly", [Color(0.44, 0.98, 0.96, 0.86), Color(1.0, 0.94, 0.68, 0.80)], 0.14, 0.26, true, true, true)
+		"base_lunaire", "colonie_mars":
+			_spawn_swarm("star", _scaled(26, pmult), "cosmic_orbit", [Color(0.88, 0.96, 1.0, 0.88), Color(0.46, 0.90, 1.0, 0.82), Color(1.0, 0.82, 0.62, 0.76)], 0.14, 0.28, true, true)
+			_spawn_swarm("bokeh", _scaled(14, pmult), "rise_sway", [Color(0.84, 0.86, 0.94, 0.46), Color(0.96, 0.68, 0.52, 0.44)], 0.16, 0.30, false, true)
+			_build_shooting_stars(_scaled(2, pmult))
+		"vaisseau_amiral", "station_supernova", "archive_astrale":
+			_spawn_swarm("star", _scaled(32, pmult), "cosmic_orbit", [Color(0.36, 0.92, 1.0, 0.92), Color(0.94, 0.56, 1.0, 0.88), Color(1.0, 0.94, 0.72, 0.88)], 0.14, 0.32, true, true)
+			_spawn_swarm("bokeh", _scaled(14, pmult), "firefly", [Color(0.28, 0.90, 1.0, 0.76), Color(0.96, 0.48, 0.92, 0.74)], 0.18, 0.34, true, true)
+			_build_shooting_stars(_scaled(3, pmult))
+		"grotte_cristal", "grotte_magma":
+			_spawn_swarm("star", _scaled(26, pmult), "firefly", [Color(0.76, 0.54, 1.0, 0.90), Color(0.36, 0.96, 1.0, 0.88), Color(1.0, 0.64, 0.30, 0.86)], 0.14, 0.30, true, true)
+			_spawn_swarm("ember", _scaled(18, pmult), "ember", [Color(1.0, 0.68, 0.24, 0.86), Color(0.88, 0.42, 1.0, 0.82)], 0.12, 0.26, true, true)
+		"table_festin", "patisserie_royale", "bibliotheque_magique", "chateau_royal":
+			_spawn_swarm("bokeh", _scaled(24, pmult), "rise_sway", [Color(1.0, 0.90, 0.58, 0.76), Color(1.0, 0.78, 0.84, 0.70), Color(1.0, 0.96, 0.78, 0.68)], 0.12, 0.26, true, true)
+			_spawn_swarm("star", _scaled(14, pmult), "firefly", [Color(1.0, 0.88, 0.42, 0.88), Color(0.96, 0.74, 1.0, 0.82)], 0.14, 0.28, true, true, true)
+		"venise_canaux", "venise_carnaval", "olympe_soleil":
+			_spawn_swarm("bokeh", _scaled(26, pmult), "rise_sway", [Color(1.0, 0.90, 0.56, 0.76), Color(0.72, 0.94, 1.0, 0.68), Color(1.0, 0.78, 0.44, 0.72)], 0.14, 0.28, true, true)
+			_spawn_swarm("star", _scaled(14, pmult), "firefly", [Color(1.0, 0.86, 0.38, 0.88), Color(1.0, 0.66, 0.42, 0.82)], 0.14, 0.28, true, true, true)
+		"savane_soleil", "canyon_rubis":
+			_spawn_swarm("bokeh", _scaled(26, pmult), "rise_sway", [Color(1.0, 0.84, 0.44, 0.74), Color(1.0, 0.66, 0.34, 0.66)], 0.14, 0.28, true, true)
+			_spawn_swarm("leaf", _scaled(14, pmult), "leaf", [Color(0.96, 0.78, 0.30, 0.80), Color(0.88, 0.52, 0.24, 0.78)], 0.14, 0.26, false, false)
+		"temple_maya":
+			_spawn_swarm("leaf", _scaled(20, pmult), "leaf", [Color(0.36, 0.86, 0.42, 0.84), Color(0.86, 0.82, 0.26, 0.82)], 0.16, 0.32, false, false)
+			_spawn_swarm("bokeh", _scaled(22, pmult), "firefly", [Color(0.94, 1.0, 0.42, 0.88), Color(0.42, 0.96, 0.68, 0.84)], 0.14, 0.28, true, true)
+		"sanctuaire_automne":
+			_spawn_swarm("leaf", _scaled(34, pmult), "leaf", [Color(1.0, 0.54, 0.16, 0.92), Color(0.94, 0.28, 0.14, 0.88), Color(1.0, 0.78, 0.22, 0.88)], 0.18, 0.34, false, false)
+			_spawn_swarm("bokeh", _scaled(14, pmult), "firefly", [Color(1.0, 0.82, 0.36, 0.84), Color(1.0, 0.62, 0.24, 0.80)], 0.16, 0.30, true, true, true)
+		"fjord_boreal":
+			_spawn_swarm("snowflake", _scaled(34, pmult), "snow", [Color(0.92, 0.99, 1.0, 0.88), Color(0.68, 0.98, 0.90, 0.82)], 0.14, 0.30, false, false)
+			_spawn_swarm("star", _scaled(18, pmult), "firefly", [Color(0.32, 0.98, 0.78, 0.90), Color(0.56, 0.88, 1.0, 0.86)], 0.16, 0.32, true, true, true)
 		_:
 			_spawn_swarm("bokeh", _scaled(22, pmult), "rise_sway", [Color(1.0, 0.92, 0.64, 0.68)], 0.14, 0.28, true, true)
 

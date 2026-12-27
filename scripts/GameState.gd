@@ -300,7 +300,7 @@ const POWERS: Dictionary = {
 		"id": "dynamite",
 		"name": "Dynamite",
 		"short_name": "Dynamite",
-		"desc": "Explose une case : détruit les murs autour et repousse tout rival proche !",
+		"desc": "Explose une case : détruit les murs autour et fait reculer tout rival touché de 3 cases !",
 		"icon": "res://assets/ui/icon_dynamite.png",
 		"target": "tile",
 		"color": Color(1.0, 0.28, 0.16),
@@ -318,10 +318,46 @@ const POWERS: Dictionary = {
 		"id": "blackhole",
 		"name": "Trou Noir",
 		"short_name": "Trou Noir",
-		"desc": "Piège une case : aspire le prochain rival jusqu'à 5 cases vers son camp de départ !",
+		"desc": "Piège une case : tomber dans ce trou renvoie immédiatement le rival à sa case départ !",
 		"icon": "res://assets/ui/icon_blackhole.png",
 		"target": "tile",
 		"color": Color(0.78, 0.26, 1.0),
+	},
+	"hole": {
+		"id": "hole",
+		"name": "Piège Trou",
+		"short_name": "Trou",
+		"desc": "Creuse un trou piégé (même sous un cadeau) : quiconque y tombe retourne à sa case départ !",
+		"icon": "res://assets/ui/icon_hole.png",
+		"target": "tile",
+		"color": Color(0.54, 0.28, 0.86),
+	},
+	"snowball": {
+		"id": "snowball",
+		"name": "Boule de Neige",
+		"short_name": "Givre",
+		"desc": "Fige un rival ciblé dans la glace : il rate son prochain tour pendant que tu avances !",
+		"icon": "res://assets/ui/icon_snowball.png",
+		"target": "rival",
+		"color": Color(0.42, 0.90, 1.0),
+	},
+	"pistol": {
+		"id": "pistol",
+		"name": "Pistolet Choc",
+		"short_name": "Pistolet",
+		"desc": "Tire sur un rival ciblé et le fait reculer net de 3 cases en arrière !",
+		"icon": "res://assets/ui/icon_pistol.png",
+		"target": "rival",
+		"color": Color(1.0, 0.42, 0.20),
+	},
+	"teleport": {
+		"id": "teleport",
+		"name": "Téléportation",
+		"short_name": "Téléport",
+		"desc": "Téléporte-toi librement jusqu'à 3 cases max (gauche, droite, haut ou bas), même par-dessus les murs !",
+		"icon": "res://assets/ui/icon_teleport.png",
+		"target": "teleport",
+		"color": Color(0.26, 0.96, 0.86),
 	},
 	"swap": {
 		"id": "swap",
@@ -361,12 +397,15 @@ const POWERS: Dictionary = {
 	},
 }
 
-# Weight action-packed powers nicely (all 8 Mystery Powers!)
+# Weight action-packed powers nicely (all 12 Mystery Powers & Weapons!)
 const POWER_KEYS: Array[String] = [
-	"hammer", "hammer",
+	"snowball", "snowball",
+	"pistol", "pistol",
+	"teleport", "teleport",
+	"hole", "hole",
 	"dynamite", "dynamite",
 	"turret", "turret",
-	"laser_wall", "laser_wall",
+	"laser_wall", "hammer",
 	"banana", "blackhole", "swap", "ninja"
 ]
 

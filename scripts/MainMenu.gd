@@ -1746,15 +1746,15 @@ func _build_create_salon_view() -> Control:
 	pmv.add_child(arena_hdr_row)
 
 	var arena_lbl := Label.new()
-	arena_lbl.text = "Arène de combat"
+	arena_lbl.text = "Arène de combat (%d mondes)" % ArenaCatalog.get_all_arenas().size()
 	arena_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UITheme.apply_label_style(arena_lbl, 14, Color(1.0, 0.90, 0.36), true, 3)
 	arena_hdr_row.add_child(arena_lbl)
 
 	_salon_arena_btns.clear()
 	var rand_arena_btn := Button.new()
-	rand_arena_btn.text = "🎲 Aléatoire"
-	rand_arena_btn.custom_minimum_size = Vector2(142, 44)
+	rand_arena_btn.text = "🎲 Auto (40)"
+	rand_arena_btn.custom_minimum_size = Vector2(150, 44)
 	rand_arena_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		GameState.set_selected_arena(ArenaCatalog.RANDOM_ID)
@@ -1766,12 +1766,12 @@ func _build_create_salon_view() -> Control:
 
 	var arena_scroll := ScrollContainer.new()
 	arena_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	arena_scroll.custom_minimum_size = Vector2(0, 138)
+	arena_scroll.custom_minimum_size = Vector2(0, 158)
 	arena_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	pmv.add_child(arena_scroll)
 
 	var arena_grid := GridContainer.new()
-	arena_grid.columns = 4
+	arena_grid.columns = 5
 	arena_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	arena_grid.add_theme_constant_override("h_separation", 6)
 	arena_grid.add_theme_constant_override("v_separation", 6)
@@ -3896,8 +3896,8 @@ func _build_play_mode_modal() -> void:
 
 	_play_mode_arena_btns.clear()
 	var rand_ab := Button.new()
-	rand_ab.text = "🎲 Aléatoire"
-	rand_ab.custom_minimum_size = Vector2(126, 44)
+	rand_ab.text = "🎲 Auto (%d)" % ArenaCatalog.get_all_arenas().size()
+	rand_ab.custom_minimum_size = Vector2(142, 44)
 	rand_ab.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		GameState.set_selected_arena(ArenaCatalog.RANDOM_ID)
@@ -3908,12 +3908,12 @@ func _build_play_mode_modal() -> void:
 
 	var a_scroll := ScrollContainer.new()
 	a_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	a_scroll.custom_minimum_size = Vector2(0, 126)
+	a_scroll.custom_minimum_size = Vector2(0, 120)
 	a_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	arena_v.add_child(a_scroll)
 
 	var a_grid := GridContainer.new()
-	a_grid.columns = 4
+	a_grid.columns = 5
 	a_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	a_grid.add_theme_constant_override("h_separation", 6)
 	a_grid.add_theme_constant_override("v_separation", 6)

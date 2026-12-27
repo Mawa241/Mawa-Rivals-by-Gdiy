@@ -352,34 +352,122 @@ const CONTEXTUAL_LINES: Dictionary = {
 	},
 	"black_hole": {
 		"victim": {
-			"cool":      ["Trou Noir ?!", "Case départ ?!", "Non, mon avance !"],
-			"fiery":     ["TROU NOIR ?! NON !", "RETOUR DÉPART ?!", "SORCELLERIE !"],
-			"sneaky":    ["Aspiré… non…", "Tout à refaire…", "Vortex maudit…"],
-			"clown":     ["ASPIRÉ !! Où suis-je ?", "Tout tourne !", "Retour début ?!"],
-			"grumpy":    ["Grrr… Trou Noir.", "Retour au début…", "Quelle purge."],
-			"bubbly":    ["Wouaaah, aspirée !", "Non, au départ !", "Tout tourne !"],
-			"gentleman": ["Aspiré au départ !", "Quel vortex !", "Coup terrible."],
-			"diva":      ["Mon avance aspirée !", "Horrible Trou Noir !", "Injuste !"],
+			"cool":      ["Trou Noir ?! Retour départ !", "Tout à refaire, sérieux ?!", "Laissez-moi gagner !"],
+			"fiery":     ["UN TROU ?! RETOUR DÉPART !", "C'EST DE LA TRICHE !", "LAISSEZ-MOI GAGNER !!"],
+			"sneaky":    ["Aspiré jusqu'au départ…", "Tout mon plan à l'eau…", "Qui a creusé ça ?!"],
+			"clown":     ["ASPIRÉ !! Coucou la case départ !", "Aïe, retour à zéro !", "Laissez-moi gagner !"],
+			"grumpy":    ["Retour au début… pfff.", "Qui a mis ce trou ?!", "Laissez-moi gagner…"],
+			"bubbly":    ["Wouaaah, case départ !", "Oh non, le trou !", "Laissez-moi gagner !"],
+			"gentleman": ["Case départ… quel affront !", "Un trou sur ma route ?!", "Tout recommencer…"],
+			"diva":      ["Case départ ?! Scandale !", "Mon avance envolée !", "Laissez-moi gagner !"],
 		},
 		"actor": {
-			"cool":      ["Bon voyage !", "Direction départ !", "Aspiré net."],
-			"fiery":     ["RETOUR DÉPART !", "ÉJECTÉ ! HAHA !", "DISPARAIS !"],
-			"sneaky":    ["Avalé par le vide…", "Bon retour, héhé.", "Vortex parfait."],
-			"clown":     ["ZOUUUP ! Aspiré !", "Coucou le départ !", "Chomp chomp !"],
-			"grumpy":    ["Retour au début.", "Bien aspiré.", "Hors de ma vue."],
-			"bubbly":    ["Bon voyage, hihi !", "Zoup, au départ !", "Bye bye !"],
-			"gentleman": ["Retour à la case 0.", "Vortex magistral.", "Adieu l'avance."],
-			"diva":      ["Direction le fond !", "Adieu, rival !", "Trou Noir parfait !"],
+			"cool":      ["Tu avances ou tu recules ?", "C'est montéééééé...!!!", "Direction case départ !"],
+			"fiery":     ["TU AVANCES OU TU RECULES ?", "C'EST MONTÉÉÉÉÉÉ...!!!", "RETOUR À LA CASE ZÉRO !"],
+			"sneaky":    ["Tu avances ou tu recules ?", "C'est montéééééé...!!!", "Bon voyage au départ !"],
+			"clown":     ["Tu avances ou tu recules ?", "C'est montéééééé...!!!", "ZOUUUP ! Case départ !"],
+			"grumpy":    ["Tu avances ou tu recules ?", "Retour au début. Suivant.", "C'est montéééééé...!!!"],
+			"bubbly":    ["Tu avances ou tu recules ?", "C'est montéééééé...!!!", "Coucou le départ, hihi !"],
+			"gentleman": ["Tu avances ou tu recules ?", "Case départ, très cher !", "C'est montéééééé...!!!"],
+			"diva":      ["Tu avances ou tu recules ?", "C'est montéééééé...!!!", "Adieu, rival !"],
 		},
 		"observer": {
-			"cool":      ["Ouf, aspiré !", "Direction départ !", "Dur le Trou Noir."],
-			"fiery":     ["HAHAHA ! ASPIRÉ !", "AU DÉPART !", "BIEN FAIT !"],
-			"sneaky":    ["Quelle chute…", "Trou Noir brutal.", "Tant mieux…"],
-			"clown":     ["ZOUUUP ! Disparu !", "HAHAHA, au début !", "Waaah le trou !"],
-			"grumpy":    ["Un rival de moins.", "Bien fait.", "Retour départ."],
-			"bubbly":    ["Oh la vache !", "Aspiré tout cru !", "Oups, au début !"],
-			"gentleman": ["Quel retournement !", "Vortex implacable.", "Impressionnant."],
-			"diva":      ["Quel drama !", "Adieu son avance !", "Brutal !"],
+			"cool":      ["Tu avances ou tu recules ?", "C'est montéééééé...!!!", "Retour à zéro, haha !"],
+			"fiery":     ["TU AVANCES OU TU RECULES ?", "HAHAHA ! CASE DÉPART !", "C'EST MONTÉÉÉÉÉÉ...!!!"],
+			"sneaky":    ["Tu avances ou tu recules ?", "C'est montéééééé...!!!", "Magnifique plongeon !"],
+			"clown":     ["Tu avances ou tu recules ?", "C'est montéééééé...!!!", "MDR, tout au début !"],
+			"grumpy":    ["Tu avances ou tu recules ?", "Un rival de moins.", "Bien fait."],
+			"bubbly":    ["Tu avances ou tu recules ?", "C'est montéééééé...!!!", "Oups, retour départ !"],
+			"gentleman": ["Tu avances ou tu recules ?", "Quel retournement !", "C'est montéééééé...!!!"],
+			"diva":      ["Tu avances ou tu recules ?", "C'est montéééééé...!!!", "Trop drôle !"],
+		},
+	},
+	"snowball_hit": {
+		"actor": {
+			"cool":      ["Glaçon express !", "T'as froid ? C'est montéééééé...!!!", "Reste figé 1 tour !"],
+			"fiery":     ["CONGELÉ ! HAHA !", "BOULE DE NEIGE EN PLEIN NEZ !", "C'EST MONTÉÉÉÉÉÉ...!!!"],
+			"sneaky":    ["Un petit tour au frigo…", "Figé net, héhé !", "Profite de la glace !"],
+			"clown":     ["Brrr ! Bonhomme de neige !", "Tu passes ton tour, haha !", "C'est montéééééé...!!!"],
+			"grumpy":    ["Reste gelé.", "Ça te calme 1 tour.", "Bien visé."],
+			"bubbly":    ["Coucou la boule de neige !", "Glaçon surprise, hihi !", "C'est montéééééé...!!!"],
+			"gentleman": ["Un peu de fraîcheur !", "Gelé pour un tour.", "Tir glacé parfait !"],
+			"diva":      ["Glaçon VIP !", "Freeze, darling !", "C'est montéééééé...!!!"],
+		},
+		"victim": {
+			"cool":      ["Brrr ! Congelé 1 tour ?!", "Je sens plus mes baskets !", "Laissez-moi gagner !"],
+			"fiery":     ["DÉGÈLE-MOI TOUT DE SUITE !", "QUI A LANCÉ ÇA ?!", "LAISSEZ-MOI GAGNER !!"],
+			"sneaky":    ["Glaçon… tu vas payer !", "1 tour perdu… grrr.", "Ma vengeance sera glaciale."],
+			"clown":     ["Brrr ! J'ai le nez gelé !", "Je suis un esquimau !", "Laissez-moi gagner !"],
+			"grumpy":    ["Pfff… congelé.", "Super, je regarde passer.", "Grrr, il fait froid."],
+			"bubbly":    ["Brrr, ça caille !", "Pas juste, je suis gelée !", "Laissez-moi gagner !"],
+			"gentleman": ["Quelle fraîcheur brutale !", "Gelé sur place !", "Peu fair-play !"],
+			"diva":      ["Un glaçon sur MOI ?!", "Scandale polaire !", "Laissez-moi gagner !"],
+		},
+		"observer": {
+			"cool":      ["Joli glaçon !", "C'est montéééééé...!!!", "Un tour au frigo !"],
+			"fiery":     ["HAHAHA ! CONGELÉ !", "C'EST MONTÉÉÉÉÉÉ...!!!", "BIEN VISÉ !"],
+			"sneaky":    ["Parfait, 1 tour de gagné.", "Quel beau glaçon…", "C'est montéééééé...!!!"],
+			"clown":     ["MDR le bonhomme de neige !", "Brrr haha !", "C'est montéééééé...!!!"],
+			"grumpy":    ["Bien fait, reste gelé.", "Un rival bloqué.", "Pas mal."],
+			"bubbly":    ["Hihi, tout glacé !", "C'est montéééééé...!!!", "Trop drôle !"],
+			"gentleman": ["Tir de précision !", "Un tour d'arrêt !", "Magnifique."],
+			"diva":      ["Tellement froid !", "C'est montéééééé...!!!", "Bravo le tir !"],
+		},
+	},
+	"pistol_hit": {
+		"actor": {
+			"cool":      ["PAN ! -3 cases direct !", "Tu avances ou tu recules ?", "C'est montéééééé...!!!"],
+			"fiery":     ["RECULE DE 3 CASES !", "PAN ! DANS LE MILLE !", "C'EST MONTÉÉÉÉÉÉ...!!!"],
+			"sneaky":    ["Tir précis : -3 cases !", "Tu avances ou tu recules ?", "C'est montéééééé...!!!"],
+			"clown":     ["PIOU PIOU ! -3 cases !", "Tu avances ou tu recules ?", "C'est montéééééé...!!!"],
+			"grumpy":    ["Recule de 3 cases.", "Tu avances ou tu recules ?", "Hors de ma route."],
+			"bubbly":    ["Piou ! Recule de 3 cases !", "C'est montéééééé...!!!", "Tu avances ou tu recules ?"],
+			"gentleman": ["Tir chirurgical : -3c !", "Tu avances ou tu recules ?", "C'est montéééééé...!!!"],
+			"diva":      ["PAN ! Recule, merci !", "C'est montéééééé...!!!", "Tu avances ou tu recules ?"],
+		},
+		"victim": {
+			"cool":      ["3 cases arrière ?!", "Hé ! Qui m'a tiré dessus ?!", "Laissez-moi gagner !"],
+			"fiery":     ["UN PISTOLET ?! -3 CASES !", "TU VAS LE REGRETTER !", "LAISSEZ-MOI GAGNER !!"],
+			"sneaky":    ["-3 cases… tu paieras cher !", "Coup bas ce pistolet !", "Je retiens ton nom…"],
+			"clown":     ["Aïe ! J'ai volé 3 cases !", "Qui a un pistolet ?!", "Laissez-moi gagner !"],
+			"grumpy":    ["-3 cases… pfff.", "Toujours sur moi !", "Laissez-moi gagner…"],
+			"bubbly":    ["Wouah, -3 cases !", "Pas le pistolet !", "Laissez-moi gagner !"],
+			"gentleman": ["Un tir en plein vol ?!", "-3 cases… brutal !", "Je riposterai !"],
+			"diva":      ["Tirer sur une star ?!", "-3 cases ?! Scandale !", "Laissez-moi gagner !"],
+		},
+	},
+	"teleport_used": {
+		"actor": {
+			"cool":      ["Téléportation ! C'est montéééééé...!!!", "Ciao vos murs !", "Coucou, je suis devant !"],
+			"fiery":     ["TÉLÉPORTATION ! C'EST MONTÉÉÉÉÉÉ...!!!", "ADIEU LES MURS !", "ATTRAPEZ-MOI !"],
+			"sneaky":    ["Disparu… réapparu devant !", "C'est montéééééé...!!!", "Vos murs ne servent à rien !"],
+			"clown":     ["POUF ! Téléporté !", "C'est montéééééé...!!!", "Magie express, haha !"],
+			"grumpy":    ["Téléportation. Pratique.", "C'est montéééééé...!!!", "Fini le détour."],
+			"bubbly":    ["Zoup ! Téléportée !", "C'est montéééééé...!!!", "Coucou par ici !"],
+			"gentleman": ["Téléportation magistrale !", "C'est montéééééé...!!!", "Au revoir les murs !"],
+			"diva":      ["Entrée magique !", "C'est montéééééé...!!!", "Trop rapide pour vous !"],
+		},
+		"observer": {
+			"cool":      ["Il traverse les murs ?!", "Arrêtez-le vite !", "Téléportation ?!"],
+			"fiery":     ["ARRÊTEZ-LE !!", "IL S'EST TÉLÉPORTÉ !", "C'EST DE LA MAGIE NOIRE !"],
+			"sneaky":    ["Téléporté de 3 cases…", "Arrêtez-le !", "Pas mal ce coup…"],
+			"clown":     ["OÙ IL EST PASSÉ ?!", "Arrêtez-le !", "Il a triché ! Haha !"],
+			"grumpy":    ["Téléportation… pfff.", "Arrêtez-le.", "N'importe quoi."],
+			"bubbly":    ["Wouah, téléporté !", "Arrêtez-le vite !", "Trop fort !"],
+			"gentleman": ["Saut spatial impressionnant !", "Arrêtez-le !", "Quelle manœuvre !"],
+			"diva":      ["Arrêtez-le tout de suite !", "Quelle audace !", "Moi aussi j'en veux !"],
+		},
+	},
+	"night_falling": {
+		"actor": {
+			"cool":      ["La nuit tombe, dépêchons !", "Nuit étoilée, j'accélère !", "Mode nuit, ça chauffe !"],
+			"fiery":     ["LA NUIT TOMBE, DÉPÊCHONS !", "PAS LE TEMPS DE DORMIR !", "JE FINIS AVANT MINUIT !"],
+			"sneaky":    ["La nuit tombe, dépêchons !", "Parfait pour mes pièges…", "L'ombre m'avantage !"],
+			"clown":     ["La nuit tombe, dépêchons !", "Qui a éteint le soleil ?!", "J'espère y'a pas de fantômes !"],
+			"grumpy":    ["La nuit tombe, dépêchons.", "Il fait nuit et on joue encore…", "Vite, finissons ça !"],
+			"bubbly":    ["La nuit tombe, dépêchons !", "Oh, les jolies étoiles !", "Vite avant dodo !"],
+			"gentleman": ["La nuit tombe, dépêchons !", "Soirée de duel !", "Accélérons le rythme !"],
+			"diva":      ["La nuit tombe, dépêchons !", "Les projecteurs, vite !", "Je brille même la nuit !"],
 		},
 	},
 	"dynamite": {
@@ -691,10 +779,16 @@ func normalize_event_key(event_key: String) -> String:
 			return "wall_broken"
 		"trap_hit_banana":
 			return "banana_slip"
-		"trap_hit_blackhole":
+		"trap_hit_blackhole", "trap_hit_hole":
 			return "black_hole"
 		"dynamite_hit":
 			return "dynamite"
+		"snowball", "frozen":
+			return "snowball_hit"
+		"pistol":
+			return "pistol_hit"
+		"teleport":
+			return "teleport_used"
 		"gift_steal", "snitch_item":
 			return "gift_opened"
 		"near_win":

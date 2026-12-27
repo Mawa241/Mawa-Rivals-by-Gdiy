@@ -600,7 +600,7 @@ func _build_killcam_modal() -> void:
 	))
 	hdr_row.add_child(rec_pill)
 	var rec_lbl := Label.new()
-	rec_lbl.text = "● FHD 25 FPS • WEBM"
+	rec_lbl.text = "● FHD %d FPS • WEBM" % ReplayRecorder.TARGET_FPS
 	UITheme.apply_label_style(rec_lbl, 14, Color.WHITE, true, 2)
 	rec_pill.add_child(rec_lbl)
 
@@ -684,7 +684,7 @@ func _build_killcam_modal() -> void:
 	_kc_stage.add_child(_kc_flash)
 
 	_kc_event_badge = Label.new()
-	_kc_event_badge.text = "MATCH INTÉGRAL • 25 FPS"
+	_kc_event_badge.text = "MATCH INTÉGRAL • %d FPS" % ReplayRecorder.TARGET_FPS
 	_kc_event_badge.position = Vector2(14, 12)
 	UITheme.apply_label_style(_kc_event_badge, 14, Color(1.0, 0.92, 0.30), true, 3)
 	_kc_stage.add_child(_kc_event_badge)
@@ -789,12 +789,13 @@ func _build_killcam_modal() -> void:
 	var arena_info: Dictionary = GameState.get_active_arena()
 	var dur_sec := int(roundf(ReplayRecorder.get_effective_duration()))
 	var km_txt := Label.new()
-	km_txt.text = "Match complet sur %s (%d:%02d)\n%d tours • %d murs • %d pièges\nExport FHD 1920×1080 • 25 FPS • .WEBM" % [
+	km_txt.text = "Match complet sur %s (%d:%02d)\n%d tours • %d murs • %d pièges\nExport FHD 1920×1080 • %d FPS • .WEBM" % [
 		str(arena_info.get("name", "Arène")),
 		dur_sec / 60, dur_sec % 60,
 		int(stats.get("turns_played", 0)),
 		int(stats.get("walls_placed", 0)),
 		int(stats.get("traps_triggered", 0)),
+		ReplayRecorder.TARGET_FPS,
 	]
 	km_txt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	km_txt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -862,7 +863,7 @@ func _build_killcam_modal() -> void:
 	_kc_download_btn.pressed.connect(func():
 		AudioManager.play_sfx("gift")
 		_kc_download_btn.disabled = true
-		_kc_status_lbl.text = "Sauvegarde de la partie complète (.webm 1920×1080 • 25 FPS)..."
+		_kc_status_lbl.text = "Sauvegarde de la partie complète (.webm 1920×1080 • %d FPS)..." % ReplayRecorder.TARGET_FPS
 		await get_tree().process_frame
 		var res := ReplayRecorder.download_video()
 		_kc_download_btn.disabled = false

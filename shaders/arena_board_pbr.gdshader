@@ -110,6 +110,17 @@ void fragment() {
 	vec3 stone_p_rot = vec3(stone_p.x * 0.7986 - stone_p.z * 0.6018, stone_p.y, stone_p.x * 0.6018 + stone_p.z * 0.7986);
 	float fine_n = mix(0.5, 0.55 * vnoise3(stone_p * g_scale) + 0.45 * vnoise3(stone_p_rot * (g_scale * 1.31) + vec3(5.3, 1.7, 9.1)), w_grain);
 
+	// Ultra-HD Close-Up Quarry Micro-Detail (activates smoothly when zoomed in close -> razor-sharp, ZERO far-distance shimmer!)
+	float close_zoom = smoothstep(0.015, 0.004, fw_w);
+	float w_uhd = nyquist_fade(fw_w, 42.0) * close_zoom;
+	float uhd_pore = mix(0.5, vnoise3(stone_p * 38.0 + vec3(2.1, 7.4, 15.2)), w_uhd);
+	float uhd_fleck = mix(0.5, vnoise3(stone_p_rot * 76.0 + vec3(19.3, 3.8, 6.7)), nyquist_fade(fw_w, 82.0) * close_zoom);
+	float uhd_pit = smoothstep(0.70, 0.90, uhd_pore) * close_zoom;
+	float uhd_crystal = smoothstep(0.76, 0.93, uhd_fleck) * close_zoom;
+	// Delicate horizontal sedimentary / wood / chiseled striations revealed on close-up inspection
+	float strata_band = sin(stone_p.x * 26.0 + macro_n * 7.5) * 0.5 + 0.5;
+	float uhd_strata = mix(0.5, strata_band, w_uhd * 0.65);
+
 	// Analytically fwidth-filtered branching marble veins & stone fissures (100% shimmer-free at every angle!)
 	vec3 warp_p = stone_p + vec3(
 		(macro_n - 0.5) * 1.45,
@@ -118,21 +129,27 @@ void fragment() {
 	);
 	float ridge_a = abs(vnoise3(warp_p * 1.55) - 0.5);
 	float ridge_b = abs(vnoise3(warp_p * 2.45 + vec3(7.9, 3.1, 14.6)) - 0.5);
-	float fw_ra = max(fwidth(ridge_a), 0.026);
-	float fw_rb = max(fwidth(ridge_b), 0.032);
-	float broad_vein = (1.0 - smoothstep(0.020, max(0.145, 0.020 + fw_ra * 2.8), ridge_a)) * nyquist_fade(fw_w, 1.8);
-	float hairline_crack = (1.0 - smoothstep(0.014, max(0.062, 0.014 + fw_rb * 3.0), ridge_b)) * nyquist_fade(fw_w, 2.4);
+	float ridge_c = abs(vnoise3(warp_p * 6.40 + vec3(23.1, 8.7, 3.4)) - 0.5);
+	float fw_ra = max(fwidth(ridge_a), 0.024);
+	float fw_rb = max(fwidth(ridge_b), 0.028);
+	float fw_rc = max(fwidth(ridge_c), 0.022);
+	float broad_vein = (1.0 - smoothstep(0.020, max(0.145, 0.020 + fw_ra * 2.6), ridge_a)) * nyquist_fade(fw_w, 1.8);
+	float hairline_crack = (1.0 - smoothstep(0.014, max(0.062, 0.014 + fw_rb * 2.8), ridge_b)) * nyquist_fade(fw_w, 2.4);
+	float micro_fissure = (1.0 - smoothstep(0.008, max(0.036, 0.008 + fw_rc * 2.4), ridge_c)) * nyquist_fade(fw_w, 7.0) * close_zoom;
 
-	// Natural quarry color variation across slabs + rich branching marble veins + subtle stone fissures
-	// (Clean mesh chamfer normals preserved with ZERO micro-normal perturbation -> zero specular pixel sparkle!)
+	// Natural quarry color variation across slabs + rich branching marble veins + Ultra-HD close-up mineral pores & flecks!
 	vec3 col = albedo_color.rgb * (0.955 + (cell_rnd - 0.5) * 0.085);
 	col = mix(col, vein_color.rgb, clamp(broad_vein * 0.48 + (macro_n - 0.5) * 0.22, 0.0, 0.68));
 	// Secondary mineral vein & soft stone fissure
 	col = mix(col, mix(vein_color.rgb, min(col * 1.14 + vec3(0.04), vec3(0.96)), step(0.48, cell_rnd)), hairline_crack * 0.26);
 	col *= 1.0 - hairline_crack * 0.14 * step(cell_rnd, 0.48);
-	col *= 0.98 + (fine_n - 0.5) * 0.03;
+	col *= 0.98 + (fine_n - 0.5) * 0.045;
+	// Close-up UHD mineral texture layer: subtle quarry pores, bedding grain, micro-fissures & mineral highlights
+	col *= 1.0 - uhd_pit * 0.11 - micro_fissure * 0.16;
+	col = mix(col, min(col * 1.12 + vec3(0.03), vec3(0.97)), uhd_crystal * 0.22);
+	col *= 0.97 + (uhd_strata - 0.5) * 0.06 * close_zoom;
 
-	float rough = clamp(base_roughness + (macro_n - 0.5) * 0.10 + (fine_n - 0.5) * 0.06, 0.58, 0.90);
+	float rough = clamp(base_roughness + (macro_n - 0.5) * 0.11 + (fine_n - 0.5) * 0.07 + uhd_pit * 0.09 - uhd_crystal * 0.08, 0.54, 0.91);
 	float metal = clamp(metallic_val, 0.0, 0.25);
 	vec3 theme_emit = vec3(0.0);
 
@@ -245,11 +262,21 @@ void fragment() {
 
 	ALBEDO = clamp(col, vec3(0.0), vec3(0.97));
 	float aa_rough = clamp(fw_w * 0.45, 0.0, 0.08);
-	ROUGHNESS = clamp(rough + aa_rough, 0.58, 0.92);
+	ROUGHNESS = clamp(rough + aa_rough, 0.54, 0.92);
 	METALLIC = clamp(metal, 0.0, 0.28);
 	// Honed natural stone IOR -> calm matte diffuse bounce, ZERO specular shimmer!
 	SPECULAR = 0.16;
-	AO = clamp(edge_ao * (0.90 + 0.10 * fine_n), 0.36, 1.0);
+	AO = clamp(edge_ao * (0.88 + 0.12 * fine_n - uhd_pit * 0.12 - micro_fissure * 0.14), 0.34, 1.0);
+	// Subtle close-up tactile relief via screen-space height gradient (ONLY active on zoom-in, zero far shimmer!)
+	if (close_zoom > 0.02) {
+		float h_micro = (fine_n * 0.45 + uhd_pore * 0.35 + uhd_strata * 0.20) - hairline_crack * 0.35 - micro_fissure * 0.45;
+		vec3 dpx = dFdx(VERTEX);
+		vec3 dpy = dFdy(VERTEX);
+		float dhx = dFdx(h_micro);
+		float dhy = dFdy(h_micro);
+		vec3 n_bump = normalize(NORMAL - (dpx * dhx + dpy * dhy) * (relief_strength * 24.0 * close_zoom));
+		NORMAL = normalize(mix(NORMAL, n_bump, close_zoom * 0.55));
+	}
 	vec3 total_emit = theme_emit;
 	if (emission_strength > 0.001) {
 		total_emit += albedo_color.rgb * emission_strength;

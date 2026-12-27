@@ -602,6 +602,319 @@ const ARENAS: Array[Dictionary] = [
 		"mote_count": 14,
 		"bgm_path": "res://assets/audio/bgm_arene_galactique.ogg",
 	},
+	# --- 24 BRAND-NEW WORLDS (#17 TO #40 — TOTAL 40 UNIQUE AAA WORLDS!) ---
+	{
+		"id": "atlantis_abysses", "name": "Atlantis Engloutie", "short_name": "Atlantis", "badge": "🔱",
+		"tagline": "Marbre englouti, récifs bioluminescents & rayons marins",
+		"backdrop_path": "res://assets/ui/arenas/bg_atlantis_abysses.jpg", "backdrop_tint": Color(1.0, 1.0, 1.0, 1.0), "backdrop_sat": 1.0,
+		"ui_color": Color(0.10, 0.68, 0.78), "ui_accent": Color(0.96, 0.82, 0.36), "bg_color": Color(0.06, 0.32, 0.44, 1.0),
+		"ambient_color": Color(0.80, 0.96, 0.98, 1.0), "ambient_energy": 0.46, "dir_light_color": Color(0.88, 0.98, 1.0, 1.0), "dir_light_energy": 1.34,
+		"tile_a": Color(0.76, 0.88, 0.90), "tile_b": Color(0.28, 0.50, 0.56), "grout_color": Color(0.10, 0.22, 0.28),
+		"island_top_color": Color(0.32, 0.54, 0.60), "island_bottom_color": Color(0.16, 0.32, 0.38), "rim_color": Color(0.46, 0.72, 0.76),
+		"uniform_curbs": true, "corner_medallion": "star_rosette", "border_glow_color": Color(0.24, 0.92, 0.96), "border_glow_energy": 0.0,
+		"pillar_color": Color(0.56, 0.74, 0.78), "corner_prop_type": "brazier", "corner_glow_color": Color(0.28, 0.94, 0.96), "corner_light_color": Color(0.52, 0.96, 1.0), "corner_light_energy": 0.48,
+		"mote_color": Color(0.54, 0.96, 1.0, 0.68), "mote_emission": Color(0.26, 0.92, 0.98), "mote_motion": "rise", "mote_count": 14,
+		"bgm_path": "res://assets/audio/music/bgm_royaume_glace_fun.ogg",
+	},
+	{
+		"id": "base_lunaire", "name": "Cratère Lunaire", "short_name": "Lune", "badge": "🌕",
+		"tagline": "Titane orbital, or spatial & lever de Terre dans le cosmos",
+		"backdrop_path": "res://assets/ui/arenas/bg_base_lunaire.jpg", "backdrop_tint": Color(1.0, 1.0, 1.0, 1.0), "backdrop_sat": 1.0,
+		"ui_color": Color(0.34, 0.56, 0.88), "ui_accent": Color(0.96, 0.78, 0.26), "bg_color": Color(0.08, 0.12, 0.22, 1.0),
+		"ambient_color": Color(0.84, 0.88, 0.96, 1.0), "ambient_energy": 0.44, "dir_light_color": Color(0.98, 0.98, 1.0, 1.0), "dir_light_energy": 1.38,
+		"tile_a": Color(0.78, 0.80, 0.84), "tile_b": Color(0.42, 0.45, 0.50), "grout_color": Color(0.16, 0.18, 0.24),
+		"island_top_color": Color(0.46, 0.48, 0.54), "island_bottom_color": Color(0.26, 0.28, 0.34), "rim_color": Color(0.82, 0.68, 0.28),
+		"uniform_curbs": true, "corner_medallion": "star_rosette", "border_glow_color": Color(0.26, 0.86, 1.0), "border_glow_energy": 0.0,
+		"pillar_color": Color(0.68, 0.72, 0.78), "corner_prop_type": "armillary_orb", "corner_glow_color": Color(0.28, 0.88, 1.0), "corner_light_color": Color(0.56, 0.88, 1.0), "corner_light_energy": 0.46,
+		"mote_color": Color(0.84, 0.92, 1.0, 0.64), "mote_emission": Color(0.34, 0.84, 1.0), "mote_motion": "orbit", "mote_count": 12,
+		"bgm_path": "res://assets/audio/music/bgm_arene_galactique_fun.ogg",
+	},
+	{
+		"id": "vaisseau_amiral", "name": "Pont du Vaisseau Amiral", "short_name": "Vaisseau", "badge": "🚀",
+		"tagline": "Passerelle galactique nacrée, or brossé & nébuleuse spirale",
+		"backdrop_path": "res://assets/ui/arenas/bg_vaisseau_amiral.jpg", "backdrop_tint": Color(1.0, 1.0, 1.0, 1.0), "backdrop_sat": 1.0,
+		"ui_color": Color(0.24, 0.62, 0.92), "ui_accent": Color(0.96, 0.78, 0.30), "bg_color": Color(0.12, 0.16, 0.28, 1.0),
+		"ambient_color": Color(0.90, 0.92, 0.98, 1.0), "ambient_energy": 0.46, "dir_light_color": Color(1.0, 0.97, 0.92, 1.0), "dir_light_energy": 1.36,
+		"tile_a": Color(0.88, 0.88, 0.86), "tile_b": Color(0.46, 0.50, 0.58), "grout_color": Color(0.18, 0.20, 0.28),
+		"island_top_color": Color(0.58, 0.58, 0.62), "island_bottom_color": Color(0.30, 0.32, 0.40), "rim_color": Color(0.86, 0.72, 0.36),
+		"uniform_curbs": true, "corner_medallion": "star_rosette", "border_glow_color": Color(0.28, 0.88, 1.0), "border_glow_energy": 0.0,
+		"pillar_color": Color(0.76, 0.74, 0.70), "corner_prop_type": "armillary_orb", "corner_glow_color": Color(0.32, 0.88, 1.0), "corner_light_color": Color(0.76, 0.92, 1.0), "corner_light_energy": 0.46,
+		"mote_color": Color(0.76, 0.94, 1.0, 0.64), "mote_emission": Color(0.32, 0.86, 1.0), "mote_motion": "orbit", "mote_count": 12,
+		"bgm_path": "res://assets/audio/music/bgm_neo_metropolis_fun.ogg",
+	},
+	{
+		"id": "grotte_cristal", "name": "Grotte aux Cristaux", "short_name": "Cristaux", "badge": "💎",
+		"tagline": "Basalte sculpté, améthystes géantes & cascades souterraines",
+		"backdrop_path": "res://assets/ui/arenas/bg_grotte_cristal.jpg", "backdrop_tint": Color(1.0, 1.0, 1.0, 1.0), "backdrop_sat": 1.0,
+		"ui_color": Color(0.56, 0.30, 0.88), "ui_accent": Color(0.22, 0.94, 0.74), "bg_color": Color(0.10, 0.14, 0.22, 1.0),
+		"ambient_color": Color(0.82, 0.88, 0.96, 1.0), "ambient_energy": 0.44, "dir_light_color": Color(0.92, 0.96, 1.0, 1.0), "dir_light_energy": 1.36,
+		"tile_a": Color(0.56, 0.58, 0.64), "tile_b": Color(0.26, 0.28, 0.35), "grout_color": Color(0.12, 0.14, 0.20),
+		"island_top_color": Color(0.30, 0.32, 0.38), "island_bottom_color": Color(0.16, 0.18, 0.24), "rim_color": Color(0.42, 0.44, 0.52),
+		"uniform_curbs": true, "corner_medallion": "star_rosette", "border_glow_color": Color(0.68, 0.36, 1.0), "border_glow_energy": 0.0,
+		"pillar_color": Color(0.46, 0.48, 0.54), "corner_prop_type": "brazier", "corner_glow_color": Color(1.0, 0.68, 0.22), "corner_light_color": Color(1.0, 0.78, 0.42), "corner_light_energy": 0.50,
+		"mote_color": Color(0.76, 0.54, 1.0, 0.72), "mote_emission": Color(0.68, 0.38, 1.0), "mote_motion": "rise", "mote_count": 14,
+		"bgm_path": "res://assets/audio/music/bgm_observatoire_celeste_fun.ogg",
+	},
+	{
+		"id": "table_festin", "name": "Table du Banquet Géant", "short_name": "Banquet", "badge": "🧁",
+		"tagline": "Échelle miniature sur bois de chêne, macarons & porcelaine d'or",
+		"backdrop_path": "res://assets/ui/arenas/bg_table_festin.jpg", "backdrop_tint": Color(1.0, 1.0, 1.0, 1.0), "backdrop_sat": 1.0,
+		"ui_color": Color(0.84, 0.52, 0.24), "ui_accent": Color(0.98, 0.80, 0.34), "bg_color": Color(0.32, 0.22, 0.14, 1.0),
+		"ambient_color": Color(0.96, 0.90, 0.80, 1.0), "ambient_energy": 0.46, "dir_light_color": Color(1.0, 0.94, 0.82, 1.0), "dir_light_energy": 1.38,
+		"tile_a": Color(0.90, 0.84, 0.72), "tile_b": Color(0.58, 0.46, 0.34), "grout_color": Color(0.24, 0.17, 0.11),
+		"island_top_color": Color(0.56, 0.38, 0.22), "island_bottom_color": Color(0.36, 0.22, 0.12), "rim_color": Color(0.68, 0.48, 0.28),
+		"uniform_curbs": true, "corner_medallion": "sakura_crest", "border_glow_color": Color(0.96, 0.78, 0.32), "border_glow_energy": 0.0,
+		"pillar_color": Color(0.76, 0.64, 0.46), "corner_prop_type": "pagoda_lantern", "corner_glow_color": Color(1.0, 0.82, 0.36), "corner_light_color": Color(1.0, 0.86, 0.52), "corner_light_energy": 0.48,
+		"mote_color": Color(1.0, 0.92, 0.68, 0.62), "mote_emission": Color(0.98, 0.84, 0.44), "mote_motion": "rise", "mote_count": 12,
+		"bgm_path": "res://assets/audio/music/bgm_paris_eiffel_fun.ogg",
+	},
+	{
+		"id": "venise_canaux", "name": "Grand Canal de Venise", "short_name": "Venise", "badge": "🏛",
+		"tagline": "Pierre d'Istrie, palais ocre & canaux turquoise ensoleillés",
+		"backdrop_path": "res://assets/ui/arenas/bg_venise_canaux.jpg", "backdrop_tint": Color(1.0, 1.0, 1.0, 1.0), "backdrop_sat": 1.0,
+		"ui_color": Color(0.16, 0.64, 0.76), "ui_accent": Color(0.96, 0.66, 0.28), "bg_color": Color(0.22, 0.48, 0.58, 1.0),
+		"ambient_color": Color(0.94, 0.90, 0.84, 1.0), "ambient_energy": 0.45, "dir_light_color": Color(1.0, 0.95, 0.85, 1.0), "dir_light_energy": 1.38,
+		"tile_a": Color(0.88, 0.84, 0.76), "tile_b": Color(0.52, 0.50, 0.46), "grout_color": Color(0.22, 0.20, 0.18),
+		"island_top_color": Color(0.74, 0.69, 0.60), "island_bottom_color": Color(0.46, 0.42, 0.36), "rim_color": Color(0.82, 0.76, 0.66),
+		"uniform_curbs": true, "corner_medallion": "star_rosette", "border_glow_color": Color(0.94, 0.76, 0.34), "border_glow_energy": 0.0,
+		"pillar_color": Color(0.84, 0.79, 0.70), "corner_prop_type": "brazier", "corner_glow_color": Color(1.0, 0.76, 0.32), "corner_light_color": Color(1.0, 0.84, 0.50), "corner_light_energy": 0.46,
+		"mote_color": Color(1.0, 0.92, 0.66, 0.60), "mote_emission": Color(0.96, 0.80, 0.42), "mote_motion": "rise", "mote_count": 12,
+		"bgm_path": "res://assets/audio/music/bgm_colisee_rome_fun.ogg",
+	},
+	{
+		"id": "chateau_royal", "name": "Château Médiéval Royal", "short_name": "Château", "badge": "🏰",
+		"tagline": "Dalles de forteresse, pont-levis & bannières d'azur et d'or",
+		"backdrop_path": "res://assets/ui/arenas/bg_chateau_royal.jpg", "backdrop_tint": Color(1.0, 1.0, 1.0, 1.0), "backdrop_sat": 1.0,
+		"ui_color": Color(0.22, 0.46, 0.84), "ui_accent": Color(0.96, 0.78, 0.26), "bg_color": Color(0.26, 0.46, 0.64, 1.0),
+		"ambient_color": Color(0.92, 0.91, 0.86, 1.0), "ambient_energy": 0.45, "dir_light_color": Color(1.0, 0.96, 0.88, 1.0), "dir_light_energy": 1.38,
+		"tile_a": Color(0.80, 0.76, 0.68), "tile_b": Color(0.48, 0.46, 0.42), "grout_color": Color(0.20, 0.18, 0.16),
+		"island_top_color": Color(0.62, 0.58, 0.50), "island_bottom_color": Color(0.40, 0.37, 0.32), "rim_color": Color(0.72, 0.68, 0.58),
+		"uniform_curbs": true, "corner_medallion": "star_rosette", "border_glow_color": Color(0.94, 0.78, 0.28), "border_glow_energy": 0.0,
+		"pillar_color": Color(0.74, 0.70, 0.62), "corner_prop_type": "brazier", "corner_glow_color": Color(1.0, 0.70, 0.22), "corner_light_color": Color(1.0, 0.82, 0.46), "corner_light_energy": 0.46,
+		"mote_color": Color(1.0, 0.92, 0.64, 0.60), "mote_emission": Color(0.96, 0.80, 0.38), "mote_motion": "rise", "mote_count": 12,
+		"bgm_path": "res://assets/audio/music/bgm_ciel_eternel_fun.ogg",
+	},
+	{
+		"id": "savane_soleil", "name": "Savane du Kilimandjaro", "short_name": "Savane", "badge": "🦁",
+		"tagline": "Grès doré tribal, cascades d'acacias & sommet enneigé",
+		"backdrop_path": "res://assets/ui/arenas/bg_savane_soleil.jpg", "backdrop_tint": Color(1.0, 1.0, 1.0, 1.0), "backdrop_sat": 1.0,
+		"ui_color": Color(0.88, 0.56, 0.20), "ui_accent": Color(0.98, 0.82, 0.30), "bg_color": Color(0.42, 0.32, 0.18, 1.0),
+		"ambient_color": Color(0.96, 0.90, 0.78, 1.0), "ambient_energy": 0.46, "dir_light_color": Color(1.0, 0.92, 0.78, 1.0), "dir_light_energy": 1.40,
+		"tile_a": Color(0.84, 0.72, 0.54), "tile_b": Color(0.52, 0.40, 0.28), "grout_color": Color(0.24, 0.16, 0.10),
+		"island_top_color": Color(0.68, 0.50, 0.32), "island_bottom_color": Color(0.44, 0.30, 0.18), "rim_color": Color(0.78, 0.60, 0.36),
+		"uniform_curbs": true, "corner_medallion": "star_rosette", "border_glow_color": Color(0.96, 0.76, 0.24), "border_glow_energy": 0.0,
+		"pillar_color": Color(0.74, 0.56, 0.38), "corner_prop_type": "brazier", "corner_glow_color": Color(1.0, 0.68, 0.20), "corner_light_color": Color(1.0, 0.80, 0.40), "corner_light_energy": 0.46,
+		"mote_color": Color(1.0, 0.88, 0.52, 0.64), "mote_emission": Color(0.96, 0.76, 0.28), "mote_motion": "drift", "mote_count": 14,
+		"bgm_path": "res://assets/audio/music/bgm_jungle_royale_fun.ogg",
+	},
+	{
+		"id": "bibliotheque_magique", "name": "Grande Bibliothèque Magique", "short_name": "Bibliothèque", "badge": "📚",
+		"tagline": "Parquet d'acajou incrusté d'or, grimoires & astrolabes flottants",
+		"backdrop_path": "res://assets/ui/arenas/bg_bibliotheque_magique.jpg", "backdrop_tint": Color(1.0, 1.0, 1.0, 1.0), "backdrop_sat": 1.0,
+		"ui_color": Color(0.66, 0.42, 0.20), "ui_accent": Color(0.98, 0.80, 0.32), "bg_color": Color(0.22, 0.15, 0.10, 1.0),
+		"ambient_color": Color(0.94, 0.88, 0.76, 1.0), "ambient_energy": 0.44, "dir_light_color": Color(1.0, 0.92, 0.78, 1.0), "dir_light_energy": 1.36,
+		"tile_a": Color(0.78, 0.62, 0.44), "tile_b": Color(0.42, 0.30, 0.20), "grout_color": Color(0.18, 0.12, 0.08),
+		"island_top_color": Color(0.46, 0.30, 0.18), "island_bottom_color": Color(0.28, 0.18, 0.10), "rim_color": Color(0.84, 0.68, 0.30),
+		"uniform_curbs": true, "corner_medallion": "star_rosette", "border_glow_color": Color(0.98, 0.82, 0.34), "border_glow_energy": 0.0,
+		"pillar_color": Color(0.60, 0.44, 0.26), "corner_prop_type": "armillary_orb", "corner_glow_color": Color(1.0, 0.82, 0.36), "corner_light_color": Color(1.0, 0.86, 0.50), "corner_light_energy": 0.48,
+		"mote_color": Color(1.0, 0.90, 0.56, 0.66), "mote_emission": Color(0.98, 0.80, 0.34), "mote_motion": "rise", "mote_count": 14,
+		"bgm_path": "res://assets/audio/music/bgm_observatoire_celeste_calm.ogg",
+	},
+	{
+		"id": "lagon_pirates", "name": "Lagon des Pirates", "short_name": "Pirates", "badge": "🏴‍☠️",
+		"tagline": "Ponton de bois tropical, eau turquoise & trésors des Caraïbes",
+		"backdrop_path": "res://assets/ui/arenas/bg_lagon_pirates.jpg", "backdrop_tint": Color(1.0, 1.0, 1.0, 1.0), "backdrop_sat": 1.0,
+		"ui_color": Color(0.12, 0.72, 0.76), "ui_accent": Color(0.98, 0.78, 0.24), "bg_color": Color(0.12, 0.44, 0.52, 1.0),
+		"ambient_color": Color(0.90, 0.94, 0.88, 1.0), "ambient_energy": 0.46, "dir_light_color": Color(1.0, 0.96, 0.86, 1.0), "dir_light_energy": 1.40,
+		"tile_a": Color(0.80, 0.66, 0.48), "tile_b": Color(0.46, 0.36, 0.26), "grout_color": Color(0.18, 0.14, 0.10),
+		"island_top_color": Color(0.62, 0.46, 0.32), "island_bottom_color": Color(0.40, 0.28, 0.20), "rim_color": Color(0.74, 0.58, 0.42),
+		"uniform_curbs": true, "corner_medallion": "star_rosette", "border_glow_color": Color(0.24, 0.92, 0.90), "border_glow_energy": 0.0,
+		"pillar_color": Color(0.68, 0.52, 0.38), "corner_prop_type": "brazier", "corner_glow_color": Color(1.0, 0.72, 0.22), "corner_light_color": Color(1.0, 0.82, 0.44), "corner_light_energy": 0.46,
+		"mote_color": Color(0.86, 0.98, 0.72, 0.62), "mote_emission": Color(0.32, 0.94, 0.88), "mote_motion": "drift", "mote_count": 12,
+		"bgm_path": "res://assets/audio/music/bgm_jungle_royale_fun.ogg",
+	},
+	{
+		"id": "laboratoire_alchimie", "name": "Laboratoire Alchimique", "short_name": "Alchimie", "badge": "⚗",
+		"tagline": "Ardoise cerclée de cuivre, fioles bouillonnantes & élixirs lumineux",
+		"backdrop_path": "res://assets/ui/arenas/bg_laboratoire_alchimie.jpg", "backdrop_tint": Color(1.0, 1.0, 1.0, 1.0), "backdrop_sat": 1.0,
+		"ui_color": Color(0.22, 0.78, 0.44), "ui_accent": Color(0.92, 0.62, 0.26), "bg_color": Color(0.16, 0.18, 0.20, 1.0),
+		"ambient_color": Color(0.88, 0.92, 0.86, 1.0), "ambient_energy": 0.44, "dir_light_color": Color(1.0, 0.95, 0.86, 1.0), "dir_light_energy": 1.36,
+		"tile_a": Color(0.60, 0.62, 0.64), "tile_b": Color(0.32, 0.34, 0.38), "grout_color": Color(0.14, 0.15, 0.18),
+		"island_top_color": Color(0.56, 0.38, 0.24), "island_bottom_color": Color(0.32, 0.22, 0.14), "rim_color": Color(0.76, 0.50, 0.28),
+		"uniform_curbs": true, "corner_medallion": "star_rosette", "border_glow_color": Color(0.28, 0.96, 0.48), "border_glow_energy": 0.0,
+		"pillar_color": Color(0.68, 0.46, 0.28), "corner_prop_type": "steampunk_lantern", "corner_glow_color": Color(0.32, 1.0, 0.52), "corner_light_color": Color(0.58, 1.0, 0.72), "corner_light_energy": 0.48,
+		"mote_color": Color(0.42, 1.0, 0.56, 0.70), "mote_emission": Color(0.28, 0.98, 0.46), "mote_motion": "rise", "mote_count": 14,
+		"bgm_path": "res://assets/audio/music/bgm_cite_steampunk_fun.ogg",
+	},
+	{
+		"id": "temple_maya", "name": "Pyramide Maya", "short_name": "Temple Maya", "badge": "🐆",
+		"tagline": "Ziggourats de jade, cénotes turquoise & jaguars d'or",
+		"backdrop_path": "res://assets/ui/arenas/bg_temple_maya.jpg", "backdrop_tint": Color(1.0, 1.0, 1.0, 1.0), "backdrop_sat": 1.0,
+		"ui_color": Color(0.18, 0.66, 0.48), "ui_accent": Color(0.96, 0.78, 0.24), "bg_color": Color(0.14, 0.34, 0.28, 1.0),
+		"ambient_color": Color(0.90, 0.94, 0.86, 1.0), "ambient_energy": 0.45, "dir_light_color": Color(1.0, 0.95, 0.84, 1.0), "dir_light_energy": 1.38,
+		"tile_a": Color(0.82, 0.76, 0.62), "tile_b": Color(0.48, 0.48, 0.38), "grout_color": Color(0.18, 0.20, 0.14),
+		"island_top_color": Color(0.60, 0.56, 0.42), "island_bottom_color": Color(0.38, 0.36, 0.28), "rim_color": Color(0.74, 0.68, 0.50),
+		"uniform_curbs": true, "corner_medallion": "star_rosette", "border_glow_color": Color(0.96, 0.78, 0.26), "border_glow_energy": 0.0,
+		"pillar_color": Color(0.70, 0.66, 0.52), "corner_prop_type": "brazier", "corner_glow_color": Color(1.0, 0.74, 0.22), "corner_light_color": Color(1.0, 0.84, 0.46), "corner_light_energy": 0.46,
+		"mote_color": Color(0.84, 0.96, 0.56, 0.66), "mote_emission": Color(0.54, 0.94, 0.52), "mote_motion": "drift", "mote_count": 14,
+		"bgm_path": "res://assets/audio/music/bgm_machu_picchu_fun.ogg",
+	},
+	{
+		"id": "sanctuaire_automne", "name": "Sanctuaire d'Automne", "short_name": "Automne", "badge": "🍁",
+		"tagline": "Érables flamboyants, étangs d'ambre & lanternes dorées",
+		"backdrop_path": "res://assets/ui/arenas/bg_sanctuaire_automne.jpg", "backdrop_tint": Color(1.0, 1.0, 1.0, 1.0), "backdrop_sat": 1.0,
+		"ui_color": Color(0.88, 0.42, 0.16), "ui_accent": Color(0.98, 0.78, 0.24), "bg_color": Color(0.34, 0.22, 0.14, 1.0),
+		"ambient_color": Color(0.96, 0.88, 0.78, 1.0), "ambient_energy": 0.45, "dir_light_color": Color(1.0, 0.90, 0.76, 1.0), "dir_light_energy": 1.38,
+		"tile_a": Color(0.84, 0.76, 0.64), "tile_b": Color(0.48, 0.38, 0.32), "grout_color": Color(0.20, 0.14, 0.10),
+		"island_top_color": Color(0.52, 0.24, 0.14), "island_bottom_color": Color(0.34, 0.22, 0.16), "rim_color": Color(0.68, 0.34, 0.16),
+		"uniform_curbs": true, "corner_medallion": "sakura_crest", "border_glow_color": Color(0.98, 0.72, 0.24), "border_glow_energy": 0.0,
+		"pillar_color": Color(0.64, 0.46, 0.34), "corner_prop_type": "pagoda_lantern", "corner_glow_color": Color(1.0, 0.72, 0.22), "corner_light_color": Color(1.0, 0.80, 0.42), "corner_light_energy": 0.48,
+		"mote_color": Color(1.0, 0.68, 0.22, 0.78), "mote_emission": Color(0.96, 0.56, 0.18), "mote_motion": "fall", "mote_count": 16,
+		"bgm_path": "res://assets/audio/music/bgm_sanctuaire_sakura_calm.ogg",
+	},
+	{
+		"id": "fjord_boreal", "name": "Fjord Boréal", "short_name": "Fjord", "badge": "🌌",
+		"tagline": "Forteresse givrée, fjord d'émeraude & aurores boréales",
+		"backdrop_path": "res://assets/ui/arenas/bg_fjord_boreal.jpg", "backdrop_tint": Color(1.0, 1.0, 1.0, 1.0), "backdrop_sat": 1.0,
+		"ui_color": Color(0.18, 0.68, 0.78), "ui_accent": Color(0.32, 0.96, 0.76), "bg_color": Color(0.12, 0.28, 0.42, 1.0),
+		"ambient_color": Color(0.84, 0.94, 0.98, 1.0), "ambient_energy": 0.45, "dir_light_color": Color(0.94, 0.98, 1.0, 1.0), "dir_light_energy": 1.36,
+		"tile_a": Color(0.80, 0.86, 0.90), "tile_b": Color(0.38, 0.48, 0.54), "grout_color": Color(0.16, 0.22, 0.28),
+		"island_top_color": Color(0.50, 0.60, 0.68), "island_bottom_color": Color(0.28, 0.36, 0.44), "rim_color": Color(0.64, 0.74, 0.80),
+		"uniform_curbs": true, "corner_medallion": "star_rosette", "border_glow_color": Color(0.32, 0.94, 0.80), "border_glow_energy": 0.0,
+		"pillar_color": Color(0.62, 0.70, 0.76), "corner_prop_type": "brazier", "corner_glow_color": Color(0.34, 0.96, 0.82), "corner_light_color": Color(0.60, 0.96, 0.90), "corner_light_energy": 0.46,
+		"mote_color": Color(0.76, 0.98, 0.92, 0.70), "mote_emission": Color(0.32, 0.96, 0.80), "mote_motion": "fall", "mote_count": 14,
+		"bgm_path": "res://assets/audio/music/bgm_royaume_glace_action.ogg",
+	},
+	{
+		"id": "colonie_mars", "name": "Colonie de Mars Rouge", "short_name": "Mars Rouge", "badge": "🔴",
+		"tagline": "Cratère ocre martien, balises cyan & horizons pourpres",
+		"backdrop_path": "res://assets/ui/arenas/bg_colonie_mars.jpg", "backdrop_tint": Color(1.0, 1.0, 1.0, 1.0), "backdrop_sat": 1.0,
+		"ui_color": Color(0.86, 0.34, 0.20), "ui_accent": Color(0.28, 0.90, 0.98), "bg_color": Color(0.30, 0.14, 0.12, 1.0),
+		"ambient_color": Color(0.94, 0.82, 0.76, 1.0), "ambient_energy": 0.44, "dir_light_color": Color(1.0, 0.88, 0.78, 1.0), "dir_light_energy": 1.38,
+		"tile_a": Color(0.80, 0.64, 0.56), "tile_b": Color(0.46, 0.30, 0.26), "grout_color": Color(0.20, 0.12, 0.10),
+		"island_top_color": Color(0.56, 0.34, 0.26), "island_bottom_color": Color(0.34, 0.18, 0.14), "rim_color": Color(0.76, 0.52, 0.34),
+		"uniform_curbs": true, "corner_medallion": "star_rosette", "border_glow_color": Color(0.28, 0.90, 1.0), "border_glow_energy": 0.0,
+		"pillar_color": Color(0.68, 0.46, 0.38), "corner_prop_type": "armillary_orb", "corner_glow_color": Color(0.28, 0.90, 1.0), "corner_light_color": Color(0.58, 0.92, 1.0), "corner_light_energy": 0.46,
+		"mote_color": Color(1.0, 0.72, 0.52, 0.64), "mote_emission": Color(0.96, 0.56, 0.32), "mote_motion": "drift", "mote_count": 14,
+		"bgm_path": "res://assets/audio/music/bgm_arene_galactique_action.ogg",
+	},
+	{
+		"id": "station_supernova", "name": "Station Supernova", "short_name": "Supernova", "badge": "🌠",
+		"tagline": "Passerelle plasma violet-magenta & étoiles en fusion",
+		"backdrop_path": "res://assets/ui/arenas/bg_station_supernova.jpg", "backdrop_tint": Color(1.0, 1.0, 1.0, 1.0), "backdrop_sat": 1.0,
+		"ui_color": Color(0.72, 0.26, 0.88), "ui_accent": Color(0.98, 0.44, 0.84), "bg_color": Color(0.18, 0.10, 0.28, 1.0),
+		"ambient_color": Color(0.92, 0.84, 0.98, 1.0), "ambient_energy": 0.45, "dir_light_color": Color(1.0, 0.92, 1.0, 1.0), "dir_light_energy": 1.36,
+		"tile_a": Color(0.78, 0.74, 0.86), "tile_b": Color(0.38, 0.32, 0.48), "grout_color": Color(0.16, 0.12, 0.24),
+		"island_top_color": Color(0.48, 0.38, 0.60), "island_bottom_color": Color(0.26, 0.18, 0.36), "rim_color": Color(0.84, 0.46, 0.82),
+		"uniform_curbs": true, "corner_medallion": "star_rosette", "border_glow_color": Color(0.96, 0.38, 0.90), "border_glow_energy": 0.0,
+		"pillar_color": Color(0.68, 0.56, 0.78), "corner_prop_type": "armillary_orb", "corner_glow_color": Color(0.98, 0.42, 0.92), "corner_light_color": Color(0.98, 0.66, 0.96), "corner_light_energy": 0.48,
+		"mote_color": Color(0.98, 0.64, 1.0, 0.68), "mote_emission": Color(0.96, 0.36, 0.92), "mote_motion": "orbit", "mote_count": 14,
+		"bgm_path": "res://assets/audio/music/bgm_neo_metropolis_action.ogg",
+	},
+	{
+		"id": "grotte_magma", "name": "Grotte de Magma & Rubis", "short_name": "Grotte Magma", "badge": "🌋",
+		"tagline": "Caverne de rubis ardents & cascades de lave dorée",
+		"backdrop_path": "res://assets/ui/arenas/bg_grotte_magma.jpg", "backdrop_tint": Color(1.0, 1.0, 1.0, 1.0), "backdrop_sat": 1.0,
+		"ui_color": Color(0.90, 0.32, 0.16), "ui_accent": Color(1.0, 0.74, 0.22), "bg_color": Color(0.22, 0.10, 0.10, 1.0),
+		"ambient_color": Color(0.94, 0.82, 0.76, 1.0), "ambient_energy": 0.44, "dir_light_color": Color(1.0, 0.88, 0.76, 1.0), "dir_light_energy": 1.40,
+		"tile_a": Color(0.64, 0.54, 0.52), "tile_b": Color(0.30, 0.22, 0.24), "grout_color": Color(0.18, 0.08, 0.08),
+		"island_top_color": Color(0.36, 0.24, 0.24), "island_bottom_color": Color(0.20, 0.12, 0.14), "rim_color": Color(0.54, 0.34, 0.26),
+		"uniform_curbs": true, "corner_medallion": "star_rosette", "border_glow_color": Color(1.0, 0.52, 0.16), "border_glow_energy": 0.0,
+		"pillar_color": Color(0.50, 0.36, 0.34), "corner_prop_type": "brazier", "corner_glow_color": Color(1.0, 0.54, 0.14), "corner_light_color": Color(1.0, 0.68, 0.30), "corner_light_energy": 0.50,
+		"mote_color": Color(1.0, 0.62, 0.20, 0.74), "mote_emission": Color(1.0, 0.46, 0.12), "mote_motion": "rise", "mote_count": 16,
+		"bgm_path": "res://assets/audio/music/bgm_mont_volcanique_action.ogg",
+	},
+	{
+		"id": "cite_emeraude", "name": "Cité d'Émeraude", "short_name": "Émeraude", "badge": "✳",
+		"tagline": "Sanctuaire abysse vert jade & coraux lumineux",
+		"backdrop_path": "res://assets/ui/arenas/bg_cite_emeraude.jpg", "backdrop_tint": Color(1.0, 1.0, 1.0, 1.0), "backdrop_sat": 1.0,
+		"ui_color": Color(0.12, 0.74, 0.50), "ui_accent": Color(0.42, 0.98, 0.74), "bg_color": Color(0.08, 0.30, 0.24, 1.0),
+		"ambient_color": Color(0.82, 0.96, 0.90, 1.0), "ambient_energy": 0.46, "dir_light_color": Color(0.90, 1.0, 0.94, 1.0), "dir_light_energy": 1.36,
+		"tile_a": Color(0.76, 0.88, 0.80), "tile_b": Color(0.28, 0.50, 0.40), "grout_color": Color(0.10, 0.22, 0.18),
+		"island_top_color": Color(0.32, 0.54, 0.44), "island_bottom_color": Color(0.16, 0.32, 0.26), "rim_color": Color(0.48, 0.74, 0.60),
+		"uniform_curbs": true, "corner_medallion": "star_rosette", "border_glow_color": Color(0.26, 0.96, 0.68), "border_glow_energy": 0.0,
+		"pillar_color": Color(0.54, 0.74, 0.64), "corner_prop_type": "brazier", "corner_glow_color": Color(0.28, 0.98, 0.68), "corner_light_color": Color(0.56, 1.0, 0.80), "corner_light_energy": 0.48,
+		"mote_color": Color(0.52, 1.0, 0.76, 0.70), "mote_emission": Color(0.24, 0.96, 0.66), "mote_motion": "rise", "mote_count": 14,
+		"bgm_path": "res://assets/audio/music/bgm_jungle_royale_calm.ogg",
+	},
+	{
+		"id": "patisserie_royale", "name": "Table Pâtisserie Royale", "short_name": "Pâtisserie", "badge": "🍰",
+		"tagline": "Macarons pastel, porcelaine or rose & fête gourmande",
+		"backdrop_path": "res://assets/ui/arenas/bg_patisserie_royale.jpg", "backdrop_tint": Color(1.0, 1.0, 1.0, 1.0), "backdrop_sat": 1.0,
+		"ui_color": Color(0.92, 0.44, 0.66), "ui_accent": Color(1.0, 0.84, 0.42), "bg_color": Color(0.36, 0.22, 0.30, 1.0),
+		"ambient_color": Color(0.98, 0.90, 0.94, 1.0), "ambient_energy": 0.46, "dir_light_color": Color(1.0, 0.94, 0.92, 1.0), "dir_light_energy": 1.38,
+		"tile_a": Color(0.94, 0.88, 0.90), "tile_b": Color(0.64, 0.46, 0.54), "grout_color": Color(0.28, 0.18, 0.24),
+		"island_top_color": Color(0.76, 0.52, 0.62), "island_bottom_color": Color(0.48, 0.30, 0.38), "rim_color": Color(0.92, 0.72, 0.52),
+		"uniform_curbs": true, "corner_medallion": "sakura_crest", "border_glow_color": Color(1.0, 0.68, 0.84), "border_glow_energy": 0.0,
+		"pillar_color": Color(0.86, 0.72, 0.78), "corner_prop_type": "pagoda_lantern", "corner_glow_color": Color(1.0, 0.82, 0.48), "corner_light_color": Color(1.0, 0.86, 0.64), "corner_light_energy": 0.48,
+		"mote_color": Color(1.0, 0.80, 0.90, 0.70), "mote_emission": Color(1.0, 0.64, 0.82), "mote_motion": "rise", "mote_count": 14,
+		"bgm_path": "res://assets/audio/music/bgm_paris_eiffel_fun.ogg",
+	},
+	{
+		"id": "venise_carnaval", "name": "Carnaval de Venise", "short_name": "Carnaval", "badge": "🎭",
+		"tagline": "Coucher de soleil doré sur les canaux & palais illuminés",
+		"backdrop_path": "res://assets/ui/arenas/bg_venise_carnaval.jpg", "backdrop_tint": Color(1.0, 1.0, 1.0, 1.0), "backdrop_sat": 1.0,
+		"ui_color": Color(0.88, 0.44, 0.36), "ui_accent": Color(1.0, 0.80, 0.30), "bg_color": Color(0.32, 0.22, 0.32, 1.0),
+		"ambient_color": Color(0.96, 0.86, 0.84, 1.0), "ambient_energy": 0.45, "dir_light_color": Color(1.0, 0.88, 0.76, 1.0), "dir_light_energy": 1.38,
+		"tile_a": Color(0.88, 0.80, 0.74), "tile_b": Color(0.50, 0.42, 0.46), "grout_color": Color(0.22, 0.16, 0.20),
+		"island_top_color": Color(0.72, 0.58, 0.54), "island_bottom_color": Color(0.44, 0.34, 0.34), "rim_color": Color(0.88, 0.70, 0.42),
+		"uniform_curbs": true, "corner_medallion": "star_rosette", "border_glow_color": Color(1.0, 0.76, 0.32), "border_glow_energy": 0.0,
+		"pillar_color": Color(0.82, 0.70, 0.64), "corner_prop_type": "brazier", "corner_glow_color": Color(1.0, 0.74, 0.28), "corner_light_color": Color(1.0, 0.82, 0.46), "corner_light_energy": 0.48,
+		"mote_color": Color(1.0, 0.84, 0.48, 0.66), "mote_emission": Color(0.98, 0.72, 0.32), "mote_motion": "rise", "mote_count": 14,
+		"bgm_path": "res://assets/audio/music/bgm_colisee_rome_fun.ogg",
+	},
+	{
+		"id": "canyon_rubis", "name": "Canyon de Rubis", "short_name": "Canyon Rubis", "badge": "♦",
+		"tagline": "Falaises pourpres, temples sculptés & chutes turquoise",
+		"backdrop_path": "res://assets/ui/arenas/bg_canyon_rubis.jpg", "backdrop_tint": Color(1.0, 1.0, 1.0, 1.0), "backdrop_sat": 1.0,
+		"ui_color": Color(0.84, 0.28, 0.34), "ui_accent": Color(0.28, 0.92, 0.88), "bg_color": Color(0.28, 0.14, 0.18, 1.0),
+		"ambient_color": Color(0.94, 0.84, 0.84, 1.0), "ambient_energy": 0.44, "dir_light_color": Color(1.0, 0.90, 0.82, 1.0), "dir_light_energy": 1.38,
+		"tile_a": Color(0.82, 0.68, 0.66), "tile_b": Color(0.46, 0.32, 0.36), "grout_color": Color(0.20, 0.12, 0.14),
+		"island_top_color": Color(0.58, 0.34, 0.34), "island_bottom_color": Color(0.36, 0.20, 0.22), "rim_color": Color(0.76, 0.50, 0.42),
+		"uniform_curbs": true, "corner_medallion": "star_rosette", "border_glow_color": Color(0.30, 0.92, 0.90), "border_glow_energy": 0.0,
+		"pillar_color": Color(0.70, 0.48, 0.46), "corner_prop_type": "brazier", "corner_glow_color": Color(1.0, 0.66, 0.22), "corner_light_color": Color(1.0, 0.78, 0.42), "corner_light_energy": 0.48,
+		"mote_color": Color(1.0, 0.76, 0.56, 0.64), "mote_emission": Color(0.96, 0.58, 0.32), "mote_motion": "rise", "mote_count": 14,
+		"bgm_path": "res://assets/audio/music/bgm_canyon_petra_action.ogg",
+	},
+	{
+		"id": "olympe_soleil", "name": "Mont Olympe Doré", "short_name": "Olympe", "badge": "⚡",
+		"tagline": "Marbre d'or au-dessus des nuages & aurore de la Grèce antique",
+		"backdrop_path": "res://assets/ui/arenas/bg_olympe_soleil.jpg", "backdrop_tint": Color(1.0, 1.0, 1.0, 1.0), "backdrop_sat": 1.0,
+		"ui_color": Color(0.92, 0.70, 0.20), "ui_accent": Color(0.28, 0.72, 0.98), "bg_color": Color(0.34, 0.46, 0.68, 1.0),
+		"ambient_color": Color(0.96, 0.92, 0.82, 1.0), "ambient_energy": 0.46, "dir_light_color": Color(1.0, 0.94, 0.78, 1.0), "dir_light_energy": 1.42,
+		"tile_a": Color(0.92, 0.88, 0.78), "tile_b": Color(0.56, 0.52, 0.44), "grout_color": Color(0.22, 0.19, 0.14),
+		"island_top_color": Color(0.76, 0.68, 0.50), "island_bottom_color": Color(0.50, 0.44, 0.32), "rim_color": Color(0.90, 0.76, 0.36),
+		"uniform_curbs": true, "corner_medallion": "star_rosette", "border_glow_color": Color(1.0, 0.84, 0.32), "border_glow_energy": 0.0,
+		"pillar_color": Color(0.88, 0.82, 0.68), "corner_prop_type": "brazier", "corner_glow_color": Color(1.0, 0.78, 0.24), "corner_light_color": Color(1.0, 0.88, 0.48), "corner_light_energy": 0.48,
+		"mote_color": Color(1.0, 0.94, 0.60, 0.68), "mote_emission": Color(1.0, 0.84, 0.34), "mote_motion": "rise", "mote_count": 14,
+		"bgm_path": "res://assets/audio/music/bgm_ciel_eternel_action.ogg",
+	},
+	{
+		"id": "atoll_corail", "name": "Atoll de Bora-Bora", "short_name": "Bora-Bora", "badge": "🏝",
+		"tagline": "Lagon turquoise électrique, récifs coralliens & bungalows sur pilotis",
+		"backdrop_path": "res://assets/ui/arenas/bg_atoll_corail.jpg", "backdrop_tint": Color(1.0, 1.0, 1.0, 1.0), "backdrop_sat": 1.0,
+		"ui_color": Color(0.08, 0.78, 0.86), "ui_accent": Color(1.0, 0.82, 0.30), "bg_color": Color(0.10, 0.48, 0.58, 1.0),
+		"ambient_color": Color(0.90, 0.96, 0.94, 1.0), "ambient_energy": 0.46, "dir_light_color": Color(1.0, 0.97, 0.88, 1.0), "dir_light_energy": 1.40,
+		"tile_a": Color(0.86, 0.82, 0.70), "tile_b": Color(0.42, 0.56, 0.54), "grout_color": Color(0.16, 0.24, 0.24),
+		"island_top_color": Color(0.72, 0.60, 0.42), "island_bottom_color": Color(0.44, 0.36, 0.24), "rim_color": Color(0.82, 0.72, 0.52),
+		"uniform_curbs": true, "corner_medallion": "star_rosette", "border_glow_color": Color(0.20, 0.96, 0.96), "border_glow_energy": 0.0,
+		"pillar_color": Color(0.78, 0.68, 0.52), "corner_prop_type": "brazier", "corner_glow_color": Color(1.0, 0.74, 0.24), "corner_light_color": Color(1.0, 0.84, 0.48), "corner_light_energy": 0.46,
+		"mote_color": Color(0.64, 0.98, 1.0, 0.64), "mote_emission": Color(0.24, 0.94, 0.96), "mote_motion": "drift", "mote_count": 12,
+		"bgm_path": "res://assets/audio/music/bgm_taj_mahal_fun.ogg",
+	},
+	{
+		"id": "archive_astrale", "name": "Bibliothèque des Étoiles", "short_name": "Archive Astrale", "badge": "✨",
+		"tagline": "Grimoires saphir, astrolabes cyan & vitraux célestes",
+		"backdrop_path": "res://assets/ui/arenas/bg_archive_astrale.jpg", "backdrop_tint": Color(1.0, 1.0, 1.0, 1.0), "backdrop_sat": 1.0,
+		"ui_color": Color(0.22, 0.46, 0.88), "ui_accent": Color(0.36, 0.92, 1.0), "bg_color": Color(0.10, 0.16, 0.34, 1.0),
+		"ambient_color": Color(0.84, 0.90, 0.98, 1.0), "ambient_energy": 0.45, "dir_light_color": Color(0.94, 0.96, 1.0, 1.0), "dir_light_energy": 1.36,
+		"tile_a": Color(0.68, 0.74, 0.86), "tile_b": Color(0.30, 0.36, 0.52), "grout_color": Color(0.12, 0.16, 0.26),
+		"island_top_color": Color(0.34, 0.42, 0.60), "island_bottom_color": Color(0.18, 0.24, 0.40), "rim_color": Color(0.86, 0.74, 0.34),
+		"uniform_curbs": true, "corner_medallion": "star_rosette", "border_glow_color": Color(0.34, 0.90, 1.0), "border_glow_energy": 0.0,
+		"pillar_color": Color(0.56, 0.62, 0.78), "corner_prop_type": "armillary_orb", "corner_glow_color": Color(0.36, 0.90, 1.0), "corner_light_color": Color(0.64, 0.92, 1.0), "corner_light_energy": 0.48,
+		"mote_color": Color(0.68, 0.92, 1.0, 0.68), "mote_emission": Color(0.34, 0.88, 1.0), "mote_motion": "orbit", "mote_count": 14,
+		"bgm_path": "res://assets/audio/music/bgm_observatoire_celeste_action.ogg",
+	},
 ]
 
 static func normalize_arena_id(arena_id: String) -> String:
@@ -662,7 +975,7 @@ static func pick_random_arena(exclude_id: String = "") -> Dictionary:
 static func get_arena_prop_palette(arena_id: String) -> Dictionary:
 	var norm := normalize_arena_id(arena_id)
 	match norm:
-		"mont_volcanique":
+		"mont_volcanique", "grotte_magma":
 			return {
 				"gift_body": Color("#9E1B24"),
 				"gift_shadow": Color("#40080C"),
@@ -677,7 +990,7 @@ static func get_arena_prop_palette(arena_id: String) -> Dictionary:
 				"turret_alert_glow": Color("#FF1E2D"),
 				"crown_scale": Vector3(1.06, 1.14, 1.06),
 			}
-		"neo_metropolis":
+		"neo_metropolis", "vaisseau_amiral", "station_supernova", "base_lunaire":
 			return {
 				"gift_body": Color("#0B68F5"),
 				"gift_shadow": Color("#052266"),
@@ -692,7 +1005,7 @@ static func get_arena_prop_palette(arena_id: String) -> Dictionary:
 				"turret_alert_glow": Color("#FF2268"),
 				"crown_scale": Vector3(1.00, 0.86, 1.00),
 			}
-		"royaume_glace":
+		"royaume_glace", "fjord_boreal":
 			return {
 				"gift_body": Color("#1A82E0"),
 				"gift_shadow": Color("#0A366A"),
@@ -707,7 +1020,7 @@ static func get_arena_prop_palette(arena_id: String) -> Dictionary:
 				"turret_alert_glow": Color("#FF2A44"),
 				"crown_scale": Vector3(0.96, 1.18, 0.96),
 			}
-		"jungle_royale":
+		"jungle_royale", "temple_maya":
 			return {
 				"gift_body": Color("#1B8A42"),
 				"gift_shadow": Color("#0A3B1B"),
@@ -722,7 +1035,7 @@ static func get_arena_prop_palette(arena_id: String) -> Dictionary:
 				"turret_alert_glow": Color("#FF2D2D"),
 				"crown_scale": Vector3(1.08, 1.04, 1.08),
 			}
-		"arene_galactique":
+		"arene_galactique", "grotte_cristal", "archive_astrale":
 			return {
 				"gift_body": Color("#4122B8"),
 				"gift_shadow": Color("#180B4D"),
@@ -737,7 +1050,7 @@ static func get_arena_prop_palette(arena_id: String) -> Dictionary:
 				"turret_alert_glow": Color("#FF2E88"),
 				"crown_scale": Vector3(1.02, 1.12, 1.02),
 			}
-		"sanctuaire_sakura":
+		"sanctuaire_sakura", "patisserie_royale":
 			return {
 				"gift_body": Color("#D63874"),
 				"gift_shadow": Color("#5C1230"),
@@ -752,7 +1065,7 @@ static func get_arena_prop_palette(arena_id: String) -> Dictionary:
 				"turret_alert_glow": Color("#FF1E38"),
 				"crown_scale": Vector3(0.98, 1.08, 0.98),
 			}
-		"machu_picchu":
+		"machu_picchu", "atlantis_abysses", "cite_emeraude", "atoll_corail":
 			return {
 				"gift_body": Color("#1B857C"),
 				"gift_shadow": Color("#0A3A36"),
@@ -767,7 +1080,7 @@ static func get_arena_prop_palette(arena_id: String) -> Dictionary:
 				"turret_alert_glow": Color("#FF3326"),
 				"crown_scale": Vector3(1.06, 1.00, 1.06),
 			}
-		"pyramides_gizeh":
+		"pyramides_gizeh", "savane_soleil", "olympe_soleil":
 			return {
 				"gift_body": Color("#1A54AC"),
 				"gift_shadow": Color("#09224D"),
@@ -782,7 +1095,7 @@ static func get_arena_prop_palette(arena_id: String) -> Dictionary:
 				"turret_alert_glow": Color("#FF2A2A"),
 				"crown_scale": Vector3(1.04, 1.15, 1.04),
 			}
-		"grande_muraille":
+		"grande_muraille", "sanctuaire_automne", "table_festin":
 			return {
 				"gift_body": Color("#BD1E28"),
 				"gift_shadow": Color("#50080E"),
@@ -797,7 +1110,7 @@ static func get_arena_prop_palette(arena_id: String) -> Dictionary:
 				"turret_alert_glow": Color("#FF2424"),
 				"crown_scale": Vector3(1.05, 1.06, 1.05),
 			}
-		"taj_mahal":
+		"taj_mahal", "venise_canaux", "venise_carnaval":
 			return {
 				"gift_body": Color("#1B7E8C"),
 				"gift_shadow": Color("#0A363E"),
@@ -812,7 +1125,7 @@ static func get_arena_prop_palette(arena_id: String) -> Dictionary:
 				"turret_alert_glow": Color("#FF2842"),
 				"crown_scale": Vector3(1.00, 1.16, 1.00),
 			}
-		"paris_eiffel":
+		"paris_eiffel", "chateau_royal":
 			return {
 				"gift_body": Color("#244890"),
 				"gift_shadow": Color("#0E1D40"),
@@ -842,7 +1155,7 @@ static func get_arena_prop_palette(arena_id: String) -> Dictionary:
 				"turret_alert_glow": Color("#FF2028"),
 				"crown_scale": Vector3(1.06, 1.04, 1.06),
 			}
-		"canyon_petra":
+		"canyon_petra", "colonie_mars", "canyon_rubis":
 			return {
 				"gift_body": Color("#BA4A38"),
 				"gift_shadow": Color("#521D14"),
@@ -857,7 +1170,7 @@ static func get_arena_prop_palette(arena_id: String) -> Dictionary:
 				"turret_alert_glow": Color("#FF2A26"),
 				"crown_scale": Vector3(1.02, 1.02, 1.02),
 			}
-		"cite_steampunk":
+		"cite_steampunk", "laboratoire_alchimie", "lagon_pirates":
 			return {
 				"gift_body": Color("#1D6B60"),
 				"gift_shadow": Color("#0A2E28"),
@@ -872,7 +1185,7 @@ static func get_arena_prop_palette(arena_id: String) -> Dictionary:
 				"turret_alert_glow": Color("#FF2A20"),
 				"crown_scale": Vector3(1.04, 0.92, 1.04),
 			}
-		"observatoire_celeste":
+		"observatoire_celeste", "bibliotheque_magique":
 			return {
 				"gift_body": Color("#1F3684"),
 				"gift_shadow": Color("#0B1438"),

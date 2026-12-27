@@ -53,9 +53,21 @@ var total_traps_triggered: int = 0
 var total_powers_used: int = 0
 var _combo_count: int = 0
 
-# Camera base, dynamic micro-zoom focus & impact shake
+# Camera base, interactive free zoom/pan, dynamic micro-zoom focus & impact shake
 var _cam_base_pos: Vector3 = Vector3(0.0, 18.6, 14.1)
 var _cam_base_look: Vector3 = Vector3(0.0, -0.42, 0.74)
+var _cam_zoom: float = 1.0
+var _cam_zoom_target: float = 1.0
+var _cam_pan: Vector2 = Vector2.ZERO
+var _cam_pan_target: Vector2 = Vector2.ZERO
+var _cam_panning_drag: bool = false
+var _cam_pan_last_mouse: Vector2 = Vector2.ZERO
+var _cam_pinch_points: Dictionary = {}
+var _cam_pinch_prev_dist: float = 0.0
+var _cam_pinch_prev_mid: Vector2 = Vector2.ZERO
+var _cam_reset_btn: Button
+var _audio_listener: AudioListener3D
+var _night_dialogue_announced: bool = false
 var _cam_shake_time: float = 0.0
 var _cam_shake_duration: float = 0.26
 var _cam_shake_strength: float = 0.0
@@ -82,6 +94,7 @@ var highlights_root: Node3D
 var vfx_root: Node3D
 
 var pawn_nodes: Dictionary = {} # player_id -> Pawn3D
+var frozen_ice_nodes: Dictionary = {} # player_id -> Node3D (3D translucent ice cube from Boule de Neige!)
 var wall_nodes: Dictionary = {} # "h_x_y" or "v_x_y" -> Node3D
 var gift_nodes: Dictionary = {} # Vector2i -> Node3D
 var trap_nodes: Dictionary = {} # Vector2i -> Node3D
@@ -226,6 +239,13 @@ func _ready() -> void:
 	dialogue_director.silent_reaction_requested.connect(_on_director_silent_reaction)
 	# Every match ALWAYS starts in bright, crisp Day mode, then naturally transitions toward Sunset & Night!
 	TimeOfDaySystem.set_phase_01(TimeOfDaySystem.PHASE_DAY)
+	_night_dialogue_announced = false
+	# Mount active 3D AudioListener directly on Camera3D for real 3D/4D stereo panning & zoom attenuation!
+	if camera != null:
+		_audio_listener = AudioListener3D.new()
+		_audio_listener.name = "CameraAudioListener3D"
+		camera.add_child(_audio_listener)
+		_audio_listener.make_current()
 	_apply_arena_environment()
 	_init_containers()
 	_build_board_3d()
@@ -425,27 +445,27 @@ func _apply_arena_environment() -> void:
 func _get_board_theme_index() -> int:
 	var aid: String = ArenaCatalog.normalize_arena_id(str(_active_arena.get("id", "ciel_eternel")))
 	match aid:
-		"mont_volcanique":
+		"mont_volcanique", "grotte_magma":
 			return 1
-		"neo_metropolis":
+		"neo_metropolis", "vaisseau_amiral", "station_supernova", "base_lunaire", "colonie_mars":
 			return 2
-		"royaume_glace":
+		"royaume_glace", "fjord_boreal", "atlantis_abysses", "cite_emeraude":
 			return 3
-		"jungle_royale":
+		"jungle_royale", "temple_maya", "lagon_pirates", "atoll_corail":
 			return 4
-		"arene_galactique":
+		"arene_galactique", "grotte_cristal":
 			return 5
-		"taj_mahal":
+		"taj_mahal", "venise_canaux", "venise_carnaval", "olympe_soleil":
 			return 6
-		"sanctuaire_sakura":
+		"sanctuaire_sakura", "sanctuaire_automne", "table_festin", "patisserie_royale":
 			return 7
-		"pyramides_gizeh", "canyon_petra":
+		"pyramides_gizeh", "canyon_petra", "savane_soleil", "canyon_rubis":
 			return 8
-		"paris_eiffel":
+		"paris_eiffel", "chateau_royal":
 			return 9
-		"cite_steampunk":
+		"cite_steampunk", "laboratoire_alchimie":
 			return 10
-		"observatoire_celeste":
+		"observatoire_celeste", "bibliotheque_magique", "archive_astrale":
 			return 11
 		_:
 			return 0
@@ -634,6 +654,83 @@ func _init_containers() -> void:
 	wall_preview_node.visible = false
 	wall_preview_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	board_root.add_child(wall_preview_node)
+
+func _to_global_arena(local_pos: Vector3) -> Vector3:
+	return board_root.to_global(local_pos) if board_root != null else local_pos
+
+func _reset_free_camera() -> void:
+	_cam_zoom_target = 1.0
+	_cam_pan_target = Vector2.ZERO
+	_cam_transform_dirty = true
+	AudioManager.play_sfx("click", 0.03, 0.55)
+
+func _adjust_camera_zoom(delta_zoom: float) -> void:
+	_cam_zoom_target = clampf(_cam_zoom_target + delta_zoom, 0.45, 1.18)
+	_cam_transform_dirty = true
+
+func _clear_frozen_ice_visual(player_id: int, shatter: bool = false) -> void:
+	if not frozen_ice_nodes.has(player_id):
+		return
+	var ice: Node3D = frozen_ice_nodes[player_id]
+	frozen_ice_nodes.erase(player_id)
+	if is_instance_valid(ice):
+		if shatter and pawn_nodes.has(player_id):
+			var wpos: Vector3 = pawn_nodes[player_id].position
+			AudioManager.play_sfx_3d("ice_shatter", _to_global_arena(wpos))
+			_spawn_wall_shatter_vfx(wpos + Vector3(0.0, 0.42, 0.0), Color(0.56, 0.94, 1.0))
+			_spawn_burst_vfx(wpos + Vector3(0.0, 0.35, 0.0), Color(0.72, 0.96, 1.0))
+		ice.queue_free()
+
+func _spawn_frozen_ice_visual(player_id: int) -> void:
+	_clear_frozen_ice_visual(player_id, false)
+	if not pawn_nodes.has(player_id):
+		return
+	var pawn: Pawn3D = pawn_nodes[player_id]
+	var ice_root := Node3D.new()
+	ice_root.name = "FrozenIceCube"
+	pawn.add_child(ice_root)
+	frozen_ice_nodes[player_id] = ice_root
+
+	var block := MeshInstance3D.new()
+	block.mesh = _build_beveled_box_mesh(Vector3(0.94, 1.18, 0.94), 0.11)
+	var ice_mat := StandardMaterial3D.new()
+	ice_mat.albedo_color = Color(0.56, 0.92, 1.0, 0.54)
+	ice_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ice_mat.roughness = 0.14
+	ice_mat.metallic = 0.08
+	ice_mat.emission_enabled = true
+	ice_mat.emission = Color(0.32, 0.86, 1.0)
+	ice_mat.emission_energy_multiplier = 0.45
+	block.material_override = ice_mat
+	block.position = Vector3(0.0, 0.56, 0.0)
+	block.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	ice_root.add_child(block)
+
+	# Frost crystal shards crowning the ice cube
+	var shard_m := PrismMesh.new()
+	shard_m.size = Vector3(0.18, 0.28, 0.18)
+	var shard_mat := StandardMaterial3D.new()
+	shard_mat.albedo_color = Color(0.84, 0.98, 1.0, 0.84)
+	shard_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	shard_mat.roughness = 0.12
+	shard_mat.emission_enabled = true
+	shard_mat.emission = Color(0.56, 0.94, 1.0)
+	shard_mat.emission_energy_multiplier = 0.55
+	for sp in [
+		[Vector3(-0.34, 1.05, -0.28), Vector3(14, 20, 22)],
+		[Vector3(0.34, 1.02, 0.24), Vector3(-16, -30, -18)],
+		[Vector3(0.28, 0.30, -0.36), Vector3(-28, 10, -24)],
+	]:
+		var sh := MeshInstance3D.new()
+		sh.mesh = shard_m
+		sh.material_override = shard_mat
+		sh.position = sp[0]
+		sh.rotation_degrees = sp[1]
+		ice_root.add_child(sh)
+
+	ice_root.scale = Vector3(0.15, 0.15, 0.15)
+	var tw := create_tween()
+	tw.tween_property(ice_root, "scale", Vector3.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 func grid_to_world(g: Vector2i) -> Vector3:
 	return Vector3((float(g.x) - 4.0) * TILE_SPACING, 0.11, (float(g.y) - 4.0) * TILE_SPACING)
@@ -1564,6 +1661,15 @@ func _start_match() -> void:
 	total_walls_placed = 0
 	total_traps_triggered = 0
 	total_powers_used = 0
+	_night_dialogue_announced = false
+	_cam_zoom = 1.0
+	_cam_zoom_target = 1.0
+	_cam_pan = Vector2.ZERO
+	_cam_pan_target = Vector2.ZERO
+	_cam_transform_dirty = true
+	for fpid in frozen_ice_nodes.keys():
+		_clear_frozen_ice_visual(int(fpid), false)
+	frozen_ice_nodes.clear()
 	_panic_announced.clear()
 	_match_point_announced.clear()
 	_match_point_target_id = -1
@@ -1989,6 +2095,31 @@ func _begin_turn(player_id: int) -> void:
 	_update_hud()
 	_refresh_highlights()
 
+	# Check if player was FROZEN by a Boule de Neige (skips 1 full turn inside 3D ice cube, then shatters!)
+	if int(pl.get("frozen_turns", 0)) > 0:
+		pl["frozen_turns"] = maxi(0, int(pl["frozen_turns"]) - 1)
+		is_busy = true
+		_show_action_hint("❄️ %s est gelé par la Boule de Neige et passe son tour !" % pl["display_name"], Color(0.46, 0.92, 1.0))
+		if pawn_nodes.has(current_player_id):
+			pawn_nodes[current_player_id].set_expression("dizzy", 2.0)
+			var p_shiver: Pawn3D = pawn_nodes[current_player_id]
+			var bx := p_shiver.position.x
+			var stw := create_tween()
+			for _si in range(4):
+				stw.tween_property(p_shiver, "position:x", bx + 0.08, 0.06)
+				stw.tween_property(p_shiver, "position:x", bx - 0.08, 0.06)
+			stw.tween_property(p_shiver, "position:x", bx, 0.05)
+		await get_tree().create_timer(0.85).timeout
+		if not is_inside_tree():
+			return
+		_clear_frozen_ice_visual(current_player_id, true)
+		_update_hud()
+		await get_tree().create_timer(0.32).timeout
+		is_busy = false
+		if not match_over and is_inside_tree():
+			_advance_to_next_player()
+		return
+
 	# Check if player was stunned by a turret while cornered
 	if int(pl.get("stunned_turns", 0)) > 0:
 		pl["stunned_turns"] -= 1
@@ -2100,11 +2231,24 @@ func _run_bot_turn() -> void:
 			if broadcast_online:
 				OnlineMultiplayer.submit_match_action({"type": "power_ninja", "actor_slot": current_player_id, "power_index": p_idx})
 			await _execute_power_ninja(current_player_id, p_idx)
-		elif pid == "banana" or pid == "blackhole":
+		elif pid == "banana" or pid == "blackhole" or pid == "hole":
 			if broadcast_online:
 				var tt: Vector2i = decision["tile"]
 				OnlineMultiplayer.submit_match_action({"type": "power_trap", "actor_slot": current_player_id, "power_index": p_idx, "trap_type": pid, "tile": [tt.x, tt.y]})
 			await _execute_power_trap(current_player_id, p_idx, pid, decision["tile"])
+		elif pid == "teleport":
+			if broadcast_online:
+				var tp_t: Vector2i = decision["tile"]
+				OnlineMultiplayer.submit_match_action({"type": "power_teleport", "actor_slot": current_player_id, "power_index": p_idx, "tile": [tp_t.x, tp_t.y]})
+			await _execute_power_teleport(current_player_id, p_idx, decision["tile"])
+		elif pid == "snowball":
+			if broadcast_online:
+				OnlineMultiplayer.submit_match_action({"type": "power_snowball", "actor_slot": current_player_id, "power_index": p_idx, "rival_id": int(decision["rival_id"])})
+			await _execute_power_snowball(current_player_id, p_idx, int(decision["rival_id"]))
+		elif pid == "pistol":
+			if broadcast_online:
+				OnlineMultiplayer.submit_match_action({"type": "power_pistol", "actor_slot": current_player_id, "power_index": p_idx, "rival_id": int(decision["rival_id"])})
+			await _execute_power_pistol(current_player_id, p_idx, int(decision["rival_id"]))
 		elif pid == "turret":
 			if broadcast_online:
 				var tt2: Vector2i = decision["tile"]
@@ -2381,13 +2525,17 @@ func _apply_time_of_day_lighting() -> void:
 			if gm is ShaderMaterial:
 				(gm as ShaderMaterial).set_shader_parameter("emission_strength", 0.08 + n_emit)
 
-	# Keep HUD Day/Night pill icon synchronized
+	# Keep HUD Day/Night pill icon synchronized + trigger comedic "La nuit tombe, dépêchons !" once per match!
 	if _tod_btn != null and is_instance_valid(_tod_btn):
 		var icon_s: String = str(w["icon"])
 		if icon_s != _last_tod_icon:
 			_last_tod_icon = icon_s
 			_tod_btn.text = icon_s
 			_tod_btn.tooltip_text = "Cycle Jour/Nuit : %s (cliquer pour changer)" % str(w["label"])
+	if n_amt >= 0.42 and not _night_dialogue_announced and not match_over and dialogue_director != null and logic != null and not logic.players.is_empty():
+		_night_dialogue_announced = true
+		var spk := current_player_id if (current_player_id >= 0 and current_player_id < logic.players.size() and not logic.is_player_finished(current_player_id)) else 0
+		dialogue_director.propose_event("night_falling", spk, -1, logic.players, _build_banter_context())
 
 func _process(delta: float) -> void:
 	anim_time += delta
@@ -2409,16 +2557,51 @@ func _process(delta: float) -> void:
 			if bm != null:
 				bm.set_shader_parameter("board_inv_xform", inv_board)
 
+	# Interactive Free Camera Pan (IJKL or Shift+Arrows/WASD) + Smooth Zoom/Pan Interpolation!
+	if not match_over and not get_tree().paused:
+		var pan_inp := Vector2.ZERO
+		var shift_held := Input.is_key_pressed(KEY_SHIFT)
+		if Input.is_key_pressed(KEY_J) or (shift_held and (Input.is_key_pressed(KEY_LEFT) or Input.is_key_pressed(KEY_A))):
+			pan_inp.x -= 1.0
+		if Input.is_key_pressed(KEY_L) or (shift_held and (Input.is_key_pressed(KEY_RIGHT) or Input.is_key_pressed(KEY_D))):
+			pan_inp.x += 1.0
+		if Input.is_key_pressed(KEY_I) or (shift_held and (Input.is_key_pressed(KEY_UP) or Input.is_key_pressed(KEY_W))):
+			pan_inp.y -= 1.0
+		if Input.is_key_pressed(KEY_K) or (shift_held and (Input.is_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_S))):
+			pan_inp.y += 1.0
+		if pan_inp.length_squared() > 0.001:
+			pan_inp = pan_inp.normalized()
+			var pan_spd := 7.2 * clampf(_cam_zoom, 0.55, 1.15)
+			_cam_pan_target.x = clampf(_cam_pan_target.x + pan_inp.x * pan_spd * delta, -5.2, 5.2)
+			_cam_pan_target.y = clampf(_cam_pan_target.y + pan_inp.y * pan_spd * delta, -4.8, 4.8)
+			_cam_transform_dirty = true
+
+	var zoom_diff := absf(_cam_zoom - _cam_zoom_target)
+	var pan_diff := _cam_pan.distance_to(_cam_pan_target)
+	if zoom_diff > 0.0005 or pan_diff > 0.0008:
+		var k_cam := clampf(delta * 11.0, 0.0, 1.0)
+		_cam_zoom = lerpf(_cam_zoom, _cam_zoom_target, k_cam)
+		_cam_pan = _cam_pan.lerp(_cam_pan_target, k_cam)
+		if absf(_cam_zoom - _cam_zoom_target) <= 0.0005:
+			_cam_zoom = _cam_zoom_target
+		if _cam_pan.distance_to(_cam_pan_target) <= 0.0008:
+			_cam_pan = _cam_pan_target
+		_cam_transform_dirty = true
+
 	# Rock-solid static camera when idle -> eliminates shadow-cascade swimming, bevel crawl & arena shimmer!
-	# Only updates transform during active cinematic focus zoom or impact shake, then snaps cleanly to base.
+	# Smoothly applies Interactive Free Zoom + Pan + Cinematic Focus + Impact Shake, then snaps cleanly.
 	if _cam_focus_timer > 0.0 or _cam_shake_time > 0.0 or _cam_transform_dirty:
 		var focus_t := 0.0
 		if _cam_focus_timer > 0.0:
 			_cam_focus_timer = maxf(0.0, _cam_focus_timer - delta)
 			var norm := 1.0 - (_cam_focus_timer / maxf(0.01, _cam_focus_duration))
 			focus_t = sin(clampf(norm, 0.0, 1.0) * PI) * _cam_focus_strength
-		var focus_cam_pos := _cam_base_pos.lerp(_cam_focus_world + Vector3(0.0, 9.2, 6.8), focus_t)
-		var focus_look := _cam_base_look.lerp(_cam_focus_world, focus_t * 0.65)
+		var pan_offset := Vector3(_cam_pan.x, 0.0, _cam_pan.y)
+		var base_look_panned := _cam_base_look + pan_offset
+		var base_vec := _cam_base_pos - _cam_base_look
+		var zoomed_cam_pos := base_look_panned + base_vec * _cam_zoom
+		var focus_cam_pos := zoomed_cam_pos.lerp(_cam_focus_world + Vector3(0.0, 9.2, 6.8), focus_t)
+		var focus_look := base_look_panned.lerp(_cam_focus_world, focus_t * 0.65)
 		if _cam_shake_time > 0.0:
 			_cam_shake_time = maxf(0.0, _cam_shake_time - delta)
 			var amt := _cam_shake_strength * (_cam_shake_time / _cam_shake_duration)
@@ -2428,7 +2611,15 @@ func _process(delta: float) -> void:
 		else:
 			camera.position = focus_cam_pos
 		camera.look_at(focus_look, Vector3.UP)
-		_cam_transform_dirty = (_cam_focus_timer > 0.0 or _cam_shake_time > 0.0)
+		_cam_transform_dirty = (
+			_cam_focus_timer > 0.0
+			or _cam_shake_time > 0.0
+			or absf(_cam_zoom - _cam_zoom_target) > 0.0005
+			or _cam_pan.distance_to(_cam_pan_target) > 0.0008
+		)
+		if _cam_reset_btn != null:
+			var is_custom := (absf(_cam_zoom_target - 1.0) > 0.03 or _cam_pan_target.length() > 0.15)
+			_cam_reset_btn.text = "🎯" if not is_custom else "%d%%" % int(roundf(100.0 / maxf(0.45, _cam_zoom_target)))
 
 	# Calm, organic torch flame breathing (gentle natural sway, zero jitter!)
 	for i in range(torch_flames.size()):
@@ -2578,30 +2769,113 @@ func _unhandled_input(event: InputEvent) -> void:
 		_toggle_pause()
 		return
 
-	if match_over or is_busy or get_tree().paused:
+	if match_over or get_tree().paused:
+		return
+
+	# === FREE INTERACTIVE CAMERA ZOOM & PAN (Works anytime during live play & bot turns!) ===
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
+			_adjust_camera_zoom(-0.085)
+			get_viewport().set_input_as_handled()
+			return
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
+			_adjust_camera_zoom(0.085)
+			get_viewport().set_input_as_handled()
+			return
+		elif mb.button_index == MOUSE_BUTTON_RIGHT or mb.button_index == MOUSE_BUTTON_MIDDLE:
+			_cam_panning_drag = mb.pressed
+			_cam_pan_last_mouse = mb.position
+			get_viewport().set_input_as_handled()
+			return
+	elif event is InputEventMouseMotion and _cam_panning_drag:
+		var mm := event as InputEventMouseMotion
+		var d_px := mm.position - _cam_pan_last_mouse
+		_cam_pan_last_mouse = mm.position
+		var drag_scale := 0.0145 * clampf(_cam_zoom, 0.45, 1.18)
+		_cam_pan_target.x = clampf(_cam_pan_target.x - d_px.x * drag_scale, -5.2, 5.2)
+		_cam_pan_target.y = clampf(_cam_pan_target.y - d_px.y * drag_scale, -4.8, 4.8)
+		_cam_transform_dirty = true
+		get_viewport().set_input_as_handled()
+		return
+	elif event is InputEventMagnifyGesture:
+		var mg := event as InputEventMagnifyGesture
+		if mg.factor > 0.01:
+			_cam_zoom_target = clampf(_cam_zoom_target / mg.factor, 0.45, 1.18)
+			_cam_transform_dirty = true
+			get_viewport().set_input_as_handled()
+			return
+	elif event is InputEventKey and event.pressed and not event.echo:
+		var ke := event as InputEventKey
+		if ke.keycode == KEY_EQUAL or ke.keycode == KEY_KP_ADD:
+			_adjust_camera_zoom(-0.10)
+			return
+		elif ke.keycode == KEY_MINUS or ke.keycode == KEY_KP_SUBTRACT:
+			_adjust_camera_zoom(0.10)
+			return
+		elif ke.keycode == KEY_C or ke.keycode == KEY_HOME:
+			_reset_free_camera()
+			return
+
+	# Mobile 2-finger pinch-to-zoom & 2-finger pan
+	if event is InputEventScreenTouch:
+		var st := event as InputEventScreenTouch
+		if st.pressed:
+			_cam_pinch_points[st.index] = st.position
+			if _cam_pinch_points.size() == 2:
+				var pts := _cam_pinch_points.values()
+				_cam_pinch_prev_dist = (pts[0] as Vector2).distance_to(pts[1] as Vector2)
+				_cam_pinch_prev_mid = ((pts[0] as Vector2) + (pts[1] as Vector2)) * 0.5
+				_active_touch_id = -1
+				return
+		else:
+			_cam_pinch_points.erase(st.index)
+			if _cam_pinch_points.size() < 2:
+				_cam_pinch_prev_dist = 0.0
+	elif event is InputEventScreenDrag and _cam_pinch_points.size() >= 2:
+		var sd := event as InputEventScreenDrag
+		_cam_pinch_points[sd.index] = sd.position
+		var pts := _cam_pinch_points.values()
+		if pts.size() >= 2:
+			var cur_dist := (pts[0] as Vector2).distance_to(pts[1] as Vector2)
+			var cur_mid := ((pts[0] as Vector2) + (pts[1] as Vector2)) * 0.5
+			if _cam_pinch_prev_dist > 10.0:
+				var ratio := _cam_pinch_prev_dist / maxf(10.0, cur_dist)
+				_cam_zoom_target = clampf(_cam_zoom_target * ratio, 0.45, 1.18)
+				var md := cur_mid - _cam_pinch_prev_mid
+				var pscale := 0.015 * _cam_zoom
+				_cam_pan_target.x = clampf(_cam_pan_target.x - md.x * pscale, -5.2, 5.2)
+				_cam_pan_target.y = clampf(_cam_pan_target.y - md.y * pscale, -4.8, 4.8)
+				_cam_transform_dirty = true
+			_cam_pinch_prev_dist = cur_dist
+			_cam_pinch_prev_mid = cur_mid
+			return
+
+	if is_busy:
 		return
 	if not _is_current_turn_local_human():
 		return
 	var pl := logic.players[current_player_id]
 
-	# Keyboard shortcuts (always supported alongside touch — AZERTY & QWERTY safe!)
+	# Keyboard shortcuts (always supported alongside touch — AZERTY & QWERTY safe! Shift+WASD/Arrows pans camera)
 	if action_mode != ActionMode.MOVE and event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_Q or event.physical_keycode == KEY_Q or event.keycode == KEY_B:
 			_set_action_mode(ActionMode.MOVE)
 			return
-	if event.is_action_pressed("move_up"):
-		_try_direction_move(Vector2i(0, -1))
-		return
-	elif event.is_action_pressed("move_down"):
-		_try_direction_move(Vector2i(0, 1))
-		return
-	elif event.is_action_pressed("move_left"):
-		_try_direction_move(Vector2i(-1, 0))
-		return
-	elif event.is_action_pressed("move_right"):
-		_try_direction_move(Vector2i(1, 0))
-		return
-	elif event.is_action_pressed("toggle_wall"):
+	if not Input.is_key_pressed(KEY_SHIFT):
+		if event.is_action_pressed("move_up"):
+			_try_direction_move(Vector2i(0, -1))
+			return
+		elif event.is_action_pressed("move_down"):
+			_try_direction_move(Vector2i(0, 1))
+			return
+		elif event.is_action_pressed("move_left"):
+			_try_direction_move(Vector2i(-1, 0))
+			return
+		elif event.is_action_pressed("move_right"):
+			_try_direction_move(Vector2i(1, 0))
+			return
+	if event.is_action_pressed("toggle_wall"):
 		var cur_w := int(pl["walls_left"])
 		if cur_w <= 0:
 			_set_action_mode(ActionMode.WALL_REMOVE if action_mode != ActionMode.WALL_REMOVE else ActionMode.MOVE)
@@ -2835,7 +3109,22 @@ func _handle_board_tap(screen_pos: Vector2, is_touch: bool = false) -> void:
 		if not closest_w.is_empty():
 			_player_commit_wall_retrieve(closest_w)
 	elif action_mode == ActionMode.POWER_TILE:
-		if active_power_id == "dynamite":
+		if active_power_id == "teleport":
+			var tp_tiles := logic.get_valid_teleport_tiles(current_player_id, 3)
+			if tp_tiles.has(tile):
+				_player_commit_power_teleport(tile)
+			elif is_touch and not tp_tiles.is_empty():
+				var best_tp := Vector2i(-1, -1)
+				var best_d := TILE_SPACING * 0.90
+				for cand_tp in tp_tiles:
+					var tw := grid_to_world(cand_tp)
+					var d := Vector2(pt.x - tw.x, pt.z - tw.z).length()
+					if d < best_d:
+						best_d = d
+						best_tp = cand_tp
+				if best_tp != Vector2i(-1, -1):
+					_player_commit_power_teleport(best_tp)
+		elif active_power_id == "dynamite":
 			if logic.is_in_bounds(tile) and tile != logic.players[current_player_id]["pos"]:
 				_player_commit_power_trap(tile)
 		elif logic.can_place_trap_at(tile, current_player_id, active_power_id != "turret"):
@@ -2858,12 +3147,27 @@ func _handle_board_tap(screen_pos: Vector2, is_touch: bool = false) -> void:
 					best_d = d
 					rival_id = oid
 		if rival_id >= 0 and rival_id != current_player_id:
-			var sw_check := logic.can_swap_with_rival(current_player_id, rival_id)
-			if bool(sw_check["ok"]):
-				_player_commit_power_swap(rival_id)
+			if active_power_id == "snowball":
+				var sb_chk := logic.can_target_rival_weapon(current_player_id, rival_id)
+				if bool(sb_chk["ok"]):
+					_player_commit_power_snowball(rival_id)
+				else:
+					AudioManager.play_sfx("click", 0.0)
+					_show_action_hint(str(sb_chk["reason"]), Color(0.56, 0.92, 1.0))
+			elif active_power_id == "pistol":
+				var ps_chk := logic.can_target_rival_weapon(current_player_id, rival_id)
+				if bool(ps_chk["ok"]):
+					_player_commit_power_pistol(rival_id)
+				else:
+					AudioManager.play_sfx("click", 0.0)
+					_show_action_hint(str(ps_chk["reason"]), Color(1.0, 0.56, 0.24))
 			else:
-				AudioManager.play_sfx("click", 0.0)
-				_show_toast(str(sw_check["reason"]), Color(1.0, 0.72, 0.22))
+				var sw_check := logic.can_swap_with_rival(current_player_id, rival_id)
+				if bool(sw_check["ok"]):
+					_player_commit_power_swap(rival_id)
+				else:
+					AudioManager.play_sfx("click", 0.0)
+					_show_action_hint(str(sw_check["reason"]), Color(1.0, 0.72, 0.22))
 	elif action_mode == ActionMode.POWER_WALL:
 		var adj := logic.get_adjacent_walls(logic.players[current_player_id]["pos"], false)
 		var closest_w: Dictionary = {}
@@ -3029,6 +3333,42 @@ func _player_commit_power_swap(rival_id: int) -> void:
 	if OnlineMultiplayer != null and OnlineMultiplayer.is_online_match and not _executing_remote:
 		OnlineMultiplayer.submit_match_action({"type": "power_swap", "actor_slot": current_player_id, "power_index": active_power_index, "rival_id": rival_id})
 	await _execute_power_swap(current_player_id, active_power_index, rival_id)
+	is_busy = false
+	if not match_over:
+		_advance_to_next_player()
+
+func _player_commit_power_snowball(rival_id: int) -> void:
+	if is_busy or match_over:
+		return
+	is_busy = true
+	_clear_highlights()
+	if OnlineMultiplayer != null and OnlineMultiplayer.is_online_match and not _executing_remote:
+		OnlineMultiplayer.submit_match_action({"type": "power_snowball", "actor_slot": current_player_id, "power_index": active_power_index, "rival_id": rival_id})
+	await _execute_power_snowball(current_player_id, active_power_index, rival_id)
+	is_busy = false
+	if not match_over:
+		_advance_to_next_player()
+
+func _player_commit_power_pistol(rival_id: int) -> void:
+	if is_busy or match_over:
+		return
+	is_busy = true
+	_clear_highlights()
+	if OnlineMultiplayer != null and OnlineMultiplayer.is_online_match and not _executing_remote:
+		OnlineMultiplayer.submit_match_action({"type": "power_pistol", "actor_slot": current_player_id, "power_index": active_power_index, "rival_id": rival_id})
+	await _execute_power_pistol(current_player_id, active_power_index, rival_id)
+	is_busy = false
+	if not match_over:
+		_advance_to_next_player()
+
+func _player_commit_power_teleport(dest_tile: Vector2i) -> void:
+	if is_busy or match_over:
+		return
+	is_busy = true
+	_clear_highlights()
+	if OnlineMultiplayer != null and OnlineMultiplayer.is_online_match and not _executing_remote:
+		OnlineMultiplayer.submit_match_action({"type": "power_teleport", "actor_slot": current_player_id, "power_index": active_power_index, "tile": [dest_tile.x, dest_tile.y]})
+	await _execute_power_teleport(current_player_id, active_power_index, dest_tile)
 	is_busy = false
 	if not match_over:
 		_advance_to_next_player()
@@ -3285,11 +3625,11 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 		if not is_inside_tree():
 			return
 	else:
-		AudioManager.play_jump_whoosh()
-		# Immediately release the tile the pawn just jumped OFF so it springs back up naturally!
-		_release_tile_if_vacated(old_pos, player_id)
 		var from_w := grid_to_world_seated(old_pos)
 		var to_w := grid_to_world_seated(final_target)
+		AudioManager.play_jump_whoosh(_to_global_arena(from_w))
+		# Immediately release the tile the pawn just jumped OFF so it springs back up naturally!
+		_release_tile_if_vacated(old_pos, player_id)
 		var pl_cos: Dictionary = CustomizationCatalog.normalize_loadout(pl.get("cosmetics", {}))
 		var pvars: Dictionary = pl_cos.get("variants", {}) if pl_cos.get("variants") is Dictionary else {}
 		var trail_id: String = str(pl_cos.get("trail", "none"))
@@ -3301,8 +3641,8 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 		await pawn_nodes[player_id].animate_hop_to(to_w)
 		if not is_inside_tree():
 			return
-		# Tactile weighted touchdown: surface-matched footstep + carved-stone tile thump!
-		AudioManager.play_footstep(str(_active_arena.get("id", "ciel_eternel")))
+		# Tactile weighted touchdown: surface-matched 3D spatial footstep + carved-stone tile thump!
+		AudioManager.play_footstep(str(_active_arena.get("id", "ciel_eternel")), _to_global_arena(to_w))
 		_sync_tile_depressions(final_target)
 		_spawn_landing_dust_vfx(grid_to_world(final_target), pl["color"])
 		var imp_id: String = str(pl_cos.get("impact_fx", "none"))
@@ -3363,7 +3703,7 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 			if ttype == "banana":
 				if trap_owner == 0:
 					GameState.record_stat("bananas_triggered", 1)
-				AudioManager.play_sfx("banana")
+				AudioManager.play_sfx_3d("banana", _to_global_arena(grid_to_world(final_target)))
 				_trigger_camera_shake(0.14, 0.20)
 				if had_baited_gift:
 					dialogue_director.propose_direct_line(trap_owner, "Cadeau piégé ! Surprise sous le ruban !", "smug", "Piège Cadeau", Color(1.0, 0.86, 0.16), DialogueDirector.Priority.P1_CRITICAL, logic.players, true)
@@ -3375,16 +3715,20 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 				_release_tile_if_vacated(final_target, player_id)
 				await pawn_nodes[player_id].animate_slip_to(grid_to_world_seated(slip_target))
 				_sync_tile_depressions(slip_target)
-			elif ttype == "blackhole":
-				AudioManager.play_sfx("blackhole")
-				_trigger_camera_shake(0.24, 0.28)
+			elif ttype == "blackhole" or ttype == "hole":
 				var bh_w := grid_to_world(final_target)
-				VFX_LAB.call("spawn_explosion_energy", vfx_root, bh_w, Color(0.76, 0.20, 1.0), Color(0.22, 0.84, 1.0), 1.05)
-				VFX_LAB.call("spawn_lightning_strike", vfx_root, bh_w + Vector3(0, 5.2, 0), bh_w, Color(0.96, 0.98, 1.0), Color(0.74, 0.18, 1.0))
+				AudioManager.play_sfx_3d("hole_fall" if ttype == "hole" else "blackhole", _to_global_arena(bh_w))
+				_trigger_camera_shake(0.24, 0.28)
+				var fx_c1 := Color(0.95, 0.36, 0.14) if ttype == "hole" else Color(0.76, 0.20, 1.0)
+				var fx_c2 := Color(0.24, 0.12, 0.08) if ttype == "hole" else Color(0.22, 0.84, 1.0)
+				VFX_LAB.call("spawn_explosion_energy", vfx_root, bh_w, fx_c1, fx_c2, 1.05)
+				if ttype == "blackhole":
+					VFX_LAB.call("spawn_lightning_strike", vfx_root, bh_w + Vector3(0, 5.2, 0), bh_w, Color(0.96, 0.98, 1.0), Color(0.74, 0.18, 1.0))
 				if had_baited_gift:
-					dialogue_director.propose_direct_line(trap_owner, "Trou Noir sous le cadeau ! Bon voyage !", "smug", "Piège Cadeau", Color(0.84, 0.34, 1.0), DialogueDirector.Priority.P1_CRITICAL, logic.players, true)
+					dialogue_director.propose_direct_line(trap_owner, "Tu avances ou tu recules ? Retour départ !", "smug", "Piège Trou", Color(1.0, 0.56, 0.22), DialogueDirector.Priority.P1_CRITICAL, logic.players, true)
 				else:
 					_trigger_rivalry_exchange("black_hole", trap_owner, player_id, "smug", "surprised", true)
+				# STRICT RULE: Falling into ANY Hole / Black Hole ALWAYS returns victim to their exact starting tile!
 				var warp_target := logic.compute_blackhole_target(player_id)
 				pl["pos"] = warp_target
 				_release_tile_if_vacated(final_target, player_id)
@@ -3521,7 +3865,7 @@ func _execute_wall_placement(player_id: int, wx: int, wy: int, horizontal: bool)
 	total_walls_placed += 1
 	if player_id == 0:
 		GameState.record_stat("walls_placed", 1)
-	AudioManager.play_wall_build(str(_active_arena.get("id", "ciel_eternel")))
+	AudioManager.play_wall_build(str(_active_arena.get("id", "ciel_eternel")), _to_global_arena(wall_to_world(wx, wy)))
 	GameState.trigger_haptic(20)
 	var pl := logic.players[player_id]
 	if pawn_nodes.has(player_id):
@@ -3592,8 +3936,8 @@ func _execute_power_ninja(player_id: int, power_index: int) -> void:
 		GameState.record_stat("ninja_used", 1)
 		_track_human_mission("ninja_used", 1)
 		_advance_tutorial_if_step(3)
-	AudioManager.play_smoke_poof()
 	var nw := grid_to_world(pl["pos"])
+	AudioManager.play_smoke_poof(_to_global_arena(nw))
 	VFX_LAB.call("spawn_ninja_smoke_vanish", vfx_root, nw, Color(0.68, 0.34, 1.0))
 	_trigger_camera_shake(0.10, 0.16)
 	# Immediately vanish completely from all opponents' view (only the owner can see their translucent ghost!)
@@ -3740,7 +4084,7 @@ func _execute_power_dynamite(player_id: int, power_index: int, tile: Vector2i) -
 		if not is_inside_tree():
 			return
 
-	AudioManager.play_sfx("dynamite")
+	AudioManager.play_sfx_3d("dynamite", _to_global_arena(blast_world))
 	GameState.trigger_haptic(55)
 	_trigger_cam_focus(blast_world, 0.30, 0.62)
 	await _trigger_hitstop(0.045)
@@ -3765,7 +4109,7 @@ func _execute_power_dynamite(player_id: int, power_index: int, tile: Vector2i) -
 
 	if broken_count > 0 and player_id == 0:
 		_track_human_mission("wall_smashed", broken_count)
-	# Knock back any unfinished ENEMY on or within 1 tile of the blast (2v2 allies protected!)
+	# STRICT RULE: Explosion ALWAYS knocks back any unfinished ENEMY on/within 1 tile BACK 3 TILES!
 	var hit_rivals: Array[int] = []
 	for other in logic.players:
 		var oid: int = int(other["id"])
@@ -3781,7 +4125,7 @@ func _execute_power_dynamite(player_id: int, power_index: int, tile: Vector2i) -
 		_trigger_rivalry_exchange("dynamite_hit", player_id, hit_rivals[0], "happy", "dizzy", true)
 		for oid in hit_rivals:
 			var old_op: Vector2i = logic.players[oid]["pos"]
-			var kb := logic.compute_turret_knockback(oid, tile)
+			var kb := logic.compute_pushback_tiles(oid, 3)
 			logic.players[oid]["pos"] = kb
 			logic.players[oid]["traps_triggered"] += 1
 			_release_tile_if_vacated(old_op, oid)
@@ -3832,7 +4176,7 @@ func _fire_single_turret(turret_tile: Vector2i, target_player_id: int) -> void:
 			if dir.length() > 0.01:
 				head.rotation.y = atan2(dir.x, dir.z)
 
-	AudioManager.play_sfx("turret_fire")
+	AudioManager.play_sfx_3d("turret_fire", _to_global_arena(turret_world))
 	_trigger_camera_shake(0.20, 0.26)
 	_spawn_turret_tracers(turret_world, target_world)
 	VFX_LAB.call("spawn_plasma_projectile", vfx_root, turret_world, target_world, alert_glow_col.lerp(Color(1.0, 0.85, 0.25), 0.45), 0.22)
@@ -3840,7 +4184,7 @@ func _fire_single_turret(turret_tile: Vector2i, target_player_id: int) -> void:
 	if not is_inside_tree():
 		return
 
-	AudioManager.play_sfx("turret_hit")
+	AudioManager.play_sfx_3d("turret_hit", _to_global_arena(target_world))
 	total_traps_triggered += 1
 	target_pl["traps_triggered"] += 1
 	VFX_LAB.call("spawn_lightning_strike", vfx_root, target_world + Vector3(0, 4.2, 0), target_world - Vector3(0, 0.34, 0), Color(0.95, 1.0, 1.0), Color(0.22, 0.88, 1.0))
@@ -4047,7 +4391,7 @@ func _execute_power_hammer(player_id: int, power_index: int, wall_dict: Dictiona
 		return
 
 	if logic.remove_wall(k, horiz):
-		AudioManager.play_sfx("hammer")
+		AudioManager.play_sfx_3d("hammer", _to_global_arena(wall_world))
 		GameState.trigger_haptic(45)
 		_trigger_cam_focus(wall_world, 0.26, 0.54)
 		await _trigger_hitstop(0.038)
@@ -4084,7 +4428,7 @@ func _execute_power_swap(player_id: int, power_index: int, rival_id: int) -> voi
 	pl["pos"] = r_pos
 	rv["pos"] = p_pos
 
-	AudioManager.play_sfx("swap")
+	AudioManager.play_sfx_3d("swap", _to_global_arena((grid_to_world(p_pos) + grid_to_world(r_pos)) * 0.5))
 	GameState.trigger_haptic(34)
 	_trigger_cam_focus((grid_to_world(p_pos) + grid_to_world(r_pos)) * 0.5, 0.22, 0.52)
 	_trigger_camera_shake(0.18, 0.24)
@@ -4107,6 +4451,182 @@ func _execute_power_swap(player_id: int, power_index: int, rival_id: int) -> voi
 		await _on_player_finished_camp(player_id)
 	if not match_over and not logic.is_player_finished(rival_id) and logic.is_goal_tile(rival_id, rv["pos"]):
 		await _on_player_finished_camp(rival_id)
+
+func _execute_power_snowball(player_id: int, power_index: int, rival_id: int) -> void:
+	var pl := logic.players[player_id]
+	var rv := logic.players[rival_id]
+	pl["powers"].remove_at(power_index)
+	pl["powers_used"] += 1
+	total_powers_used += 1
+	if player_id == 0:
+		GameState.record_stat("powers_used", 1)
+		_advance_tutorial_if_step(3)
+	var from_w := grid_to_world(pl["pos"]) + Vector3(0.0, 0.65, 0.0)
+	var to_w := grid_to_world(rv["pos"]) + Vector3(0.0, 0.60, 0.0)
+	if pawn_nodes.has(player_id) and _is_pawn_visible_to_viewer(player_id):
+		pawn_nodes[player_id].animate_power_attack(to_w)
+	AudioManager.play_sfx_3d("snowball_throw", _to_global_arena(from_w))
+
+	# Flying 3D Snowball Projectile with Frost Glow
+	var ball := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.21
+	sm.height = 0.42
+	var bmat := StandardMaterial3D.new()
+	bmat.albedo_color = Color(0.92, 0.98, 1.0)
+	bmat.roughness = 0.35
+	bmat.emission_enabled = true
+	bmat.emission = Color(0.46, 0.90, 1.0)
+	bmat.emission_energy_multiplier = 0.72
+	ball.mesh = sm
+	ball.material_override = bmat
+	ball.position = from_w
+	vfx_root.add_child(ball)
+	var mid_w := (from_w + to_w) * 0.5 + Vector3(0.0, 1.35, 0.0)
+	var tw := create_tween()
+	tw.tween_property(ball, "position", mid_w, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(ball, "position", to_w, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	await tw.finished
+	if is_instance_valid(ball):
+		ball.queue_free()
+	if not is_inside_tree():
+		return
+
+	# Impact Freeze! Target loses 1 full turn trapped inside a 3D translucent ice cube!
+	rv["frozen_turns"] = int(rv.get("frozen_turns", 0)) + 1
+	rv["traps_triggered"] += 1
+	total_traps_triggered += 1
+	AudioManager.play_sfx_3d("ice_freeze", _to_global_arena(to_w))
+	GameState.trigger_haptic(34)
+	_trigger_camera_shake(0.18, 0.24)
+	_trigger_cam_focus(to_w, 0.22, 0.50)
+	_spawn_burst_vfx(to_w, Color(0.56, 0.94, 1.0))
+	VFX_LAB.call("spawn_shockwave", vfx_root, Vector3(to_w.x, 0.16, to_w.z), Color(0.46, 0.92, 1.0), 1.45, 0.32)
+	_spawn_frozen_ice_visual(rival_id)
+	if pawn_nodes.has(rival_id):
+		pawn_nodes[rival_id].set_expression("dizzy", 3.0)
+	_trigger_rivalry_exchange("snowball_hit", player_id, rival_id, "happy", "dizzy", true)
+	_update_hud()
+	await get_tree().create_timer(0.36).timeout
+	ReplayRecorder.capture_beat()
+
+func _execute_power_pistol(player_id: int, power_index: int, rival_id: int) -> void:
+	var pl := logic.players[player_id]
+	var rv := logic.players[rival_id]
+	pl["powers"].remove_at(power_index)
+	pl["powers_used"] += 1
+	total_powers_used += 1
+	if player_id == 0:
+		GameState.record_stat("powers_used", 1)
+		_advance_tutorial_if_step(3)
+	var from_w := grid_to_world(pl["pos"]) + Vector3(0.0, 0.62, 0.0)
+	var to_w := grid_to_world(rv["pos"]) + Vector3(0.0, 0.58, 0.0)
+	if pawn_nodes.has(player_id) and _is_pawn_visible_to_viewer(player_id):
+		pawn_nodes[player_id].animate_power_attack(to_w)
+	AudioManager.play_sfx_3d("pistol_shot", _to_global_arena(from_w))
+	_spawn_turret_tracers(from_w, to_w)
+	VFX_LAB.call("spawn_plasma_projectile", vfx_root, from_w, to_w, Color(1.0, 0.52, 0.16), 0.18)
+	await get_tree().create_timer(0.20).timeout
+	if not is_inside_tree():
+		return
+
+	# STRICT RULE: Pistol Choc ALWAYS knocks the target BACK 3 TILES!
+	var old_rp: Vector2i = rv["pos"]
+	var kb := logic.compute_pushback_tiles(rival_id, 3)
+	rv["pos"] = kb
+	rv["traps_triggered"] += 1
+	total_traps_triggered += 1
+	AudioManager.play_sfx_3d("turret_hit", _to_global_arena(to_w))
+	GameState.trigger_haptic(42)
+	_trigger_cam_focus(to_w, 0.24, 0.52)
+	await _trigger_hitstop(0.035)
+	if not is_inside_tree():
+		return
+	_trigger_camera_shake(0.28, 0.30)
+	VFX_LAB.call("spawn_explosion_energy", vfx_root, to_w, Color(1.0, 0.48, 0.14), Color(1.0, 0.88, 0.24), 0.95)
+	_trigger_rivalry_exchange("pistol_hit", player_id, rival_id, "smug", "angry", true)
+	_release_tile_if_vacated(old_rp, rival_id)
+	await pawn_nodes[rival_id].animate_turret_hit(grid_to_world_seated(kb))
+	if not is_inside_tree():
+		return
+	_sync_tile_depressions(kb)
+	_update_hud()
+	ReplayRecorder.capture_beat()
+
+func _execute_power_teleport(player_id: int, power_index: int, dest_tile: Vector2i) -> void:
+	var pl := logic.players[player_id]
+	var old_pos: Vector2i = pl["pos"]
+	pl["powers"].remove_at(power_index)
+	pl["powers_used"] += 1
+	total_powers_used += 1
+	if player_id == 0:
+		GameState.record_stat("powers_used", 1)
+		_advance_tutorial_if_step(3)
+	var from_w := grid_to_world(old_pos)
+	var to_w := grid_to_world(dest_tile)
+	AudioManager.play_sfx_3d("teleport_warp", _to_global_arena(from_w))
+	GameState.trigger_haptic(30)
+	_trigger_camera_shake(0.14, 0.20)
+	VFX_LAB.call("spawn_electric_trail", vfx_root, from_w + Vector3(0, 0.45, 0), to_w + Vector3(0, 0.45, 0), Color(0.18, 0.96, 1.0))
+	VFX_LAB.call("spawn_explosion_energy", vfx_root, from_w, Color(0.18, 0.96, 1.0), Color(0.56, 0.24, 1.0), 0.82)
+	VFX_LAB.call("spawn_explosion_energy", vfx_root, to_w, Color(0.18, 0.96, 1.0), Color(1.0, 0.92, 0.36), 0.90)
+
+	# Unmask stealthed rival if warping right onto their hidden tile!
+	var hidden_occ := logic.get_player_at(dest_tile)
+	if hidden_occ >= 0 and hidden_occ != player_id and int(logic.players[hidden_occ].get("stealth_turns", 0)) > 0:
+		_reveal_stealth_pawn(hidden_occ, true)
+
+	pl["pos"] = dest_tile
+	_release_tile_if_vacated(old_pos, player_id)
+	await pawn_nodes[player_id].animate_warp_to(grid_to_world_seated(dest_tile))
+	if not is_inside_tree():
+		return
+	_sync_tile_depressions(dest_tile)
+	dialogue_director.propose_event("teleport_used", player_id, -1, logic.players, _build_banter_context())
+
+	# Collect gift on warped tile if present
+	if logic.gifts.has(dest_tile):
+		var preset_p: String = str(logic.gifts[dest_tile])
+		logic.gifts.erase(dest_tile)
+		_sync_gift_visuals()
+		var np := preset_p if preset_p != "" else logic.pick_random_power_id(GameState.POWER_KEYS)
+		if (pl["powers"] as Array).size() < GameState.MAX_POWERS_HELD:
+			pl["powers"].append(np)
+		else:
+			pl["powers"][0] = np
+		AudioManager.play_sfx_3d("gift", _to_global_arena(to_w))
+		_spawn_burst_vfx(to_w, Color(1.0, 0.86, 0.24))
+
+	# Trigger trap on warped tile if enemy trap is waiting!
+	if logic.traps.has(dest_tile):
+		var trap: Dictionary = logic.traps[dest_tile]
+		var t_owner := int(trap["owner"])
+		if t_owner != player_id and not logic.are_allies(t_owner, player_id):
+			var ttype: String = str(trap["type"])
+			logic.traps.erase(dest_tile)
+			_remove_trap_visual(dest_tile)
+			total_traps_triggered += 1
+			pl["traps_triggered"] += 1
+			if ttype == "banana":
+				AudioManager.play_sfx_3d("banana", _to_global_arena(to_w))
+				var slip_t := logic.compute_banana_slip_target(player_id, 3)
+				pl["pos"] = slip_t
+				_release_tile_if_vacated(dest_tile, player_id)
+				await pawn_nodes[player_id].animate_slip_to(grid_to_world_seated(slip_t))
+				_sync_tile_depressions(slip_t)
+			elif ttype == "blackhole" or ttype == "hole":
+				AudioManager.play_sfx_3d("hole_fall" if ttype == "hole" else "blackhole", _to_global_arena(to_w))
+				_trigger_rivalry_exchange("black_hole", t_owner, player_id, "smug", "surprised", true)
+				var warp_t := logic.compute_blackhole_target(player_id)
+				pl["pos"] = warp_t
+				_release_tile_if_vacated(dest_tile, player_id)
+				await pawn_nodes[player_id].animate_warp_to(grid_to_world_seated(warp_t))
+				_sync_tile_depressions(warp_t)
+
+	_update_hud()
+	ReplayRecorder.capture_beat()
+	if logic.is_goal_tile(player_id, pl["pos"]):
+		await _on_player_finished_camp(player_id)
 
 func _is_any_pawn_animating() -> bool:
 	for pid in pawn_nodes:
@@ -5102,6 +5622,36 @@ func _spawn_trap_visual(tile: Vector2i, trap_type: String, owner_col: Color) -> 
 			peel.position = Vector3(sin(rad) * 0.14, 0.08, cos(rad) * 0.14)
 			peel.rotation_degrees = Vector3(24, ang, 0)
 			tn.add_child(peel)
+	elif trap_type == "hole":
+		# Crisp 3D Dark Pitfall Hole with rocky crimson-amber warning rim!
+		var pit := MeshInstance3D.new()
+		var pm := CylinderMesh.new()
+		pm.top_radius = 0.36
+		pm.bottom_radius = 0.28
+		pm.height = 0.045
+		var pit_mat := StandardMaterial3D.new()
+		pit_mat.albedo_color = Color(0.03, 0.02, 0.04, 0.96)
+		pit_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		pit_mat.roughness = 0.95
+		pit.mesh = pm
+		pit.material_override = pit_mat
+		tn.add_child(pit)
+
+		var rim_h := MeshInstance3D.new()
+		var rtm := TorusMesh.new()
+		rtm.inner_radius = 0.30
+		rtm.outer_radius = 0.41
+		var rim_mat := StandardMaterial3D.new()
+		rim_mat.albedo_color = Color(0.92, 0.36, 0.14, 0.90)
+		rim_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		rim_mat.emission_enabled = true
+		rim_mat.emission = Color(0.95, 0.38, 0.12)
+		rim_mat.emission_energy_multiplier = 0.85
+		rim_h.mesh = rtm
+		rim_h.material_override = rim_mat
+		rim_h.scale = Vector3(1.0, 0.28, 1.0)
+		rim_h.position = Vector3(0.0, 0.03, 0.0)
+		tn.add_child(rim_h)
 	else:
 		var disc := MeshInstance3D.new()
 		var cm := CylinderMesh.new()
@@ -5259,26 +5809,39 @@ func _refresh_highlights() -> void:
 		for w in own_walls:
 			_add_wall_highlight(w["key"], w["horizontal"], Color(0.20, 0.94, 1.0))
 	elif action_mode == ActionMode.POWER_TILE:
-		var allow_gift := (active_power_id != "turret")
-		var col := Color(1.0, 0.32, 0.16) if active_power_id == "dynamite" else (Color(0.16, 0.94, 0.88) if active_power_id == "turret" else (Color(1.0, 0.86, 0.18) if active_power_id == "banana" else Color(0.84, 0.30, 1.0)))
-		for gx in range(BoardLogic.GRID_SIZE):
-			for gy in range(BoardLogic.GRID_SIZE):
-				var t := Vector2i(gx, gy)
-				if active_power_id == "dynamite":
-					if t != pl["pos"]:
-						_add_tile_highlight(t, col, 0.42)
-				elif logic.can_place_trap_at(t, current_player_id, allow_gift):
-					# Highlight gift-bait tiles with extra bright golden emphasis so players know traps hide under gifts!
-					if logic.gifts.has(t):
-						_add_tile_highlight(t, Color(1.0, 0.92, 0.22), 0.78)
-					else:
-						_add_tile_highlight(t, col, 0.44)
+		if active_power_id == "teleport":
+			var tp_tiles := logic.get_valid_teleport_tiles(current_player_id, 3)
+			for t in tp_tiles:
+				var col_tp: Color = Color(1.0, 0.88, 0.20) if logic.is_goal_tile(current_player_id, t) else Color(0.18, 0.96, 1.0)
+				_add_tile_highlight(t, col_tp, 0.78)
+		else:
+			var allow_gift := (active_power_id != "turret")
+			var col := Color(1.0, 0.32, 0.16) if active_power_id == "dynamite" else (Color(0.95, 0.38, 0.14) if active_power_id == "hole" else (Color(0.16, 0.94, 0.88) if active_power_id == "turret" else (Color(1.0, 0.86, 0.18) if active_power_id == "banana" else Color(0.84, 0.30, 1.0))))
+			for gx in range(BoardLogic.GRID_SIZE):
+				for gy in range(BoardLogic.GRID_SIZE):
+					var t := Vector2i(gx, gy)
+					if active_power_id == "dynamite":
+						if t != pl["pos"]:
+							_add_tile_highlight(t, col, 0.42)
+					elif logic.can_place_trap_at(t, current_player_id, allow_gift):
+						# Highlight gift-bait tiles with extra bright golden emphasis so players know traps hide under gifts!
+						if logic.gifts.has(t):
+							_add_tile_highlight(t, Color(1.0, 0.92, 0.22), 0.78)
+						else:
+							_add_tile_highlight(t, col, 0.44)
 	elif action_mode == ActionMode.POWER_RIVAL:
 		for other in logic.players:
 			var oid: int = int(other["id"])
 			if oid != current_player_id and not bool(other.get("finished", false)) and not logic.is_player_hidden_from(oid, current_player_id):
-				var sw_ok: bool = bool(logic.can_swap_with_rival(current_player_id, oid)["ok"])
-				_add_tile_highlight(other["pos"], Color(0.24, 0.94, 1.0) if sw_ok else Color(1.0, 0.72, 0.22), 0.72 if sw_ok else 0.45)
+				if active_power_id == "snowball":
+					if bool(logic.can_target_rival_weapon(current_player_id, oid)["ok"]):
+						_add_tile_highlight(other["pos"], Color(0.44, 0.92, 1.0), 0.80)
+				elif active_power_id == "pistol":
+					if bool(logic.can_target_rival_weapon(current_player_id, oid)["ok"]):
+						_add_tile_highlight(other["pos"], Color(1.0, 0.42, 0.18), 0.82)
+				else:
+					var sw_ok: bool = bool(logic.can_swap_with_rival(current_player_id, oid)["ok"])
+					_add_tile_highlight(other["pos"], Color(0.24, 0.94, 1.0) if sw_ok else Color(1.0, 0.72, 0.22), 0.72 if sw_ok else 0.45)
 	elif action_mode == ActionMode.POWER_WALL:
 		var adj := logic.get_adjacent_walls(pl["pos"], false)
 		for w in adj:
@@ -5960,23 +6523,45 @@ func _build_hud() -> void:
 		ob.pressed.connect(func(): _issue_human_team_order(oid))
 		_team_orders_bar.add_child(ob)
 
-	# 4b. Separate Sleek Dark-Slate EMOTES Pill anchored cleanly at Bottom-Right
+	# 4b. Bottom-Right Controls: Compact Free Camera Zoom/Recenter Mini-Pill (− 🎯 +) + Sleek Dark-Slate EMOTES Pill
+	var br_controls := HBoxContainer.new()
+	br_controls.add_theme_constant_override("separation", 6)
+	br_controls.alignment = BoxContainer.ALIGNMENT_END
+	br_controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	br_controls.offset_left = -280.0
+	br_controls.offset_top = -54.0
+	br_controls.offset_right = 0.0
+	br_controls.offset_bottom = -10.0
+	bottom_strip.add_child(br_controls)
+
+	var zoom_out_btn := _make_hud_circle_btn("−", 38, func(): _adjust_camera_zoom(0.12))
+	zoom_out_btn.tooltip_text = "Dézoomer (Molette bas / -)"
+	zoom_out_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	br_controls.add_child(zoom_out_btn)
+
+	_cam_reset_btn = _make_hud_circle_btn("🎯", 38, _reset_free_camera)
+	_cam_reset_btn.custom_minimum_size = Vector2(54, 38)
+	_cam_reset_btn.tooltip_text = "Recentrer caméra (C • Clic droit ou IJKL pour explorer)"
+	_cam_reset_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	br_controls.add_child(_cam_reset_btn)
+
+	var zoom_in_btn := _make_hud_circle_btn("+", 38, func(): _adjust_camera_zoom(-0.12))
+	zoom_in_btn.tooltip_text = "Zoomer sur le plateau (Molette haut / +)"
+	zoom_in_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	br_controls.add_child(zoom_in_btn)
+
 	var emote_btn := Button.new()
 	emote_btn.text = "😊  EMOTES"
 	emote_btn.tooltip_text = "Emotes & Provocations (T)"
-	emote_btn.custom_minimum_size = Vector2(126, 44)
-	emote_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	emote_btn.offset_left = -126.0
-	emote_btn.offset_top = -56.0
-	emote_btn.offset_right = 0.0
-	emote_btn.offset_bottom = -12.0
+	emote_btn.custom_minimum_size = Vector2(124, 42)
+	emote_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_style_slate_pill_btn(emote_btn, Color(0.16, 0.20, 0.26, 0.92), Color(0.38, 0.44, 0.52, 0.80), 12, 11)
 	emote_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		_rebuild_emotes_popup()
 		emotes_popup.visible = not emotes_popup.visible
 	)
-	bottom_strip.add_child(emote_btn)
+	br_controls.add_child(emote_btn)
 
 	# Pass-and-Play Anti-Peek Stealth Privacy Curtain (shown ONLY when 2–4 humans share 1 device & Fumigène is active!)
 	_pass_privacy_panel = Control.new()
@@ -6325,8 +6910,13 @@ func _update_hud() -> void:
 					player_dist_labels[i].text = "• ?c"
 					player_dist_labels[i].add_theme_color_override("font_color", Color(0.80, 0.68, 0.98))
 			else:
-				player_status_labels[i].text = ("💨 (%d)" % st_turns) if st_turns > 0 else ""
-				player_status_labels[i].add_theme_color_override("font_color", Color(0.80, 0.68, 0.98))
+				var fr_turns: int = int(pl.get("frozen_turns", 0))
+				if fr_turns > 0:
+					player_status_labels[i].text = "❄️ Gelé"
+					player_status_labels[i].add_theme_color_override("font_color", Color(0.50, 0.94, 1.0))
+				else:
+					player_status_labels[i].text = ("💨 (%d)" % st_turns) if st_turns > 0 else ""
+					player_status_labels[i].add_theme_color_override("font_color", Color(0.80, 0.68, 0.98))
 
 				var dist := logic.shortest_distance_to_goal(i)
 				if dist < 0:
@@ -6514,17 +7104,26 @@ func _on_power_slot_clicked(idx: int) -> void:
 		if not match_over:
 			_advance_to_next_player()
 	elif target_mode == "tile":
+		if pid == "teleport":
+			var tp_cands := logic.get_valid_teleport_tiles(current_player_id, 3)
+			if tp_cands.is_empty():
+				_show_action_hint("Aucune case libre à 3 cases autour de toi !", Color(1.0, 0.56, 0.24))
+				return
 		active_power_index = idx
 		active_power_id = pid
 		action_mode = ActionMode.POWER_TILE
 		selected_wall_key = Vector2i(-1, -1)
 		wall_preview_node.visible = false
-		if pid == "banana" or pid == "blackhole":
+		if pid == "teleport":
+			_show_action_hint("⚡ Téléportation : choisis une case libre (3 cases max Haut/Bas/Gauche/Droite, traverse les murs) !", Color(0.20, 0.96, 1.0))
+		elif pid == "hole":
+			_show_action_hint("🕳️ Trou Piège : clique sur une case libre OU sous un cadeau (?) — renvoie le rival au départ !", Color(0.98, 0.44, 0.16))
+		elif pid == "banana" or pid == "blackhole":
 			_show_action_hint("Astuce : clique sur une case libre OU directement SOUS un cadeau (?) pour le piéger !", Color(1.0, 0.88, 0.22))
 		elif pid == "turret":
 			_show_action_hint("Choisis une case libre où déployer ta Mitrailleuse !", Color(0.18, 0.94, 0.88))
 		elif pid == "dynamite":
-			_show_action_hint("Choisis la case centrale à faire exploser à la Dynamite !", Color(1.0, 0.38, 0.18))
+			_show_action_hint("Choisis la case centrale à faire exploser à la Dynamite (repousse de 3 cases) !", Color(1.0, 0.38, 0.18))
 		_update_hud()
 		_refresh_highlights()
 	elif target_mode == "wall":
@@ -6557,18 +7156,26 @@ func _on_power_slot_clicked(idx: int) -> void:
 		var any_valid := false
 		for other in logic.players:
 			var oid: int = int(other["id"])
-			if oid != current_player_id and bool(logic.can_swap_with_rival(current_player_id, oid)["ok"]):
-				any_valid = true
-				break
+			if oid != current_player_id:
+				var ok_t: bool = bool(logic.can_target_rival_weapon(current_player_id, oid)["ok"]) if (pid == "snowball" or pid == "pistol") else bool(logic.can_swap_with_rival(current_player_id, oid)["ok"])
+				if ok_t:
+					any_valid = true
+					break
 		if not any_valid:
-			_show_action_hint("Aucun rival échangeable (les joueurs à 1 case de la victoire sont protégés) !", Color(1.0, 0.74, 0.24))
+			var empty_msg := "Aucun rival visible à viser !" if (pid == "snowball" or pid == "pistol") else "Aucun rival échangeable (les joueurs à 1 case de la victoire sont protégés) !"
+			_show_action_hint(empty_msg, Color(1.0, 0.74, 0.24))
 			return
 		active_power_index = idx
 		active_power_id = pid
 		action_mode = ActionMode.POWER_RIVAL
 		selected_wall_key = Vector2i(-1, -1)
 		wall_preview_node.visible = false
-		_show_action_hint("Clique sur un rival en surbrillance pour échanger vos positions !", Color(0.24, 0.94, 1.0))
+		if pid == "snowball":
+			_show_action_hint("❄️ Boule de Neige : clique sur un rival pour le geler 1 tour !", Color(0.46, 0.94, 1.0))
+		elif pid == "pistol":
+			_show_action_hint("🔫 Pistolet Choc : clique sur un rival pour le repousser de 3 cases !", Color(1.0, 0.46, 0.18))
+		else:
+			_show_action_hint("Clique sur un rival en surbrillance pour échanger vos positions !", Color(0.24, 0.94, 1.0))
 		_update_hud()
 		_refresh_highlights()
 
@@ -6743,6 +7350,13 @@ func _apply_remote_action(act: Dictionary) -> void:
 			await _execute_power_hammer(actor, int(act.get("power_index", 0)), {"key": hk, "horizontal": h_bool, "owner": owner_id})
 		"power_swap":
 			await _execute_power_swap(actor, int(act.get("power_index", 0)), int(act.get("rival_id", 0)))
+		"power_snowball":
+			await _execute_power_snowball(actor, int(act.get("power_index", 0)), int(act.get("rival_id", 0)))
+		"power_pistol":
+			await _execute_power_pistol(actor, int(act.get("power_index", 0)), int(act.get("rival_id", 0)))
+		"power_teleport":
+			var ttp: Array = act.get("tile", [4, 4])
+			await _execute_power_teleport(actor, int(act.get("power_index", 0)), Vector2i(int(ttp[0]), int(ttp[1])))
 		_:
 			advance_turn = false
 
@@ -6776,9 +7390,10 @@ func _on_director_bubble_requested(entry: Dictionary) -> void:
 	var tag_col: Color = entry.get("tag_color", Color(0.84, 0.78, 1.0))
 	var prio: int = int(entry.get("priority", DialogueDirector.Priority.P3_FUN))
 
-	# Synchronized gibberish voice (only when character voices are enabled!)
+	# Synchronized 3D Spatial gibberish voice positioned right at the speaking hero's 3D head!
 	if bool(entry.get("play_voice", true)):
-		AudioManager.play_gibberish(pl["char_id"], expr)
+		var spk_w: Vector3 = (pawn_nodes[pid] as Node3D).global_position if pawn_nodes.has(pid) else Vector3.INF
+		AudioManager.play_gibberish(pl["char_id"], expr, spk_w)
 
 	# Synchronized 3D pawn facial acting + talking lip-sync + expressive camera glance!
 	if pawn_nodes.has(pid):
@@ -7199,7 +7814,7 @@ func _build_pause_menu() -> void:
 	))
 	pv.add_child(pause_rules_panel)
 	var prl := Label.new()
-	prl.text = "• Atteins le bord opposé en premier pour gagner !\n• 12s par tour : déplace ton pion, pose un mur, ou retire un de tes murs à 0.\n• Cases Mystères (?) : Fumigène Ninja, Peau de Banane, Trou Noir, Mur Laser, Dynamite, Échange, Marteau & Mitrailleuse !"
+	prl.text = "• Atteins le bord opposé en premier pour gagner ! Caméra libre : Molette (+/-) Zoom, Clic Droit ou IJKL Explorer, C Recentrer.\n• Règles strictes : Trou = retour case départ • Explosion / Pistolet = recul de 3 cases • Boule de Neige = gelé 1 tour • Téléportation = 3 cases max.\n• 12 Pouvoirs Cadeaux (?) : Boule de Neige, Pistolet Choc, Trou Piège, Téléportation, Fumigène Ninja, Banane, Trou Noir, Mur Laser, Dynamite, Échange, Marteau & Mitrailleuse !"
 	prl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	UITheme.apply_label_style(prl, 14, Color(0.92, 0.94, 1.0), false, 2)
 	pause_rules_panel.add_child(prl)

@@ -23,37 +23,37 @@ static var _mesh_cache: Dictionary = {}
 static func get_wall_style_for_arena(arena_id: String) -> String:
 	var aid := ArenaCatalog.normalize_arena_id(arena_id)
 	match aid:
-		"ciel_eternel":
+		"ciel_eternel", "chateau_royal":
 			return "royal"
-		"mont_volcanique":
+		"mont_volcanique", "grotte_magma":
 			return "magma"
-		"neo_metropolis":
+		"neo_metropolis", "vaisseau_amiral", "base_lunaire":
 			return "cyber"
-		"royaume_glace":
+		"royaume_glace", "fjord_boreal":
 			return "ice"
-		"jungle_royale":
+		"jungle_royale", "temple_maya", "lagon_pirates":
 			return "jungle"
-		"arene_galactique":
+		"arene_galactique", "station_supernova":
 			return "force"
-		"sanctuaire_sakura":
+		"sanctuaire_sakura", "sanctuaire_automne":
 			return "bamboo"
-		"machu_picchu":
+		"machu_picchu", "atlantis_abysses", "cite_emeraude":
 			return "stone_moss"
-		"pyramides_gizeh":
+		"pyramides_gizeh", "savane_soleil", "olympe_soleil":
 			return "antique_gold"
-		"grande_muraille":
+		"grande_muraille", "table_festin":
 			return "brick_fortress"
-		"taj_mahal":
+		"taj_mahal", "venise_canaux", "venise_carnaval", "patisserie_royale", "atoll_corail":
 			return "marble_taj"
 		"paris_eiffel":
 			return "metal_eiffel"
 		"colisee_rome":
 			return "roman_travertine"
-		"canyon_petra":
+		"canyon_petra", "colonie_mars", "canyon_rubis":
 			return "desert_petra"
-		"cite_steampunk":
+		"cite_steampunk", "laboratoire_alchimie":
 			return "steampunk_vent"
-		"observatoire_celeste":
+		"observatoire_celeste", "grotte_cristal", "bibliotheque_magique", "archive_astrale":
 			return "crystal_astral"
 		_:
 			return "royal"

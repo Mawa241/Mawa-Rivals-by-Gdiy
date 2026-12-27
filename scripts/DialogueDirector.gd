@@ -40,7 +40,7 @@ signal silent_reaction_requested(player_id: int, expr: String, anim_action: Stri
 @export_group("Conversation")
 @export var max_simultaneous_bubbles := 1
 @export var max_exchange_replies := 1
-@export var exceptional_conversation_cooldown := 95.0
+@export var exceptional_conversation_cooldown := 24.0
 
 @export_group("Focus")
 @export var focus_mode_enabled := true
@@ -71,31 +71,58 @@ var _active_elapsed: float = 0.0
 var _pending_queue: Array[Dictionary] = []
 var _between_lines_delay: float = 0.0
 
-# Rare 2-3 line contextual mini-exchanges triggered ONLY by real board events
+# Hilarious 2-3 line contextual rival comedy exchanges (with mockery, punchlines & betrayal!)
 const EXCEPTIONAL_EXCHANGES: Dictionary = {
 	"banana_slip": [
 		[
 			{"role": "victim", "text": "WHOAAA ! La banane !", "expr": "dizzy", "tag": "Glissade", "color": Color(1.0, 0.38, 0.22), "anim": ""},
-			{"role": "actor", "text": "Ça glisse bien ?", "expr": "smug", "tag": "Moquerie", "color": Color(0.92, 0.42, 1.0), "anim": "laugh"},
-			{"role": "observer", "text": "10/10 la chute !", "expr": "happy", "tag": "Rire", "color": Color(1.0, 0.84, 0.18), "anim": "laugh"},
+			{"role": "actor", "text": "C'est montéééééé...!!!", "expr": "smug", "tag": "Moquerie", "color": Color(0.92, 0.42, 1.0), "anim": "laugh"},
+			{"role": "observer", "text": "Tu avances ou tu recules ?", "expr": "happy", "tag": "Rire", "color": Color(1.0, 0.84, 0.18), "anim": "laugh"},
 		],
 	],
 	"black_hole": [
 		[
-			{"role": "victim", "text": "Retour au départ ?!", "expr": "surprised", "tag": "Trou Noir", "color": Color(0.78, 0.28, 1.0), "anim": "panic"},
-			{"role": "actor", "text": "Bon voyage !", "expr": "smug", "tag": "Moquerie", "color": Color(0.92, 0.42, 1.0), "anim": "taunt"},
+			{"role": "victim", "text": "Retour au départ ?!", "expr": "surprised", "tag": "Trou !", "color": Color(0.78, 0.28, 1.0), "anim": "panic"},
+			{"role": "actor", "text": "Tu avances ou tu recules ?", "expr": "smug", "tag": "Moquerie", "color": Color(0.92, 0.42, 1.0), "anim": "laugh"},
+			{"role": "observer", "text": "C'est montéééééé...!!!", "expr": "happy", "tag": "Rire", "color": Color(1.0, 0.84, 0.18), "anim": "laugh"},
 		],
 	],
 	"wall_block": [
 		[
-			{"role": "actor", "text": "Route barrée !", "expr": "smug", "tag": "Blocage", "color": Color(1.0, 0.72, 0.22), "anim": "taunt"},
-			{"role": "victim", "text": "Sérieux, ce mur ?!", "expr": "angry", "tag": "Contestation", "color": Color(1.0, 0.46, 0.24), "anim": "angry_steam"},
+			{"role": "victim", "text": "Laissez-moi gagner !", "expr": "angry", "tag": "Contestation", "color": Color(1.0, 0.46, 0.24), "anim": "angry_steam"},
+			{"role": "actor", "text": "Jamais ! C'est montéééééé...!!!", "expr": "smug", "tag": "Moquerie", "color": Color(1.0, 0.72, 0.22), "anim": "taunt"},
 		],
 	],
 	"near_victory": [
 		[
-			{"role": "actor", "text": "Ligne en vue !", "expr": "smug", "tag": "Frime", "color": Color(0.24, 0.88, 1.0), "anim": "taunt"},
-			{"role": "observer", "text": "Bloquez-le vite !", "expr": "angry", "tag": "Alerte", "color": Color(1.0, 0.56, 0.16), "anim": "panic"},
+			{"role": "actor", "text": "C'est montéééééé...!!!", "expr": "smug", "tag": "Frime", "color": Color(0.24, 0.88, 1.0), "anim": "taunt"},
+			{"role": "observer", "text": "Arrêtez-le !!", "expr": "angry", "tag": "Panique", "color": Color(1.0, 0.44, 0.16), "anim": "panic"},
+			{"role": "observer", "text": "Arrête-le toi-même !", "expr": "smug", "tag": "Moquerie", "color": Color(0.94, 0.42, 1.0), "anim": "laugh"},
+		],
+	],
+	"teleport_used": [
+		[
+			{"role": "actor", "text": "C'est montéééééé...!!!", "expr": "smug", "tag": "Téléport", "color": Color(0.26, 0.96, 0.86), "anim": "taunt"},
+			{"role": "observer", "text": "Arrêtez-le vite !", "expr": "surprised", "tag": "Alerte", "color": Color(1.0, 0.52, 0.18), "anim": "panic"},
+			{"role": "observer", "text": "Arrête-le toi-même !", "expr": "smug", "tag": "Moquerie", "color": Color(0.92, 0.42, 1.0), "anim": "laugh"},
+		],
+	],
+	"pistol_hit": [
+		[
+			{"role": "victim", "text": "-3 cases ?! Pas juste !", "expr": "dizzy", "tag": "Pistolet", "color": Color(1.0, 0.36, 0.22), "anim": "angry_steam"},
+			{"role": "actor", "text": "Tu avances ou tu recules ?", "expr": "smug", "tag": "Moquerie", "color": Color(1.0, 0.68, 0.20), "anim": "laugh"},
+		],
+	],
+	"snowball_hit": [
+		[
+			{"role": "victim", "text": "Brrr ! Laissez-moi gagner !", "expr": "surprised", "tag": "Gelé", "color": Color(0.42, 0.90, 1.0), "anim": "panic"},
+			{"role": "actor", "text": "Glaçon express ! C'est montéééééé...!!!", "expr": "happy", "tag": "Moquerie", "color": Color(0.32, 0.92, 1.0), "anim": "laugh"},
+		],
+	],
+	"alliance_betrayal": [
+		[
+			{"role": "actor", "text": "L'alliance est finie, salut !", "expr": "smug", "tag": "Trahison", "color": Color(0.96, 0.32, 0.84), "anim": "laugh"},
+			{"role": "victim", "text": "TRAÎTRE ! On avait un deal !", "expr": "angry", "tag": "Rage", "color": Color(1.0, 0.26, 0.26), "anim": "angry_steam"},
 		],
 	],
 }
@@ -204,9 +231,9 @@ func _eff_exceptional_cooldown() -> float:
 func classify_event_priority(event_key: String) -> int:
 	var nk := _dialogue_system.normalize_event_key(event_key)
 	match nk:
-		"victory", "banana_slip", "black_hole", "turret_hit", "dynamite", "near_victory":
+		"victory", "banana_slip", "black_hole", "turret_hit", "dynamite", "near_victory", "snowball_hit", "pistol_hit", "teleport_used":
 			return Priority.P1_CRITICAL
-		"alliance_betrayal", "revenge_hit", "wall_block", "laser_wall_block", "wall_broken", "swap_used", "gift_opened", "turn_timeout", "player_emote", "arena_special_broke", "wall_eroded", "lead_overtake":
+		"alliance_betrayal", "revenge_hit", "wall_block", "laser_wall_block", "wall_broken", "swap_used", "gift_opened", "turn_timeout", "player_emote", "arena_special_broke", "wall_eroded", "lead_overtake", "night_falling":
 			return Priority.P2_IMPORTANT
 		"wall_placed", "last_wall", "trap_placed", "turret_placed", "ninja_used", "jump_over", "wall_recycle", "stunned", "arena_special_boost", "arena_special_hazard":
 			return Priority.P3_FUN
@@ -566,7 +593,7 @@ func _can_trigger_exceptional_exchange(norm_key: String, priority: int, players:
 		return false
 	if (_match_time - _last_exceptional_conv_time) < _eff_exceptional_cooldown():
 		return false
-	return randf() < (0.45 if chatter_level == "tres_bavard" else 0.30)
+	return randf() < (0.72 if chatter_level == "tres_bavard" else 0.55)
 
 func _build_exceptional_exchange(
 	norm_key: String,

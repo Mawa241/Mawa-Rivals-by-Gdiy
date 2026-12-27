@@ -382,7 +382,32 @@ static func choose_action(logic: BoardLogic, bot_id: int, team_directive: String
 				var near_turrets := not logic.get_turrets_in_range(bot["pos"], bot_id).is_empty()
 				if near_turrets or my_dist <= 4 or team_role == "runner" or randf() < (0.68 if use_depth2 else 0.50):
 					return {"type": "power", "power_index": p_idx, "power_id": "ninja", "team_intent": "stealth_flank" if ally_active else ""}
-			elif (pid == "banana" or pid == "blackhole" or pid == "turret") and (leader_dist <= 5 or team_role in ["blocker", "support"] or randf() < trap_ch):
+			elif pid == "teleport":
+				var tp_tiles := logic.get_valid_teleport_tiles(bot_id, 3)
+				var best_tp := Vector2i(-1, -1)
+				var best_tp_dist := my_dist - 1
+				var saved_pos: Vector2i = bot["pos"]
+				for tp_t in tp_tiles:
+					if logic.is_goal_tile(bot_id, tp_t):
+						bot["pos"] = saved_pos
+						return {"type": "power", "power_index": p_idx, "power_id": "teleport", "tile": tp_t, "team_intent": "finish_win" if ally_active else ""}
+					bot["pos"] = tp_t
+					var d_after := logic.shortest_distance_to_goal(bot_id)
+					if d_after >= 0 and d_after < best_tp_dist:
+						best_tp_dist = d_after
+						best_tp = tp_t
+				bot["pos"] = saved_pos
+				if best_tp != Vector2i(-1, -1) and (best_tp_dist <= my_dist - 2 or my_dist <= 4):
+					return {"type": "power", "power_index": p_idx, "power_id": "teleport", "tile": best_tp, "team_intent": "runner_push" if ally_active else ""}
+			elif pid == "snowball" and leader_id >= 0:
+				if logic.can_target_rival_weapon(bot_id, leader_id)["ok"] and int(logic.players[leader_id].get("frozen_turns", 0)) <= 0:
+					if leader_dist <= 5 or team_role in ["blocker", "support"] or randf() < 0.72:
+						return {"type": "power", "power_index": p_idx, "power_id": "snowball", "rival_id": leader_id, "team_intent": "cover_ally_wall" if ally_active else "", "target_rival_id": leader_id}
+			elif pid == "pistol" and leader_id >= 0:
+				if logic.can_target_rival_weapon(bot_id, leader_id)["ok"]:
+					if leader_dist <= 5 or team_role in ["blocker", "support"] or randf() < 0.76:
+						return {"type": "power", "power_index": p_idx, "power_id": "pistol", "rival_id": leader_id, "team_intent": "blast_for_team" if ally_active else "", "target_rival_id": leader_id}
+			elif (pid == "banana" or pid == "blackhole" or pid == "hole" or pid == "turret") and (leader_dist <= 5 or team_role in ["blocker", "support"] or randf() < trap_ch):
 				var pick := _pick_best_trap_tile(logic, bot_id, leader_id, leader_path, pid == "turret")
 				if not pick.is_empty():
 					return {

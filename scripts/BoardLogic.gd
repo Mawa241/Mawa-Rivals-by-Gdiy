@@ -142,6 +142,7 @@ func setup_game(
 			"stealth_turns": 0,
 			"stealth_last_known_pos": st["pos"],
 			"stunned_turns": 0,
+			"frozen_turns": 0,
 			"walls_placed": 0,
 			"traps_triggered": 0,
 			"powers_used": 0,
@@ -204,9 +205,36 @@ func _init_arena_specials() -> void:
 		"cite_steampunk":
 			for p in [Vector2i(2, 4), Vector2i(6, 4)]:
 				arena_specials[p] = {"type": "steam_boost", "pair": Vector2i(-1, -1), "active": true, "used_by": {}, "max_uses": 3, "uses_left": 3}
-		"observatoire_celeste":
+		"observatoire_celeste", "archive_astrale", "vaisseau_amiral", "station_supernova":
 			arena_specials[Vector2i(1, 4)] = {"type": "astral_portal", "pair": Vector2i(7, 4), "active": true, "used_by": {}, "max_uses": 3, "uses_left": 3}
 			arena_specials[Vector2i(7, 4)] = {"type": "astral_portal", "pair": Vector2i(1, 4), "active": true, "used_by": {}, "max_uses": 3, "uses_left": 3}
+		"atlantis_abysses", "cite_emeraude", "lagon_pirates", "atoll_corail":
+			for p in [Vector2i(2, 5), Vector2i(6, 3)]:
+				arena_specials[p] = {"type": "oasis_surge", "pair": Vector2i(-1, -1), "active": true, "used_by": {}, "max_uses": 3, "uses_left": 3}
+		"base_lunaire", "colonie_mars":
+			for p in [Vector2i(2, 4), Vector2i(6, 4)]:
+				arena_specials[p] = {"type": "wind_boost", "pair": Vector2i(-1, -1), "active": true, "used_by": {}, "max_uses": 3, "uses_left": 3}
+		"grotte_cristal", "bibliotheque_magique", "laboratoire_alchimie":
+			for p in [Vector2i(2, 2), Vector2i(6, 6)]:
+				arena_specials[p] = {"type": "cyber_charge", "pair": Vector2i(-1, -1), "active": true, "used_by": {}, "max_uses": 2, "uses_left": 2}
+		"grotte_magma":
+			arena_specials[Vector2i(3, 4)] = {"type": "magma_geyser", "pair": Vector2i(-1, -1), "active": true, "used_by": {}, "max_uses": 3, "uses_left": 3}
+			arena_specials[Vector2i(5, 4)] = {"type": "magma_geyser", "pair": Vector2i(-1, -1), "active": false, "used_by": {}, "max_uses": 3, "uses_left": 3}
+		"fjord_boreal":
+			for p in [Vector2i(4, 2), Vector2i(4, 6)]:
+				arena_specials[p] = {"type": "mirror_ice", "pair": Vector2i(-1, -1), "active": true, "used_by": {}, "max_uses": 3, "uses_left": 3}
+		"sanctuaire_automne", "patisserie_royale", "table_festin":
+			for p in [Vector2i(2, 3), Vector2i(6, 5)]:
+				arena_specials[p] = {"type": "sakura_breeze", "pair": Vector2i(-1, -1), "active": true, "used_by": {}, "max_uses": 3, "uses_left": 3}
+		"venise_canaux", "venise_carnaval", "olympe_soleil":
+			for p in [Vector2i(4, 2), Vector2i(4, 6)]:
+				arena_specials[p] = {"type": "eiffel_spark", "pair": Vector2i(-1, -1), "active": true, "used_by": {}, "max_uses": 3, "uses_left": 3}
+		"chateau_royal", "savane_soleil", "canyon_rubis":
+			for p in [Vector2i(3, 5), Vector2i(5, 3)]:
+				arena_specials[p] = {"type": "gladiator_charge", "pair": Vector2i(-1, -1), "active": true, "used_by": {}, "max_uses": 2, "uses_left": 2}
+		"temple_maya":
+			for p in [Vector2i(2, 6), Vector2i(6, 2)]:
+				arena_specials[p] = {"type": "spring_vine", "pair": Vector2i(-1, -1), "active": true, "used_by": {}, "max_uses": 3, "uses_left": 3}
 
 func _consume_arena_special_charge(tile: Vector2i) -> Dictionary:
 	if not arena_specials.has(tile):
@@ -327,7 +355,7 @@ func tick_arena_modifiers() -> bool:
 		return false
 	modifier_turn_counter += 1
 	var changed := false
-	if arena_id == "mont_volcanique" and modifier_turn_counter % 2 == 0:
+	if (arena_id == "mont_volcanique" or arena_id == "grotte_magma") and modifier_turn_counter % 2 == 0:
 		for k in arena_specials:
 			arena_specials[k]["active"] = not bool(arena_specials[k]["active"])
 		changed = true
@@ -353,9 +381,10 @@ func resolve_arena_special(player_id: int, tile: Vector2i, move_dir: Vector2i) -
 				res = {"triggered": true, "type": stype, "new_pos": nxt, "wall_bonus": 0, "spawn_gift": false, "color": Color(0.28, 0.94, 1.0), "toast": "💨 Vent Ascendant ! %s bondit de +1 case !"}
 		"magma_geyser":
 			if bool(sp.get("active", false)):
-				var back := tile - goal_dir
-				if is_in_bounds(back) and not is_blocked_between(tile, back) and not is_tile_occupied(back, player_id):
-					res = {"triggered": true, "type": stype, "new_pos": back, "wall_bonus": 0, "spawn_gift": false, "color": Color(1.0, 0.36, 0.08), "toast": "🌋 Geyser de Magma ! %s est repoussé d'1 case !"}
+				# STRICT RULE: Magma Explosion ALWAYS knocks the victim BACK 3 tiles!
+				var back := compute_pushback_tiles(player_id, 3)
+				if back != tile:
+					res = {"triggered": true, "type": stype, "new_pos": back, "wall_bonus": 0, "spawn_gift": false, "color": Color(1.0, 0.36, 0.08), "toast": "🌋 Explosion Magma ! %s recule de 3 cases !"}
 		"cyber_charge":
 			var used: Dictionary = sp["used_by"]
 			if not used.has(player_id):
@@ -798,6 +827,67 @@ func evaluate_wall_tactical_impact(wx: int, wy: int, is_horizontal: bool, actor_
 		"self_delta": new_self - prev_self,
 	}
 
+func can_target_rival_weapon(actor_id: int, rival_id: int) -> Dictionary:
+	if rival_id < 0 or rival_id >= players.size() or rival_id == actor_id:
+		return {"ok": false, "reason": "Cible invalide."}
+	if are_allies(actor_id, rival_id):
+		return {"ok": false, "reason": "Tu ne peux pas attaquer ton coéquipier !"}
+	if bool(players[rival_id].get("finished", false)):
+		return {"ok": false, "reason": "Ce joueur a déjà franchi la ligne !"}
+	if is_player_hidden_from(rival_id, actor_id):
+		return {"ok": false, "reason": "Impossible de viser un ninja invisible !"}
+	return {"ok": true, "reason": ""}
+
+func get_valid_teleport_tiles(player_id: int, max_range: int = 3) -> Array[Vector2i]:
+	var result: Array[Vector2i] = []
+	if player_id < 0 or player_id >= players.size():
+		return result
+	var pos: Vector2i = players[player_id]["pos"]
+	for d in DIRS:
+		for step in range(1, max_range + 1):
+			var cand: Vector2i = pos + d * step
+			if not is_in_bounds(cand):
+				break
+			# Strictly unoccupied by any visible pawn (and no turret seated there!)
+			if not is_tile_occupied(cand, player_id, player_id) and not turrets.has(cand):
+				result.append(cand)
+	return result
+
+func compute_pushback_tiles(player_id: int, steps: int = 3) -> Vector2i:
+	# STRICT RULE: Explosions (Dynamite / Magma) & Pistol shots ALWAYS knock target BACK exact `steps` (3) tiles!
+	var pl := players[player_id]
+	var cur: Vector2i = pl["pos"]
+	var back_dir := Vector2i.ZERO
+	if pl["goal_axis"] == "y":
+		back_dir = Vector2i(0, -1) if int(pl["goal_val"]) == 8 else Vector2i(0, 1)
+	else:
+		back_dir = Vector2i(-1, 0) if int(pl["goal_val"]) == 8 else Vector2i(1, 0)
+
+	var alt_dirs: Array[Vector2i] = []
+	if back_dir.x == 0:
+		alt_dirs = [back_dir, Vector2i(-1, 0), Vector2i(1, 0)]
+	else:
+		alt_dirs = [back_dir, Vector2i(0, -1), Vector2i(0, 1)]
+
+	for _i in range(steps):
+		var moved := false
+		# Knockback blasts fly cleanly over low obstacles if needed, preferring open backward steps first
+		for d in alt_dirs:
+			var nxt := cur + d
+			if is_in_bounds(nxt) and not is_blocked_between(cur, nxt) and not is_tile_occupied(nxt, player_id) and not turrets.has(nxt):
+				cur = nxt
+				moved = true
+				break
+		if not moved:
+			# Fallback: even if a wall is behind the blasted pawn, explosive shockwave still throws them back over it!
+			var direct_back := cur + back_dir
+			if is_in_bounds(direct_back) and not is_tile_occupied(direct_back, player_id) and not turrets.has(direct_back):
+				cur = direct_back
+				moved = true
+		if not moved:
+			break
+	return cur
+
 func can_swap_with_rival(actor_id: int, rival_id: int) -> Dictionary:
 	if rival_id < 0 or rival_id >= players.size() or rival_id == actor_id:
 		return {"ok": false, "reason": "Cible invalide."}
@@ -956,46 +1046,23 @@ func compute_banana_slip_target(player_id: int, steps: int = 3) -> Vector2i:
 			break
 	return cur
 
-func compute_blackhole_target(player_id: int, max_pullback: int = 5) -> Vector2i:
-	# Balanced vortex pull: warps victim up to 5 tiles back toward their start edge (dramatic yet recoverable!)
+func compute_blackhole_target(player_id: int, _max_pullback: int = 99) -> Vector2i:
+	# STRICT RULE: Falling into ANY Hole or Black Hole ALWAYS returns the player to their exact starting tile!
 	var pl := players[player_id]
-	var cur: Vector2i = pl["pos"]
 	var start: Vector2i = pl["start_pos"]
-	var dist_to_start: int = absi(cur.x - start.x) + absi(cur.y - start.y)
-	if dist_to_start <= max_pullback:
-		if not is_tile_occupied(start, player_id):
-			return start
-		var best := start
-		var best_dist := 999
-		for i in range(GRID_SIZE):
-			var cand := Vector2i(i, start.y) if pl["goal_axis"] == "y" else Vector2i(start.x, i)
-			if not is_tile_occupied(cand, player_id):
-				var dist := absi(cand.x - start.x) + absi(cand.y - start.y)
-				if dist < best_dist:
-					best_dist = dist
-					best = cand
-		return best
-
-	var target_coord := cur
-	if pl["goal_axis"] == "y":
-		var dir_y := -1 if int(pl["goal_val"]) == 8 else 1
-		target_coord.y = clampi(cur.y + dir_y * max_pullback, 0, GRID_SIZE - 1)
-	else:
-		var dir_x := -1 if int(pl["goal_val"]) == 8 else 1
-		target_coord.x = clampi(cur.x + dir_x * max_pullback, 0, GRID_SIZE - 1)
-
-	if not is_tile_occupied(target_coord, player_id) and not turrets.has(target_coord):
-		return target_coord
-	# Search nearest unoccupied tile around vortex pull destination
-	for radius in range(1, 5):
-		for dx in range(-radius, radius + 1):
-			for dy in range(-radius, radius + 1):
-				if absi(dx) + absi(dy) != radius:
-					continue
-				var cand := target_coord + Vector2i(dx, dy)
-				if is_in_bounds(cand) and not is_tile_occupied(cand, player_id) and not turrets.has(cand):
-					return cand
-	return start
+	if not is_tile_occupied(start, player_id) and not turrets.has(start):
+		return start
+	# If starting tile is occupied, pick the nearest free tile on their starting edge
+	var best := start
+	var best_dist := 999
+	for i in range(GRID_SIZE):
+		var cand := Vector2i(i, start.y) if pl["goal_axis"] == "y" else Vector2i(start.x, i)
+		if not is_tile_occupied(cand, player_id) and not turrets.has(cand):
+			var dist := absi(cand.x - start.x) + absi(cand.y - start.y)
+			if dist < best_dist:
+				best_dist = dist
+				best = cand
+	return best
 
 func can_place_trap_at(tile: Vector2i, viewer_id: int = -2, allow_under_gift: bool = true) -> bool:
 	if not is_in_bounds(tile):

@@ -1,16 +1,16 @@
 extends Node
 
 # ==============================================================================
-# MAWA RIVALS — AAA MULTI-TRACK MUSIC, WORLD AMBIENCE & FOLEY AUDIO ENGINE (V27)
-# - 48 bespoke arena music tracks (3 distinct moods per arena across 16 arenas:
-#   Calme & Émotion, Fun & Joie, Action & Épique) with smooth crossfading,
-#   natural rotation, dynamic climax escalation, and player track cycling!
-# - 16 tailored biome ambience beds + reactive nocturnal atmosphere layer
-#   synced live to TimeOfDaySystem!
-# - Surface-aware footsteps, material-aware wall slams, jump whoosh, tile click,
-#   smoke bomb hiss, spring boing, team tactical pings & crowd reactions!
-# - Studio-balanced 5-channel mix: Master / Music / SFX / Ambience / Voices
-#   (character voices cleanly attenuated by default so they NEVER drown music!)
+# MAWA RIVALS — AAA 3D/4D SPATIAL AUDIO, 48 TRACKS & 40-WORLD BIOME ENGINE (V28)
+# - Real Godot 4 3D Spatial Audio (AudioStreamPlayer3D pool + AudioListener3D on
+#   Camera3D): as you zoom in or pan across the board, footsteps, explosions,
+#   pistol shots, snowballs, wall slams & voices pan & attenuate in real 3D/4D!
+# - Dynamic Bus Reverb (ArenaSpaceFX) matched to each world's real acoustics
+#   (cathedral/cave echo, underwater warmth, starship metallic hall, open sky)!
+# - 4D Moving Environmental Stereo Soundscapes for ALL 40 worlds (ZERO particle
+#   chimes — pure desert wind, Parisian boulevard/river, underwater currents,
+#   cavern drips, spaceship hum, tropical surf, savanna breeze + Night layer)!
+# - 48 bespoke arena music tracks (3 moods per family) + 5-channel balanced mix!
 # ==============================================================================
 
 signal track_changed(track_title: String, mood_id: String)
@@ -20,7 +20,7 @@ var _active_bgm_idx: int = 0
 var _current_bgm_key: String = "menu"
 var _current_arena_id: String = ""
 var _current_mood_idx: int = 1
-var _bgm_streams: Dictionary = {} # path -> AudioStream
+var _bgm_streams: Dictionary = {}
 var _bgm_started: bool = false
 var _crossfade_tween: Tween
 var _dynamic_intensity: float = 0.0
@@ -28,20 +28,27 @@ var _target_intensity: float = 0.0
 var _track_rotate_timer: float = 0.0
 var _climax_shifted: bool = false
 
-# World atmosphere / biome ambience + Day/Night reactive nocturnal bed
+# World atmosphere / biome ambience + 4D moving spatial surround + Night layer
 var _amb_players: Array[AudioStreamPlayer] = []
 var _active_amb_idx: int = 0
 var _night_amb_player: AudioStreamPlayer
+var _amb_4d_orbit_player: AudioStreamPlayer3D
+var _amb_4d_angle: float = 0.0
 var _current_amb_arena: String = ""
-var _amb_streams: Dictionary = {} # path -> AudioStream
 var _amb_tween: Tween
 var _night_blend: float = 0.0
 
+# 2D UI SFX pool + 3D/4D Spatial World SFX & Spatial Voice Pools
 var _sfx_players: Array[AudioStreamPlayer] = []
+var _sfx_3d_pool: Array[AudioStreamPlayer3D] = []
+var _sfx_3d_rr: int = 0
 var _voice_players: Array[AudioStreamPlayer] = []
+var _voice_3d_pool: Array[AudioStreamPlayer3D] = []
 var _voice_rr: int = 0
 var _sfx_cache: Dictionary = {}
-var _gibberish_cache: Dictionary = {} # char_id -> Array[AudioStream]
+var _gibberish_cache: Dictionary = {}
+var _spatial_bus_name: String = "Master"
+var _reverb_effect: AudioEffectReverb = null
 
 const MENU_BGM_PATH: String = "res://assets/audio/bgm_arena.ogg"
 const NIGHT_AMB_PATH: String = "res://assets/audio/ambience/amb_night_world.ogg"
@@ -50,6 +57,110 @@ const MOOD_LABELS: Dictionary = {
 	"calm": "Calme & Émotion",
 	"fun": "Fun & Joie",
 	"action": "Action & Épique",
+}
+
+# Maps all 40 worlds -> 16 bespoke 3-mood music families (48 studio tracks!)
+const ARENA_MUSIC_FAMILY: Dictionary = {
+	"ciel_eternel": "ciel_eternel",
+	"olympe_soleil": "ciel_eternel",
+	"chateau_royal": "ciel_eternel",
+	"mont_volcanique": "mont_volcanique",
+	"grotte_magma": "mont_volcanique",
+	"neo_metropolis": "neo_metropolis",
+	"station_supernova": "neo_metropolis",
+	"royaume_glace": "royaume_glace",
+	"fjord_boreal": "royaume_glace",
+	"atlantis_abysses": "royaume_glace",
+	"jungle_royale": "jungle_royale",
+	"savane_soleil": "jungle_royale",
+	"lagon_pirates": "jungle_royale",
+	"cite_emeraude": "jungle_royale",
+	"arene_galactique": "arene_galactique",
+	"base_lunaire": "arene_galactique",
+	"vaisseau_amiral": "arene_galactique",
+	"colonie_mars": "arene_galactique",
+	"sanctuaire_sakura": "sanctuaire_sakura",
+	"sanctuaire_automne": "sanctuaire_sakura",
+	"machu_picchu": "machu_picchu",
+	"temple_maya": "machu_picchu",
+	"pyramides_gizeh": "pyramides_gizeh",
+	"grande_muraille": "grande_muraille",
+	"taj_mahal": "taj_mahal",
+	"atoll_corail": "taj_mahal",
+	"paris_eiffel": "paris_eiffel",
+	"table_festin": "paris_eiffel",
+	"patisserie_royale": "paris_eiffel",
+	"colisee_rome": "colisee_rome",
+	"venise_canaux": "colisee_rome",
+	"venise_carnaval": "colisee_rome",
+	"canyon_petra": "canyon_petra",
+	"canyon_rubis": "canyon_petra",
+	"cite_steampunk": "cite_steampunk",
+	"laboratoire_alchimie": "cite_steampunk",
+	"observatoire_celeste": "observatoire_celeste",
+	"grotte_cristal": "observatoire_celeste",
+	"bibliotheque_magique": "observatoire_celeste",
+	"archive_astrale": "observatoire_celeste",
+}
+
+# Authentic environmental world soundscape mapping for ALL 40 worlds (ZERO particle chimes!)
+const ARENA_AMBIENCE_FILE: Dictionary = {
+	"ciel_eternel": "ciel_eternel",
+	"olympe_soleil": "ciel_eternel",
+	"mont_volcanique": "mont_volcanique",
+	"grotte_magma": "mont_volcanique",
+	"neo_metropolis": "neo_metropolis",
+	"royaume_glace": "royaume_glace",
+	"fjord_boreal": "royaume_glace",
+	"jungle_royale": "jungle_royale",
+	"temple_maya": "jungle_royale",
+	"arene_galactique": "arene_galactique",
+	"station_supernova": "starship",
+	"vaisseau_amiral": "starship",
+	"base_lunaire": "lunar_space",
+	"colonie_mars": "pyramides_gizeh",
+	"sanctuaire_sakura": "sanctuaire_sakura",
+	"sanctuaire_automne": "sanctuaire_sakura",
+	"machu_picchu": "machu_picchu",
+	"pyramides_gizeh": "pyramides_gizeh",
+	"grande_muraille": "grande_muraille",
+	"taj_mahal": "taj_mahal",
+	"paris_eiffel": "paris_eiffel",
+	"colisee_rome": "colisee_rome",
+	"venise_canaux": "coastal_lagoon",
+	"venise_carnaval": "festival_city",
+	"canyon_petra": "canyon_petra",
+	"canyon_rubis": "canyon_petra",
+	"cite_steampunk": "cite_steampunk",
+	"laboratoire_alchimie": "cite_steampunk",
+	"observatoire_celeste": "observatoire_celeste",
+	"atlantis_abysses": "underwater",
+	"cite_emeraude": "underwater",
+	"grotte_cristal": "crystal_cave",
+	"table_festin": "cozy_indoor",
+	"patisserie_royale": "cozy_indoor",
+	"bibliotheque_magique": "cozy_indoor",
+	"archive_astrale": "cozy_indoor",
+	"chateau_royal": "grande_muraille",
+	"savane_soleil": "savanna_wind",
+	"lagon_pirates": "coastal_lagoon",
+	"atoll_corail": "coastal_lagoon",
+}
+
+# Per-world 3D room acoustics (room_size, damping, wet) for spatial SFX & voices!
+const ARENA_ACOUSTICS: Dictionary = {
+	"grotte_cristal":       {"room": 0.82, "damp": 0.30, "wet": 0.34},
+	"grotte_magma":         {"room": 0.78, "damp": 0.36, "wet": 0.30},
+	"atlantis_abysses":     {"room": 0.74, "damp": 0.65, "wet": 0.32},
+	"cite_emeraude":        {"room": 0.72, "damp": 0.62, "wet": 0.30},
+	"bibliotheque_magique": {"room": 0.64, "damp": 0.48, "wet": 0.24},
+	"archive_astrale":      {"room": 0.68, "damp": 0.44, "wet": 0.26},
+	"vaisseau_amiral":      {"room": 0.56, "damp": 0.34, "wet": 0.22},
+	"station_supernova":    {"room": 0.58, "damp": 0.32, "wet": 0.24},
+	"colisee_rome":         {"room": 0.66, "damp": 0.42, "wet": 0.22},
+	"table_festin":         {"room": 0.34, "damp": 0.56, "wet": 0.14},
+	"patisserie_royale":    {"room": 0.34, "damp": 0.56, "wet": 0.14},
+	"laboratoire_alchimie": {"room": 0.48, "damp": 0.40, "wet": 0.20},
 }
 
 const ARENA_TRACK_TITLES: Dictionary = {
@@ -72,41 +183,23 @@ const ARENA_TRACK_TITLES: Dictionary = {
 }
 
 const ARENA_SURFACE_MAP: Dictionary = {
-	"ciel_eternel": "stone",
-	"mont_volcanique": "stone",
-	"neo_metropolis": "metal",
-	"royaume_glace": "ice",
-	"jungle_royale": "wood",
-	"arene_galactique": "metal",
-	"sanctuaire_sakura": "wood",
-	"machu_picchu": "stone",
-	"pyramides_gizeh": "sand",
-	"grande_muraille": "stone",
-	"taj_mahal": "stone",
-	"paris_eiffel": "stone",
-	"colisee_rome": "sand",
-	"canyon_petra": "sand",
-	"cite_steampunk": "metal",
-	"observatoire_celeste": "ice",
+	"neo_metropolis": "metal", "arene_galactique": "metal", "cite_steampunk": "metal",
+	"base_lunaire": "metal", "vaisseau_amiral": "metal", "station_supernova": "metal",
+	"royaume_glace": "ice", "fjord_boreal": "ice", "observatoire_celeste": "ice", "grotte_cristal": "ice",
+	"jungle_royale": "wood", "sanctuaire_sakura": "wood", "sanctuaire_automne": "wood",
+	"table_festin": "wood", "patisserie_royale": "wood", "bibliotheque_magique": "wood",
+	"archive_astrale": "wood", "lagon_pirates": "wood", "atoll_corail": "wood",
+	"pyramides_gizeh": "sand", "colisee_rome": "sand", "canyon_petra": "sand",
+	"canyon_rubis": "sand", "savane_soleil": "sand", "colonie_mars": "sand",
 }
 
 const ARENA_WALL_MAT_MAP: Dictionary = {
-	"ciel_eternel": "stone",
-	"mont_volcanique": "stone",
-	"neo_metropolis": "metal",
-	"royaume_glace": "crystal",
-	"jungle_royale": "stone",
-	"arene_galactique": "crystal",
-	"sanctuaire_sakura": "stone",
-	"machu_picchu": "stone",
-	"pyramides_gizeh": "stone",
-	"grande_muraille": "stone",
-	"taj_mahal": "crystal",
-	"paris_eiffel": "metal",
-	"colisee_rome": "stone",
-	"canyon_petra": "stone",
-	"cite_steampunk": "metal",
-	"observatoire_celeste": "crystal",
+	"neo_metropolis": "metal", "paris_eiffel": "metal", "cite_steampunk": "metal",
+	"base_lunaire": "metal", "vaisseau_amiral": "metal", "station_supernova": "metal",
+	"laboratoire_alchimie": "metal",
+	"royaume_glace": "crystal", "fjord_boreal": "crystal", "arene_galactique": "crystal",
+	"taj_mahal": "crystal", "observatoire_celeste": "crystal", "grotte_cristal": "crystal",
+	"atlantis_abysses": "crystal", "cite_emeraude": "crystal", "archive_astrale": "crystal",
 }
 
 const SFX_PATHS: Dictionary = {
@@ -127,6 +220,12 @@ const SFX_PATHS: Dictionary = {
 	"team_order": "res://assets/audio/sfx_team_order.wav",
 	"crowd_cheer": "res://assets/audio/sfx_crowd_cheer.wav",
 	"crowd_gasp": "res://assets/audio/sfx_crowd_gasp.wav",
+	"snowball_throw": "res://assets/audio/sfx_snowball_throw.wav",
+	"ice_freeze": "res://assets/audio/sfx_ice_freeze.wav",
+	"ice_shatter": "res://assets/audio/sfx_ice_shatter.wav",
+	"pistol_shot": "res://assets/audio/sfx_pistol_shot.wav",
+	"teleport_warp": "res://assets/audio/sfx_teleport_warp.wav",
+	"hole_fall": "res://assets/audio/sfx_hole_fall.wav",
 	"gift": "res://assets/audio/sfx_gift.wav",
 	"banana": "res://assets/audio/sfx_banana.wav",
 	"blackhole": "res://assets/audio/sfx_blackhole.wav",
@@ -147,6 +246,8 @@ const SFX_PATHS: Dictionary = {
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_setup_spatial_reverb_bus()
+
 	for i in range(2):
 		var bp := AudioStreamPlayer.new()
 		bp.name = "BGMPlayer_%d" % i
@@ -169,16 +270,40 @@ func _ready() -> void:
 	_night_amb_player.volume_db = -80.0
 	add_child(_night_amb_player)
 
+	# 4D Orbiting Spatial Ambience Emitter (subtle left->right sweeping wind/ocean/city motion!)
+	_amb_4d_orbit_player = AudioStreamPlayer3D.new()
+	_amb_4d_orbit_player.name = "Amb4DOrbit"
+	_amb_4d_orbit_player.bus = _spatial_bus_name
+	_amb_4d_orbit_player.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+	_amb_4d_orbit_player.unit_size = 16.0
+	_amb_4d_orbit_player.max_distance = 60.0
+	_amb_4d_orbit_player.panning_strength = 1.75
+	_amb_4d_orbit_player.volume_db = -80.0
+	add_child(_amb_4d_orbit_player)
+
 	var menu_stream := _load_looping_stream(MENU_BGM_PATH)
 	if menu_stream != null:
 		_bgm_players[0].stream = menu_stream
 
-	for i in range(14):
+	for i in range(12):
 		var sp := AudioStreamPlayer.new()
 		sp.name = "SFXPlayer_%d" % i
 		sp.autoplay = false
 		add_child(sp)
 		_sfx_players.append(sp)
+
+	# 12 real 3D Spatial SFX Players (full left/right/front/back & zoom distance positioning!)
+	for i in range(12):
+		var sp3 := AudioStreamPlayer3D.new()
+		sp3.name = "SFX3D_%d" % i
+		sp3.bus = _spatial_bus_name
+		sp3.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+		sp3.unit_size = 11.5
+		sp3.max_distance = 48.0
+		sp3.panning_strength = 1.65
+		sp3.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_IDLE_STEP
+		add_child(sp3)
+		_sfx_3d_pool.append(sp3)
 
 	for i in range(2):
 		var vp := AudioStreamPlayer.new()
@@ -186,6 +311,17 @@ func _ready() -> void:
 		vp.autoplay = false
 		add_child(vp)
 		_voice_players.append(vp)
+
+	for i in range(2):
+		var vp3 := AudioStreamPlayer3D.new()
+		vp3.name = "Voice3D_%d" % i
+		vp3.bus = _spatial_bus_name
+		vp3.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+		vp3.unit_size = 13.0
+		vp3.max_distance = 48.0
+		vp3.panning_strength = 1.55
+		add_child(vp3)
+		_voice_3d_pool.append(vp3)
 
 	for key in SFX_PATHS:
 		var p: String = str(SFX_PATHS[key])
@@ -207,6 +343,31 @@ func _ready() -> void:
 	apply_audio_settings()
 	_start_bgm_deferred()
 
+func _setup_spatial_reverb_bus() -> void:
+	var bus_idx := AudioServer.get_bus_index("ArenaSpaceFX")
+	if bus_idx < 0:
+		bus_idx = AudioServer.bus_count
+		AudioServer.add_bus(bus_idx)
+		AudioServer.set_bus_name(bus_idx, "ArenaSpaceFX")
+		AudioServer.set_bus_send(bus_idx, "Master")
+	_spatial_bus_name = "ArenaSpaceFX"
+	var rev := AudioEffectReverb.new()
+	rev.room_size = 0.42
+	rev.damping = 0.52
+	rev.spread = 0.90
+	rev.wet = 0.16
+	rev.dry = 0.92
+	AudioServer.add_bus_effect(bus_idx, rev)
+	_reverb_effect = rev
+
+func _apply_arena_acoustics(arena_id: String) -> void:
+	if _reverb_effect == null:
+		return
+	var ac: Dictionary = ARENA_ACOUSTICS.get(arena_id, {"room": 0.42, "damp": 0.54, "wet": 0.15})
+	_reverb_effect.room_size = float(ac.get("room", 0.42))
+	_reverb_effect.damping = float(ac.get("damp", 0.54))
+	_reverb_effect.wet = float(ac.get("wet", 0.15))
+
 func _load_looping_stream(path: String) -> AudioStream:
 	if _bgm_streams.has(path):
 		return _bgm_streams[path] as AudioStream
@@ -220,26 +381,23 @@ func _load_looping_stream(path: String) -> AudioStream:
 		return st as AudioStream
 	return null
 
-func _get_arena_bgm_path(arena_id: String, mood_idx: int) -> String:
+func _get_music_family(arena_id: String) -> String:
 	var norm_id := ArenaCatalog.normalize_arena_id(arena_id)
+	return str(ARENA_MUSIC_FAMILY.get(norm_id, "ciel_eternel"))
+
+func _get_arena_bgm_path(arena_id: String, mood_idx: int) -> String:
+	var fam := _get_music_family(arena_id)
 	var m_name: String = MOOD_IDS[clampi(mood_idx, 0, MOOD_IDS.size() - 1)]
-	var path := "res://assets/audio/music/bgm_%s_%s.ogg" % [norm_id, m_name]
+	var path := "res://assets/audio/music/bgm_%s_%s.ogg" % [fam, m_name]
 	if ResourceLoader.exists(path):
 		return path
-	var legacy := "res://assets/audio/bgm_%s.ogg" % norm_id
-	if ResourceLoader.exists(legacy):
-		return legacy
 	return MENU_BGM_PATH
 
 func _get_active_bgm_player() -> AudioStreamPlayer:
-	if _bgm_players.is_empty():
-		return null
-	return _bgm_players[_active_bgm_idx]
+	return _bgm_players[_active_bgm_idx] if not _bgm_players.is_empty() else null
 
 func _get_active_amb_player() -> AudioStreamPlayer:
-	if _amb_players.is_empty():
-		return null
-	return _amb_players[_active_amb_idx]
+	return _amb_players[_active_amb_idx] if not _amb_players.is_empty() else null
 
 func _get_master_mul() -> float:
 	if GameState == null or not GameState.sound_enabled:
@@ -259,6 +417,12 @@ func _get_target_amb_db() -> float:
 		return -80.0
 	return linear_to_db(clampf(m * GameState.ambience_volume * 0.44, 0.0001, 1.0))
 
+func _get_target_4d_amb_db() -> float:
+	var m := _get_master_mul()
+	if m <= 0.005 or GameState.ambience_volume <= 0.01:
+		return -80.0
+	return linear_to_db(clampf(m * GameState.ambience_volume * 0.34, 0.0001, 1.0))
+
 func _get_target_night_amb_db() -> float:
 	var m := _get_master_mul()
 	if m <= 0.005 or GameState.ambience_volume <= 0.01 or _night_blend <= 0.02:
@@ -275,7 +439,7 @@ func _start_bgm_deferred() -> void:
 	_try_play_bgm()
 
 func _process(delta: float) -> void:
-	# 1. Dynamic musical intensity & climax shift to the arena's Action track!
+	# 1. Dynamic musical intensity & climax shift
 	if absf(_dynamic_intensity - _target_intensity) > 0.002:
 		_dynamic_intensity = lerpf(_dynamic_intensity, _target_intensity, clampf(delta * 2.2, 0.0, 1.0))
 		var ap := _get_active_bgm_player()
@@ -284,7 +448,7 @@ func _process(delta: float) -> void:
 			if _crossfade_tween == null or not _crossfade_tween.is_valid():
 				ap.volume_db = _get_target_bgm_db()
 
-	# 2. Automatic multi-track variety inside matches (smoothly rotates among the 3 arena tracks!)
+	# 2. Automatic 3-track rotation inside matches
 	if not _current_arena_id.is_empty() and _bgm_started and _get_master_mul() > 0.01 and GameState.music_volume > 0.01:
 		if _target_intensity >= 0.72 and not _climax_shifted and _current_mood_idx != 2:
 			_climax_shifted = true
@@ -294,23 +458,25 @@ func _process(delta: float) -> void:
 			_track_rotate_timer += delta
 			if _track_rotate_timer >= 52.0:
 				_track_rotate_timer = 0.0
-				var next_m := (_current_mood_idx + 1) % 3
-				play_arena_bgm(_current_arena_id, next_m)
+				play_arena_bgm(_current_arena_id, (_current_mood_idx + 1) % 3)
 
-	# 3. Reactive Day/Night atmospheric soundscape modulation!
-	if not _current_amb_arena.is_empty() and _night_amb_player != null and TimeOfDaySystem != null:
-		var tw: Dictionary = TimeOfDaySystem.get_phase_weights()
-		var target_n := clampf(float(tw.get("night", 0.0)) + float(tw.get("sunset", 0.0)) * 0.35, 0.0, 1.0)
-		_night_blend = lerpf(_night_blend, target_n, clampf(delta * 1.4, 0.0, 1.0))
-		if _get_master_mul() > 0.01 and GameState.ambience_volume > 0.01 and _night_blend > 0.03:
-			if _night_amb_player.stream == null:
-				_night_amb_player.stream = _load_looping_stream(NIGHT_AMB_PATH)
-			if _night_amb_player.stream != null:
-				_night_amb_player.volume_db = _get_target_night_amb_db()
-				if not _night_amb_player.playing:
-					_night_amb_player.play()
-		else:
-			if _night_amb_player.playing:
+	# 3. 4D Sweeping Environmental Ambience Orbit + Reactive Day/Night Nocturnal Layer
+	if not _current_amb_arena.is_empty():
+		_amb_4d_angle += delta * 0.24
+		if _amb_4d_orbit_player != null:
+			_amb_4d_orbit_player.global_position = Vector3(cos(_amb_4d_angle) * 11.5, 3.2 + sin(_amb_4d_angle * 1.7) * 1.4, sin(_amb_4d_angle) * 9.5)
+		if _night_amb_player != null and TimeOfDaySystem != null:
+			var tw: Dictionary = TimeOfDaySystem.get_phase_weights()
+			var target_n := clampf(float(tw.get("night", 0.0)) + float(tw.get("sunset", 0.0)) * 0.35, 0.0, 1.0)
+			_night_blend = lerpf(_night_blend, target_n, clampf(delta * 1.4, 0.0, 1.0))
+			if _get_master_mul() > 0.01 and GameState.ambience_volume > 0.01 and _night_blend > 0.03:
+				if _night_amb_player.stream == null:
+					_night_amb_player.stream = _load_looping_stream(NIGHT_AMB_PATH)
+				if _night_amb_player.stream != null:
+					_night_amb_player.volume_db = _get_target_night_amb_db()
+					if not _night_amb_player.playing:
+						_night_amb_player.play()
+			elif _night_amb_player.playing:
 				_night_amb_player.stop()
 
 func _input(event: InputEvent) -> void:
@@ -328,9 +494,7 @@ func _try_play_bgm() -> void:
 		return
 	if ap.stream == null:
 		ap.stream = _load_looping_stream(MENU_BGM_PATH)
-	if ap.stream == null:
-		return
-	if _get_master_mul() <= 0.01 or GameState.music_volume <= 0.01:
+	if ap.stream == null or _get_master_mul() <= 0.01 or GameState.music_volume <= 0.01:
 		return
 	if not ap.playing:
 		ap.volume_db = _get_target_bgm_db()
@@ -353,16 +517,16 @@ func play_arena_bgm(arena_id: String, mood_idx: int = -1) -> void:
 		_climax_shifted = false
 		_track_rotate_timer = 0.0
 		set_dynamic_intensity(0.0)
+		_apply_arena_acoustics(norm_id)
 		play_arena_ambience(norm_id)
 	_current_arena_id = norm_id
 	if mood_idx < 0:
-		# Fresh varied starting mood across matches (Fun or Calm, with occasional Action!)
 		var pool: Array[int] = [0, 1, 1, 2]
 		_current_mood_idx = pool[randi() % pool.size()]
 	else:
 		_current_mood_idx = clampi(mood_idx, 0, 2)
 	var path := _get_arena_bgm_path(norm_id, _current_mood_idx)
-	var key := "%s_%s" % [norm_id, MOOD_IDS[_current_mood_idx]]
+	var key := "%s_%s" % [_get_music_family(norm_id), MOOD_IDS[_current_mood_idx]]
 	_switch_bgm_stream(key, path)
 	track_changed.emit(get_current_track_label(), MOOD_IDS[_current_mood_idx])
 
@@ -370,24 +534,24 @@ func cycle_arena_music() -> String:
 	if _current_arena_id.is_empty():
 		return ""
 	_track_rotate_timer = 0.0
-	var next_m := (_current_mood_idx + 1) % 3
-	play_arena_bgm(_current_arena_id, next_m)
+	play_arena_bgm(_current_arena_id, (_current_mood_idx + 1) % 3)
 	return get_current_track_label()
 
 func get_current_track_label() -> String:
 	if _current_arena_id.is_empty():
 		return "MAWA RIVALS — Thème Principal"
-	var titles: Array = ARENA_TRACK_TITLES.get(_current_arena_id, ["Ambiance Calme", "Rythme Joyeux", "Action Épique"])
+	var fam := _get_music_family(_current_arena_id)
+	var titles: Array = ARENA_TRACK_TITLES.get(fam, ["Ambiance Calme", "Rythme Joyeux", "Action Épique"])
 	var idx := clampi(_current_mood_idx, 0, titles.size() - 1)
-	var m_id: String = MOOD_IDS[idx]
-	return "%s (%s)" % [str(titles[idx]), str(MOOD_LABELS.get(m_id, "Musique"))]
+	return "%s (%s)" % [str(titles[idx]), str(MOOD_LABELS.get(MOOD_IDS[idx], "Musique"))]
 
 func play_arena_ambience(arena_id: String) -> void:
 	var norm_id := ArenaCatalog.normalize_arena_id(arena_id)
 	_current_amb_arena = norm_id
 	if _amb_players.size() < 2:
 		return
-	var amb_path := "res://assets/audio/ambience/amb_%s.ogg" % norm_id
+	var amb_key: String = str(ARENA_AMBIENCE_FILE.get(norm_id, "ciel_eternel"))
+	var amb_path := "res://assets/audio/ambience/amb_%s.ogg" % amb_key
 	var st := _load_looping_stream(amb_path)
 	if st == null:
 		return
@@ -400,17 +564,25 @@ func play_arena_ambience(arena_id: String) -> void:
 		_amb_tween.kill()
 
 	new_ap.stream = st
+	if _amb_4d_orbit_player != null:
+		_amb_4d_orbit_player.stream = st
+		_amb_4d_orbit_player.pitch_scale = 0.96
 	if _get_master_mul() <= 0.01 or GameState.ambience_volume <= 0.01:
 		old_ap.stop()
 		new_ap.volume_db = -80.0
+		if _amb_4d_orbit_player != null:
+			_amb_4d_orbit_player.stop()
 		return
 
-	var target_db := _get_target_amb_db()
 	new_ap.volume_db = -36.0
 	new_ap.play()
+	if _amb_4d_orbit_player != null:
+		_amb_4d_orbit_player.volume_db = _get_target_4d_amb_db()
+		_amb_4d_orbit_player.play(4.2)
+
 	_amb_tween = create_tween()
 	_amb_tween.set_parallel(true)
-	_amb_tween.tween_property(new_ap, "volume_db", target_db, 1.15).set_trans(Tween.TRANS_SINE)
+	_amb_tween.tween_property(new_ap, "volume_db", _get_target_amb_db(), 1.15).set_trans(Tween.TRANS_SINE)
 	if old_ap.playing:
 		_amb_tween.tween_property(old_ap, "volume_db", -46.0, 0.90)
 		_amb_tween.chain().tween_callback(func():
@@ -425,6 +597,8 @@ func stop_ambience() -> void:
 	for ap in _amb_players:
 		if ap.playing:
 			ap.stop()
+	if _amb_4d_orbit_player != null and _amb_4d_orbit_player.playing:
+		_amb_4d_orbit_player.stop()
 	if _night_amb_player != null and _night_amb_player.playing:
 		_night_amb_player.stop()
 
@@ -462,14 +636,13 @@ func _switch_bgm_stream(track_key: String, path: String) -> void:
 		new_player.volume_db = -80.0
 		return
 
-	var target_db := _get_target_bgm_db()
 	new_player.volume_db = -36.0
 	new_player.play()
 	_bgm_started = true
 
 	_crossfade_tween = create_tween()
 	_crossfade_tween.set_parallel(true)
-	_crossfade_tween.tween_property(new_player, "volume_db", target_db, 0.95).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_crossfade_tween.tween_property(new_player, "volume_db", _get_target_bgm_db(), 0.95).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	if old_player.playing:
 		_crossfade_tween.tween_property(old_player, "volume_db", -44.0, 0.85).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 		_crossfade_tween.chain().tween_callback(func():
@@ -497,17 +670,22 @@ func apply_audio_settings() -> void:
 		if not ap.playing and _bgm_started:
 			ap.play()
 
-	# Sync world ambience channel immediately
 	var amb := _get_active_amb_player()
 	if amb != null:
 		if m <= 0.01 or GameState.ambience_volume <= 0.01 or _current_amb_arena.is_empty():
 			amb.volume_db = -80.0
 			if amb.playing:
 				amb.stop()
+			if _amb_4d_orbit_player != null and _amb_4d_orbit_player.playing:
+				_amb_4d_orbit_player.stop()
 		else:
 			amb.volume_db = _get_target_amb_db()
 			if not amb.playing and amb.stream != null:
 				amb.play()
+			if _amb_4d_orbit_player != null and _amb_4d_orbit_player.stream != null:
+				_amb_4d_orbit_player.volume_db = _get_target_4d_amb_db()
+				if not _amb_4d_orbit_player.playing:
+					_amb_4d_orbit_player.play()
 	if _night_amb_player != null:
 		if m <= 0.01 or GameState.ambience_volume <= 0.01 or _current_amb_arena.is_empty() or _night_blend <= 0.03:
 			_night_amb_player.volume_db = -80.0
@@ -517,12 +695,11 @@ func apply_audio_settings() -> void:
 			_night_amb_player.volume_db = _get_target_night_amb_db()
 
 # ==============================================================================
-# AAA LAYERED FOLEY & SFX HELPERS
+# 2D UI SFX + TRUE 3D/4D SPATIAL ARENA SFX & VOICES
 # ==============================================================================
 
 func play_sfx(sfx_name: String, pitch_jitter: float = 0.06, volume_mult: float = 0.85) -> void:
-	var p := 1.0 + randf_range(-pitch_jitter, pitch_jitter)
-	play_sfx_pitched(sfx_name, p, volume_mult)
+	play_sfx_pitched(sfx_name, 1.0 + randf_range(-pitch_jitter, pitch_jitter), volume_mult)
 
 func play_sfx_pitched(sfx_name: String, pitch_scale_val: float, volume_mult: float = 0.85) -> void:
 	var m := _get_master_mul()
@@ -545,40 +722,68 @@ func play_sfx_pitched(sfx_name: String, pitch_scale_val: float, volume_mult: flo
 	first.pitch_scale = clampf(pitch_scale_val, 0.5, 2.2)
 	first.play()
 
-func play_footstep(arena_id: String = "") -> void:
+func play_sfx_3d(sfx_name: String, world_pos: Vector3, pitch_jitter: float = 0.06, volume_mult: float = 0.92) -> void:
+	var m := _get_master_mul()
+	if m <= 0.01 or GameState.sfx_volume <= 0.01 or _sfx_3d_pool.is_empty():
+		return
+	var stream: AudioStream = _sfx_cache.get(sfx_name, null) as AudioStream
+	if stream == null:
+		return
+	var sp3: AudioStreamPlayer3D = null
+	for cand in _sfx_3d_pool:
+		if not cand.playing:
+			sp3 = cand
+			break
+	if sp3 == null:
+		sp3 = _sfx_3d_pool[_sfx_3d_rr % _sfx_3d_pool.size()]
+		_sfx_3d_rr += 1
+	sp3.global_position = world_pos
+	sp3.stream = stream
+	sp3.volume_db = linear_to_db(clampf(m * GameState.sfx_volume * volume_mult * 1.12, 0.0001, 1.8))
+	sp3.pitch_scale = clampf(1.0 + randf_range(-pitch_jitter, pitch_jitter), 0.5, 2.2)
+	sp3.play()
+
+func play_footstep(arena_id: String = "", world_pos: Vector3 = Vector3.INF) -> void:
 	var norm_id := ArenaCatalog.normalize_arena_id(arena_id if not arena_id.is_empty() else _current_arena_id)
 	var surf: String = str(ARENA_SURFACE_MAP.get(norm_id, "stone"))
-	play_sfx("step_" + surf, 0.11, randf_range(0.66, 0.84))
-	play_sfx("tile_press", 0.09, randf_range(0.42, 0.58))
+	if world_pos != Vector3.INF:
+		play_sfx_3d("step_" + surf, world_pos, 0.11, randf_range(0.76, 0.92))
+		play_sfx_3d("tile_press", world_pos, 0.09, randf_range(0.48, 0.64))
+	else:
+		play_sfx("step_" + surf, 0.11, randf_range(0.66, 0.84))
+		play_sfx("tile_press", 0.09, randf_range(0.42, 0.58))
 
-func play_jump_whoosh() -> void:
-	play_sfx("jump_whoosh", 0.10, 0.62)
+func play_jump_whoosh(world_pos: Vector3 = Vector3.INF) -> void:
+	if world_pos != Vector3.INF:
+		play_sfx_3d("jump_whoosh", world_pos, 0.10, 0.72)
+	else:
+		play_sfx("jump_whoosh", 0.10, 0.62)
 
-func play_wall_build(arena_id: String = "") -> void:
+func play_wall_build(arena_id: String = "", world_pos: Vector3 = Vector3.INF) -> void:
 	var norm_id := ArenaCatalog.normalize_arena_id(arena_id if not arena_id.is_empty() else _current_arena_id)
 	var wmat: String = str(ARENA_WALL_MAT_MAP.get(norm_id, "stone"))
-	if _sfx_cache.has("wall_" + wmat):
-		play_sfx("wall_" + wmat, 0.08, 0.86)
+	var key := ("wall_" + wmat) if _sfx_cache.has("wall_" + wmat) else "wall"
+	if world_pos != Vector3.INF:
+		play_sfx_3d(key, world_pos, 0.08, 0.96)
 	else:
-		play_sfx("wall", 0.08, 0.85)
+		play_sfx(key, 0.08, 0.86)
 
-func play_smoke_poof() -> void:
-	if _sfx_cache.has("smoke_poof"):
-		play_sfx("smoke_poof", 0.08, 0.86)
+func play_smoke_poof(world_pos: Vector3 = Vector3.INF) -> void:
+	var k := "smoke_poof" if _sfx_cache.has("smoke_poof") else "ninja"
+	if world_pos != Vector3.INF:
+		play_sfx_3d(k, world_pos, 0.08, 0.94)
 	else:
-		play_sfx("ninja", 0.08, 0.85)
+		play_sfx(k, 0.08, 0.86)
 
-func play_spring_boing() -> void:
-	if _sfx_cache.has("spring_boing"):
-		play_sfx("spring_boing", 0.09, 0.84)
+func play_spring_boing(world_pos: Vector3 = Vector3.INF) -> void:
+	var k := "spring_boing" if _sfx_cache.has("spring_boing") else "move"
+	if world_pos != Vector3.INF:
+		play_sfx_3d(k, world_pos, 0.09, 0.94)
 	else:
-		play_sfx("move", 0.12, 0.90)
+		play_sfx(k, 0.09, 0.84)
 
 func play_team_order() -> void:
-	if _sfx_cache.has("team_order"):
-		play_sfx("team_order", 0.04, 0.78)
-	else:
-		play_sfx("emote", 0.05, 0.72)
+	play_sfx("team_order" if _sfx_cache.has("team_order") else "emote", 0.04, 0.78)
 
 func play_crowd_cheer() -> void:
 	if _sfx_cache.has("crowd_cheer"):
@@ -607,7 +812,7 @@ const CHAR_VOICE_PROFILE: Dictionary = {
 	"turquoise": {"bank": "vert", "pitch": 1.12},
 }
 
-func play_gibberish(char_id: String, expr: String = "idle") -> void:
+func play_gibberish(char_id: String, expr: String = "idle", world_pos: Vector3 = Vector3.INF) -> void:
 	var m := _get_master_mul()
 	if m <= 0.01 or not GameState.character_voices_enabled or GameState.voice_volume <= 0.01:
 		return
@@ -628,19 +833,23 @@ func play_gibberish(char_id: String, expr: String = "idle") -> void:
 		pitch += 0.08 if expr == "surprised" else -0.06
 	else:
 		clip_idx = randi() % clips.size()
+
+	var voice_gain := clampf(m * GameState.voice_volume * 0.42, 0.0001, 1.0)
+	if world_pos != Vector3.INF and not _voice_3d_pool.is_empty():
+		var vp3: AudioStreamPlayer3D = _voice_3d_pool[_voice_rr % _voice_3d_pool.size()]
+		_voice_rr += 1
+		vp3.global_position = world_pos
+		vp3.stream = clips[clip_idx]
+		vp3.volume_db = linear_to_db(clampf(voice_gain * 1.25, 0.0001, 1.2))
+		vp3.pitch_scale = clampf(pitch, 0.72, 1.48)
+		vp3.play()
+		return
+
 	if _voice_players.is_empty():
 		return
-	var vp: AudioStreamPlayer = null
-	for candidate in _voice_players:
-		if not candidate.playing:
-			vp = candidate
-			break
-	if vp == null:
-		vp = _voice_players[_voice_rr % _voice_players.size()]
-		_voice_rr += 1
+	var vp: AudioStreamPlayer = _voice_players[_voice_rr % _voice_players.size()]
+	_voice_rr += 1
 	vp.stream = clips[clip_idx]
-	# Balanced studio headroom (0.42 multiplier * voice_volume) so voices NEVER overpower music or SFX!
-	var voice_gain := clampf(m * GameState.voice_volume * 0.42, 0.0001, 1.0)
 	vp.volume_db = linear_to_db(voice_gain)
 	vp.pitch_scale = clampf(pitch, 0.72, 1.48)
 	vp.play()

@@ -16,14 +16,14 @@ extends Node
 signal recording_ready
 signal recording_discarded
 
-const TARGET_FPS: int = 25
-const FRAME_INTERVAL: float = 1.0 / 25.0
+const TARGET_FPS: int = 30
+const FRAME_INTERVAL: float = 1.0 / 30.0
 const OUTPUT_W: int = 1920
 const OUTPUT_H: int = 1080
-const PREVIEW_W: int = 960
-const PREVIEW_H: int = 540
+const PREVIEW_W: int = 1280
+const PREVIEW_H: int = 720
 const TEMP_REPLAY_DIR: String = "user://replay_tmp"
-const MAX_QUEUED_PIPE_FRAMES: int = 8
+const MAX_QUEUED_PIPE_FRAMES: int = 10
 
 var is_recording: bool = false
 var has_recording: bool = false
@@ -258,13 +258,14 @@ func _start_pipe_recorder() -> void:
 	current_webm_path = tmp_abs.path_join("match_full_%d.webm" % ts)
 	current_preview_ogv_path = tmp_abs.path_join("match_preview_%d.ogv" % ts)
 
-	# Dual simultaneous output from ONE 25 FPS rawvideo stdin pipe:
-	# Output 1: Full HD 1920x1080 @ exact 25 FPS optimized WebM (VP8 realtime, smooth & crisp!)
-	# Output 2: 960x540 @ exact 25 FPS Ogg Theora (.ogv) for buttery-smooth in-game VideoStreamPlayer replay!
-	var vf_fhd := "scale=%d:%d:flags=bicubic:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2:color=#0d0724,fps=%d" % [
+	# Dual simultaneous HIGH-BITRATE visual-parity output from ONE rawvideo stdin pipe:
+	# Output 1: Full HD 1920x1080 @ locked CFR 30 FPS (14 Mbps VP8 CQ + Lanczos + exact BT.709 color!)
+	#           -> Crystal-clear, ZERO blur, ZERO washed-out colors (indistinguishable from live Vulkan!)
+	# Output 2: HD 1280x720 @ 30 FPS max-quality Ogg Theora (-q:v 10) for sharp in-modal playback!
+	var vf_fhd := "scale=%d:%d:flags=lanczos:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2:color=#0d0724,format=yuv420p,fps=%d" % [
 		OUTPUT_W, OUTPUT_H, OUTPUT_W, OUTPUT_H, TARGET_FPS
 	]
-	var vf_prev := "scale=%d:%d:flags=bilinear:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2:color=#0d0724,fps=%d" % [
+	var vf_prev := "scale=%d:%d:flags=lanczos:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2:color=#0d0724,format=yuv420p,fps=%d" % [
 		PREVIEW_W, PREVIEW_H, PREVIEW_W, PREVIEW_H, TARGET_FPS
 	]
 	var args := PackedStringArray([
@@ -275,29 +276,34 @@ func _start_pipe_recorder() -> void:
 		"-s:v", "%dx%d" % [_cap_w, _cap_h],
 		"-r", str(TARGET_FPS),
 		"-i", "pipe:0",
-		# Output 1 -> Full HD 1920x1080 @ exact CFR 25 FPS optimized .webm
+		# Output 1 -> Ultra-crisp Full HD 1920x1080 @ CFR 30 FPS high-bitrate .webm (exact sRGB->BT.709 color!)
 		"-map", "0:v",
 		"-vf", vf_fhd,
 		"-fps_mode", "cfr",
 		"-r", str(TARGET_FPS),
 		"-c:v", "libvpx",
 		"-deadline", "realtime",
-		"-cpu-used", "6",
-		"-crf", "22",
-		"-b:v", "4500k",
-		"-maxrate", "6500k",
-		"-bufsize", "9000k",
-		"-threads", "4",
+		"-cpu-used", "4",
+		"-crf", "10",
+		"-qmin", "4",
+		"-qmax", "16",
+		"-b:v", "14000k",
+		"-maxrate", "18000k",
+		"-bufsize", "24000k",
+		"-colorspace", "bt709",
+		"-color_primaries", "bt709",
+		"-color_trc", "bt709",
+		"-threads", "6",
 		"-pix_fmt", "yuv420p",
 		"-an",
 		current_webm_path,
-		# Output 2 -> Smooth CFR 25 FPS .ogv preview for native Godot VideoStreamPlayer
+		# Output 2 -> Crisp HD 1280x720 max-quality (-q:v 10) .ogv preview for native Godot VideoStreamPlayer
 		"-map", "0:v",
 		"-vf", vf_prev,
 		"-fps_mode", "cfr",
 		"-r", str(TARGET_FPS),
 		"-c:v", "libtheora",
-		"-q:v", "7",
+		"-q:v", "10",
 		"-pix_fmt", "yuv420p",
 		"-an",
 		current_preview_ogv_path,
@@ -458,7 +464,7 @@ func _start_web_recording() -> void:
 
 	var opts = JavaScriptBridge.create_object("Object")
 	opts.mimeType = mime_type
-	opts.videoBitsPerSecond = 4500000
+	opts.videoBitsPerSecond = 12000000
 
 	_web_recorder = JavaScriptBridge.create_object("MediaRecorder", stream, opts)
 	if _web_recorder == null:
