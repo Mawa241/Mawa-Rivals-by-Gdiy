@@ -16,7 +16,7 @@ dest_files=["res://.godot/imported/bg_jungle_royale.jpg-65ff09becff7961fdea76c5c
 [params]
 
 compress/mode=1
-compress/high_quality=false
+compress/high_quality=true
 compress/lossy_quality=0.9
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

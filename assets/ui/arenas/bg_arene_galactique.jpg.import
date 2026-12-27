@@ -16,7 +16,7 @@ dest_files=["res://.godot/imported/bg_arene_galactique.jpg-c1a12d69c065ac14c0b30
 [params]
 
 compress/mode=1
-compress/high_quality=false
+compress/high_quality=true
 compress/lossy_quality=0.9
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

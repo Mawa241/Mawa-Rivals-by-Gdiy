@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c4t7rgrht5l1i"
-path="res://.godot/imported/bg_colisee_rome_night.jpg-13e0b4440713901559c05e63fdcd833b.ctex"
+path.bptc="res://.godot/imported/bg_colisee_rome_night.jpg-13e0b4440713901559c05e63fdcd833b.bptc.ctex"
+path.astc="res://.godot/imported/bg_colisee_rome_night.jpg-13e0b4440713901559c05e63fdcd833b.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/ui/arenas/bg_colisee_rome_night.jpg"
-dest_files=["res://.godot/imported/bg_colisee_rome_night.jpg-13e0b4440713901559c05e63fdcd833b.ctex"]
+dest_files=["res://.godot/imported/bg_colisee_rome_night.jpg-13e0b4440713901559c05e63fdcd833b.bptc.ctex", "res://.godot/imported/bg_colisee_rome_night.jpg-13e0b4440713901559c05e63fdcd833b.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

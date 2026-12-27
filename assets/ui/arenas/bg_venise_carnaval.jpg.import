@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dy5ado4jdqkfh"
-path="res://.godot/imported/bg_venise_carnaval.jpg-4e1ddfcb4e87ed0d5d042a9c1a30b6ed.ctex"
+path.bptc="res://.godot/imported/bg_venise_carnaval.jpg-4e1ddfcb4e87ed0d5d042a9c1a30b6ed.bptc.ctex"
+path.astc="res://.godot/imported/bg_venise_carnaval.jpg-4e1ddfcb4e87ed0d5d042a9c1a30b6ed.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/ui/arenas/bg_venise_carnaval.jpg"
-dest_files=["res://.godot/imported/bg_venise_carnaval.jpg-4e1ddfcb4e87ed0d5d042a9c1a30b6ed.ctex"]
+dest_files=["res://.godot/imported/bg_venise_carnaval.jpg-4e1ddfcb4e87ed0d5d042a9c1a30b6ed.bptc.ctex", "res://.godot/imported/bg_venise_carnaval.jpg-4e1ddfcb4e87ed0d5d042a9c1a30b6ed.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

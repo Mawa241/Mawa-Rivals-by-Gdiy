@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://d4l0b3rlxe15n"
-path="res://.godot/imported/bg_ciel_eternel_night.jpg-1bb8fcb362544ae13b7d42c1e936c5dd.ctex"
+path.bptc="res://.godot/imported/bg_ciel_eternel_night.jpg-1bb8fcb362544ae13b7d42c1e936c5dd.bptc.ctex"
+path.astc="res://.godot/imported/bg_ciel_eternel_night.jpg-1bb8fcb362544ae13b7d42c1e936c5dd.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/ui/arenas/bg_ciel_eternel_night.jpg"
-dest_files=["res://.godot/imported/bg_ciel_eternel_night.jpg-1bb8fcb362544ae13b7d42c1e936c5dd.ctex"]
+dest_files=["res://.godot/imported/bg_ciel_eternel_night.jpg-1bb8fcb362544ae13b7d42c1e936c5dd.bptc.ctex", "res://.godot/imported/bg_ciel_eternel_night.jpg-1bb8fcb362544ae13b7d42c1e936c5dd.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
