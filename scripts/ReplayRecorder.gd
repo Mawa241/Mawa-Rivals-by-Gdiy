@@ -24,6 +24,8 @@ const PREVIEW_W: int = 1280
 const PREVIEW_H: int = 720
 const TEMP_REPLAY_DIR: String = "user://replay_tmp"
 const MAX_QUEUED_PIPE_FRAMES: int = 10
+const MAX_FALLBACK_RAM_FRAMES: int = 150
+const FALLBACK_FRAME_INTERVAL: float = 0.10
 
 var is_recording: bool = false
 var has_recording: bool = false
@@ -129,18 +131,22 @@ func _process(delta: float) -> void:
 	if OS.has_feature("web") or DisplayServer.get_name() == "headless":
 		return
 
-	_capture_accum += delta
-	if _capture_accum < FRAME_INTERVAL:
+	if not _should_capture_live_video():
 		return
 
-	# Consume exact 25 FPS ticks (cap burst to 3 frames so a brief hitch keeps smooth 25fps cadence!)
-	var ticks := mini(3, int(floorf(_capture_accum / FRAME_INTERVAL)))
-	_capture_accum -= float(ticks) * FRAME_INTERVAL
+	_capture_accum += delta
+	var active_interval: float = FRAME_INTERVAL if _pipe_active else FALLBACK_FRAME_INTERVAL
+	if _capture_accum < active_interval:
+		return
+
+	# Consume exact cadence ticks (cap burst to 3 frames so a brief hitch keeps smooth cadence!)
+	var ticks := mini(3, int(floorf(_capture_accum / active_interval)))
+	_capture_accum -= float(ticks) * active_interval
 
 	if _pipe_active:
 		_push_viewport_frame_to_pipe(ticks)
 	else:
-		# Fallback if FFmpeg is missing on machine
+		# Throttled & strictly memory-bounded fallback if FFmpeg is missing on desktop
 		_capture_fallback_frame()
 
 func set_animation_busy(busy: bool) -> void:
@@ -165,10 +171,28 @@ func start_recording() -> void:
 	_capture_accum = 0.0
 	match_events.clear()
 
+	if not _should_capture_live_video():
+		return
 	if OS.has_feature("web"):
 		_start_web_recording()
 	elif DisplayServer.get_name() != "headless":
 		_start_pipe_recorder()
+
+func _should_capture_live_video() -> bool:
+	if DisplayServer.get_name().to_lower() in ["headless", "dummy"]:
+		return false
+	# Protect Android/iOS & CPU software rasterizers from synchronous GPU->CPU readback stalls and RAM OOM!
+	if OS.has_feature("android") or OS.has_feature("ios"):
+		return false
+	if GpuDiagnostics != null and GpuDiagnostics.is_software_fallback():
+		return false
+	var gs := get_node_or_null("/root/GameState")
+	if gs != null:
+		var fq := GraphicsQualityManager.normalize_quality(str(gs.app_settings.get("fx_quality", "medium")))
+		if fq == "low" and not bool(gs.app_settings.get("force_video_replay", false)):
+			# Eco mode prioritizes 100% stutter-free GPU frame budget (zero synchronous get_image() readback!)
+			return OS.has_feature("web")
+	return true
 
 func record_event(event_type: String, player_id: int, label_text: String = "") -> void:
 	if not is_recording:
@@ -423,7 +447,7 @@ func _capture_fallback_frame() -> void:
 		return
 	img.resize(640, 360, Image.INTERPOLATE_BILINEAR)
 	_fallback_textures.append(ImageTexture.create_from_image(img))
-	if _fallback_textures.size() > 750:
+	if _fallback_textures.size() > MAX_FALLBACK_RAM_FRAMES:
 		_fallback_textures.pop_front()
 
 # ==============================================================================

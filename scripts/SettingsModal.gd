@@ -24,6 +24,7 @@ var _notif_rew_btn: Button
 var _cb_btn: Button
 var _large_txt_btn: Button
 var _fx_qual_btn: Button
+var _gpu_diag_lbl: Label
 var _audio_hdr: Label
 var _notif_hdr: Label
 var _acc_hdr: Label
@@ -257,6 +258,13 @@ func _build() -> void:
 		_sync_from_state()
 	)
 
+	_gpu_diag_lbl = Label.new()
+	_gpu_diag_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var diag_ok := (GpuDiagnostics == null or not GpuDiagnostics.is_software_fallback())
+	_gpu_diag_lbl.text = GpuDiagnostics.get_short_badge_text() if GpuDiagnostics != null else "✓ Accélération GPU active"
+	UITheme.apply_label_style(_gpu_diag_lbl, 11, Color(0.56, 0.96, 0.78) if diag_ok else Color(1.0, 0.72, 0.30), true, 1)
+	rv.add_child(_gpu_diag_lbl)
+
 	# --- FULL-WIDTH SECTION: PERSONNALITÉ SONORE & VOIX DES PERSONNAGES ---
 	var chatter_panel := PanelContainer.new()
 	chatter_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(
@@ -482,6 +490,10 @@ func _sync_from_state() -> void:
 		_fx_qual_btn.text = GraphicsQualityManager.get_label(fq)
 		_fx_qual_btn.tooltip_text = str(GraphicsQualityManager.get_profile(fq).get("desc", ""))
 		UITheme.style_cyan_button(_fx_qual_btn, 13, 14)
+	if _gpu_diag_lbl != null and GpuDiagnostics != null:
+		var diag_ok := not GpuDiagnostics.is_software_fallback()
+		_gpu_diag_lbl.text = GpuDiagnostics.get_short_badge_text()
+		UITheme.apply_label_style(_gpu_diag_lbl, 11, Color(0.56, 0.96, 0.78) if diag_ok else Color(1.0, 0.72, 0.30), true, 1)
 	if _audio_hdr != null:
 		_audio_hdr.text = Localization.t("set_audio", "AUDIO & CONTRÔLES")
 	if _notif_hdr != null:

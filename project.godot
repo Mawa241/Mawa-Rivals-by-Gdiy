@@ -11,6 +11,7 @@ config/features=PackedStringArray("4.5", "Forward Plus")
 
 PillowfortGamepad="*res://pillowfort/gamepad.gd"
 PillowfortStorage="*res://pillowfort/storage.gd"
+GpuDiagnostics="*res://scripts/systems/GpuDiagnostics.gd"
 GameState="*res://scripts/GameState.gd"
 AudioManager="*res://scripts/AudioManager.gd"
 ReplayRecorder="*res://scripts/ReplayRecorder.gd"
@@ -25,6 +26,7 @@ window/size/viewport_height=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/dpi/allow_hidpi=true
+window/handheld/orientation=4
 
 [gui]
 
@@ -96,7 +98,10 @@ godot_version="4.5.2-stable"
 [rendering]
 
 renderer/rendering_method="forward_plus"
+renderer/rendering_method.mobile="gl_compatibility"
 renderer/rendering_method.web="gl_compatibility"
+textures/vram_compression/import_s3tc_bptc=true
+textures/vram_compression/import_etc2_astc=true
 environment/defaults/default_clear_color=Color(0.051, 0.027, 0.141, 1)
 textures/canvas_textures/default_texture_filter=2
 textures/default_filters/anisotropic_filtering_level=4
