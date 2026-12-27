@@ -1,0 +1,16 @@
+project_id = "mawa-rivals"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public"]
+extra_search_path = ["public"]
+max_rows = 1000
+
+[auth]
+enabled = true
+enable_signup = true
+enable_anonymous_sign_ins = true
+
+[functions.submit-move]
+verify_jwt = true
