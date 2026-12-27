@@ -91,11 +91,11 @@ Deno.test("9x9 wall placement: bounds, collinear overlaps, cross '+' & BFS anti-
   assert(!validateWallPlacement(board, 1, 3, 3, false).ok, "Perpendicular '+' cross rejected");
   assert(validateWallPlacement(board, 1, 5, 3, true).ok, "Adjacent non-overlapping wall accepted");
 
-  // Cage around player 0 at (4,0): v(3,0) + v(4,0) + h(4,0) seals P0 completely!
+  // 2-tile pocket around player 0 at (4,0): v(3,0) + v(4,0) + h(4,1) seals P0 completely without '+' crossing!
   const cage = makeInitialBoard2P();
   cage.v_walls["3_0"] = 1;
   cage.v_walls["4_0"] = 1;
-  const sealRes = validateWallPlacement(cage, 1, 4, 0, true);
+  const sealRes = validateWallPlacement(cage, 1, 4, 1, true);
   assert(!sealRes.ok && sealRes.code === "ERR_WALL_BLOCKS_PATH", "BFS must reject wall sealing player 0");
 
   // Full horizontal wall line with 1 gap at x=8 remains reachable

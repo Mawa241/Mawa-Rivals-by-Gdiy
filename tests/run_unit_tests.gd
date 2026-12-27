@@ -121,13 +121,13 @@ func _test_bfs_pathfinding_anti_block_2p_and_4p() -> void:
 
 	_assert(b.place_wall(3, 0, false, 1), "Left cage wall v(3,0) leaves South open")
 	_assert(b.place_wall(4, 0, false, 1), "Right cage wall v(4,0) leaves South open")
-	var seal_check := b.can_place_wall(4, 0, true, 1)
-	_assert(not bool(seal_check["ok"]), "BFS rejects wall h(4,0) that traps North player P0")
+	var seal_check := b.can_place_wall(4, 1, true, 1)
+	_assert(not bool(seal_check["ok"]) and str(seal_check["reason"]).contains("Chemin bloqué"), "BFS rejects wall h(4,1) that traps North player P0")
 
 	_assert(b.place_wall(0, 3, true, 1), "Top cage wall h(0,3) around P2")
 	_assert(b.place_wall(0, 4, true, 1), "Bottom cage wall h(0,4) around P2")
-	var seal_p2 := b.can_place_wall(0, 4, false, 1)
-	_assert(not bool(seal_p2["ok"]), "BFS rejects wall v(0,4) that traps West->East player P2")
+	var seal_p2 := b.can_place_wall(1, 4, false, 1)
+	_assert(not bool(seal_p2["ok"]) and str(seal_p2["reason"]).contains("Chemin bloqué"), "BFS rejects wall v(1,4) that traps West->East player P2")
 
 	var b2 := BoardLogic.new()
 	b2.setup_game(_make_slots(2), 10, false, "ciel_eternel", false, 888)

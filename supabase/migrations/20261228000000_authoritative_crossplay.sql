@@ -38,48 +38,37 @@ alter table if exists public.match_actions
   );
 
 -- -----------------------------------------------------------------------------
--- 1. PUBLIC.PROFILES — Cross-Platform Player Identity, Cosmetics & Server-Guarded ELO
+-- 1. PUBLIC.MAWA_PROFILES — Dedicated MAWA RIVALS Profile & Server-Guarded ELO
+--    (Strictly isolated from public.profiles so co-hosted apps on the same
+--     Supabase project are NEVER touched or altered!)
 -- -----------------------------------------------------------------------------
-create table if not exists public.profiles (
+create table if not exists public.mawa_profiles (
   id uuid primary key references auth.users(id) on delete cascade,
-  username text not null default 'Joueur' check (char_length(username) between 1 and 24),
   pseudo text not null default 'Joueur' check (char_length(pseudo) between 1 and 24),
-  avatar text not null default 'bleu',
   avatar_index smallint not null default 0 check (avatar_index between 0 and 15),
-  elo integer not null default 1000 check (elo >= 0),
-  trophies integer not null default 120 check (trophies >= 0),
-  games_played integer not null default 0 check (games_played >= 0),
-  wins integer not null default 0 check (wins >= 0),
   mawa_coins integer not null default 0 check (mawa_coins >= 0),
   xp integer not null default 0 check (xp >= 0),
+  trophies integer not null default 120 check (trophies >= 0),
   equipped_cosmetics jsonb not null default '{}'::jsonb,
   saved_looks jsonb not null default '[]'::jsonb,
   hero_mastery jsonb not null default '{}'::jsonb,
-  created_at timestamptz not null default now(),
+  daily_spin_date text not null default '',
   updated_at timestamptz not null default now()
 );
 
--- Migrate any existing rows from public.mawa_profiles seamlessly
-do $$
-begin
-  if exists (
-    select 1 from information_schema.tables
-    where table_schema = 'public' and table_name = 'mawa_profiles'
-  ) then
-    insert into public.profiles (
-      id, username, pseudo, avatar_index, trophies, mawa_coins, xp,
-      equipped_cosmetics, saved_looks, hero_mastery, updated_at
-    )
-    select
-      mp.id, mp.pseudo, mp.pseudo, mp.avatar_index, mp.trophies, mp.mawa_coins, mp.xp,
-      mp.equipped_cosmetics, mp.saved_looks, mp.hero_mastery, mp.updated_at
-    from public.mawa_profiles mp
-    on conflict (id) do nothing;
-  end if;
-end;
-$$;
+alter table public.mawa_profiles
+  add column if not exists username text not null default 'Joueur' check (char_length(username) between 1 and 24),
+  add column if not exists avatar text not null default 'bleu',
+  add column if not exists elo integer not null default 1000 check (elo >= 0),
+  add column if not exists games_played integer not null default 0 check (games_played >= 0),
+  add column if not exists wins integer not null default 0 check (wins >= 0),
+  add column if not exists created_at timestamptz not null default now();
 
-create index if not exists idx_profiles_elo_desc on public.profiles (elo desc, trophies desc);
+update public.mawa_profiles
+set username = pseudo
+where username = 'Joueur' and pseudo <> 'Joueur';
+
+create index if not exists idx_mawa_profiles_elo_desc on public.mawa_profiles (elo desc, trophies desc);
 
 -- Trigger: keep username <-> pseudo synced AND prevent clients from self-editing competitive ELO/wins!
 create or replace function mawa_internal.trg_guard_profile_write()
@@ -87,10 +76,19 @@ returns trigger
 language plpgsql
 as $$
 begin
-  if new.username is distinct from old.username and (new.pseudo is null or new.pseudo = old.pseudo) then
-    new.pseudo := new.username;
-  elsif new.pseudo is distinct from old.pseudo then
-    new.username := new.pseudo;
+  if tg_op = 'INSERT' then
+    if coalesce(btrim(new.username), '') = '' or new.username = 'Joueur' then
+      new.username := coalesce(nullif(btrim(new.pseudo), ''), 'Joueur');
+    end if;
+    if coalesce(btrim(new.pseudo), '') = '' or new.pseudo = 'Joueur' then
+      new.pseudo := new.username;
+    end if;
+  else
+    if new.username is distinct from old.username and new.pseudo is not distinct from old.pseudo then
+      new.pseudo := new.username;
+    elsif new.pseudo is distinct from old.pseudo then
+      new.username := new.pseudo;
+    end if;
   end if;
   new.updated_at := now();
 
@@ -110,33 +108,33 @@ begin
 end;
 $$;
 
-drop trigger if exists trg_profiles_guard_write on public.profiles;
-create trigger trg_profiles_guard_write
-  before insert or update on public.profiles
+drop trigger if exists trg_mawa_profiles_guard_write on public.mawa_profiles;
+create trigger trg_mawa_profiles_guard_write
+  before insert or update on public.mawa_profiles
   for each row execute function mawa_internal.trg_guard_profile_write();
 
-alter table public.profiles enable row level security;
+alter table public.mawa_profiles enable row level security;
 
-grant select, insert, update on public.profiles to authenticated;
-revoke delete on public.profiles from anon, authenticated;
+grant select, insert, update on public.mawa_profiles to authenticated;
+revoke delete on public.mawa_profiles from anon, authenticated;
 
-drop policy if exists "profiles_select_authenticated" on public.profiles;
-create policy "profiles_select_authenticated"
-  on public.profiles
+drop policy if exists "mawa_profiles_select_authenticated" on public.mawa_profiles;
+create policy "mawa_profiles_select_authenticated"
+  on public.mawa_profiles
   for select
   to authenticated
   using (true);
 
-drop policy if exists "profiles_insert_own" on public.profiles;
-create policy "profiles_insert_own"
-  on public.profiles
+drop policy if exists "mawa_profiles_insert_own" on public.mawa_profiles;
+create policy "mawa_profiles_insert_own"
+  on public.mawa_profiles
   for insert
   to authenticated
   with check ((select auth.uid()) = id);
 
-drop policy if exists "profiles_update_own" on public.profiles;
-create policy "profiles_update_own"
-  on public.profiles
+drop policy if exists "mawa_profiles_update_own" on public.mawa_profiles;
+create policy "mawa_profiles_update_own"
+  on public.mawa_profiles
   for update
   to authenticated
   using ((select auth.uid()) = id)
@@ -219,7 +217,35 @@ alter table public.match_players enable row level security;
 grant select on public.match_players to authenticated;
 revoke insert, update, delete on public.match_players from anon, authenticated;
 
--- Now that match_players exists, define strict membership-aware SELECT policies
+-- Non-recursive internal membership helpers (stored in unexposed mawa_internal schema -> ZERO 42P17 RLS cycle!)
+create or replace function mawa_internal.user_in_match(p_match_id uuid, p_uid uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.match_players mp
+    where mp.match_id = p_match_id
+      and mp.user_id = p_uid
+  );
+$$;
+
+create or replace function mawa_internal.is_match_visible(p_match_id uuid, p_uid uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.matches m
+    where m.id = p_match_id
+      and (m.expires_at > now() or m.host_id = p_uid)
+  );
+$$;
+
 drop policy if exists "matches_select_visible" on public.matches;
 create policy "matches_select_visible"
   on public.matches
@@ -228,11 +254,7 @@ create policy "matches_select_visible"
   using (
     expires_at > now()
     or host_id = (select auth.uid())
-    or exists (
-      select 1 from public.match_players mp
-      where mp.match_id = matches.id
-        and mp.user_id = (select auth.uid())
-    )
+    or mawa_internal.user_in_match(id, (select auth.uid()))
   );
 
 drop policy if exists "match_players_select_visible" on public.match_players;
@@ -241,15 +263,9 @@ create policy "match_players_select_visible"
   for select
   to authenticated
   using (
-    exists (
-      select 1 from public.matches m
-      where m.id = match_players.match_id
-        and (
-          m.expires_at > now()
-          or m.host_id = (select auth.uid())
-          or match_players.user_id = (select auth.uid())
-        )
-    )
+    user_id = (select auth.uid())
+    or mawa_internal.is_match_visible(match_id, (select auth.uid()))
+    or mawa_internal.user_in_match(match_id, (select auth.uid()))
   );
 
 -- -----------------------------------------------------------------------------
@@ -290,16 +306,8 @@ create policy "match_moves_select_participants"
   for select
   to authenticated
   using (
-    exists (
-      select 1 from public.match_players mp
-      where mp.match_id = match_moves.match_id
-        and mp.user_id = (select auth.uid())
-    )
-    or exists (
-      select 1 from public.matches m
-      where m.id = match_moves.match_id
-        and m.host_id = (select auth.uid())
-    )
+    mawa_internal.user_in_match(match_id, (select auth.uid()))
+    or mawa_internal.is_match_visible(match_id, (select auth.uid()))
   );
 
 -- -----------------------------------------------------------------------------
@@ -491,7 +499,7 @@ begin
 
   v_color := mawa_internal.char_index_to_color(p_host_char_index);
 
-  insert into public.profiles (id, username, pseudo, avatar, avatar_index, equipped_cosmetics)
+  insert into public.mawa_profiles (id, username, pseudo, avatar, avatar_index, equipped_cosmetics)
   values (v_uid, left(coalesce(nullif(btrim(p_host_pseudo), ''), 'Joueur'), 24), left(coalesce(nullif(btrim(p_host_pseudo), ''), 'Joueur'), 24), v_color, greatest(0, least(15, coalesce(p_host_char_index, 0)))::smallint, coalesce(p_host_cosmetics, '{}'::jsonb))
   on conflict (id) do nothing;
 
@@ -620,7 +628,7 @@ begin
     return jsonb_build_object('ok', false, 'code', 'ERR_ROOM_FULL', 'error', 'Ce salon est complet.');
   end if;
 
-  insert into public.profiles (id, username, pseudo, avatar, avatar_index, equipped_cosmetics)
+  insert into public.mawa_profiles (id, username, pseudo, avatar, avatar_index, equipped_cosmetics)
   values (v_uid, left(coalesce(nullif(btrim(p_pseudo), ''), 'Joueur'), 24), left(coalesce(nullif(btrim(p_pseudo), ''), 'Joueur'), 24), v_color, greatest(0, least(15, coalesce(p_char_index, 0)))::smallint, coalesce(p_cosmetics, '{}'::jsonb))
   on conflict (id) do nothing;
 
@@ -1399,7 +1407,7 @@ begin
   -- Server-authoritative ELO & Wins update on match completion!
   if v_new_status = 'finished' then
     perform set_config('mawa.server_authority', '1', true);
-    update public.profiles pr
+    update public.mawa_profiles pr
     set
       games_played = pr.games_played + 1,
       wins = pr.wins + case
@@ -1539,5 +1547,7 @@ grant execute on function public.submit_authoritative_move(uuid, integer, intege
 
 revoke execute on function public.get_authoritative_match_resync(uuid, integer) from public, anon;
 grant execute on function public.get_authoritative_match_resync(uuid, integer) to authenticated;
+
+notify pgrst, 'reload schema';
 
 commit;

@@ -203,8 +203,8 @@ func _fetch_and_render() -> void:
 	if SupabaseClient != null and SupabaseClient.is_configured():
 		var auth := await SupabaseClient.ensure_authenticated()
 		if bool(auth.get("ok", false)):
-			var res := await SupabaseClient.rest_select("profiles", "select=id,username,pseudo,elo,trophies,xp,avatar_index&order=trophies.desc,elo.desc&limit=20")
-			if not bool(res.get("ok", false)) and int(res.get("status", 0)) == 404:
+			var res := await SupabaseClient.rest_select("mawa_profiles", "select=id,username,pseudo,elo,trophies,xp,avatar_index&order=trophies.desc,elo.desc&limit=20")
+			if not bool(res.get("ok", false)):
 				res = await SupabaseClient.rest_select("mawa_profiles", "select=id,pseudo,trophies,xp,avatar_index&order=trophies.desc&limit=20")
 			if bool(res.get("ok", false)) and res.get("data") is Array:
 				live_online = true

@@ -340,9 +340,7 @@ func sign_out_account() -> void:
 func fetch_cloud_profile() -> Dictionary:
 	if not is_configured() or user_id.is_empty():
 		return {"ok": false, "profile": {}}
-	var res := await rest_select("profiles", "id=eq.%s&limit=1" % user_id.uri_encode())
-	if not bool(res.get("ok", false)) and int(res.get("status", 0)) == 404:
-		res = await rest_select("mawa_profiles", "id=eq.%s&limit=1" % user_id.uri_encode())
+	var res := await rest_select("mawa_profiles", "id=eq.%s&limit=1" % user_id.uri_encode())
 	if not bool(res.get("ok", false)) or not (res.get("data") is Array):
 		return {"ok": false, "profile": {}}
 	var arr: Array = res["data"]
@@ -453,9 +451,10 @@ func sync_cloud_profile(profile_data: Dictionary) -> Dictionary:
 		"equipped_cosmetics": profile_data.get("equipped_cosmetics", {}),
 		"saved_looks": profile_data.get("saved_looks", []),
 		"hero_mastery": profile_data.get("hero_mastery", {}),
+		"daily_spin_date": str(profile_data.get("daily_spin_date", "")),
 	}
-	var res_v2 := await rest_upsert("profiles", row_v2, "id")
-	if bool(res_v2.get("ok", false)) or int(res_v2.get("status", 0)) != 404:
+	var res_v2 := await rest_upsert("mawa_profiles", row_v2, "id")
+	if bool(res_v2.get("ok", false)):
 		return res_v2
 	var row := {
 		"id": user_id,
