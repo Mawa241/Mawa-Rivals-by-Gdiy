@@ -55,6 +55,37 @@ var _joined_channels: Dictionary = {} # topic -> {join_ref, presence_key, presen
 func _ready() -> void:
 	load_config()
 	_load_session()
+	var ps := get_node_or_null("/root/PlatformService")
+	if ps != null:
+		if ps.has_signal("app_resumed"):
+			ps.connect("app_resumed", _on_platform_app_resumed)
+		if ps.has_signal("network_online_changed"):
+			ps.connect("network_online_changed", _on_platform_network_changed)
+
+func _on_platform_app_resumed(_paused_duration_sec: float) -> void:
+	if not is_configured():
+		return
+	if _ws_wanted:
+		force_reconnect_realtime_now()
+
+func _on_platform_network_changed(online: bool) -> void:
+	if online and is_configured() and _ws_wanted:
+		force_reconnect_realtime_now()
+
+func force_reconnect_realtime_now() -> void:
+	if not is_configured() or not _ws_wanted:
+		return
+	_reconnect_attempt = 0
+	_reconnect_timer = 0.0
+	if _ws != null:
+		var st := _ws.get_ready_state()
+		if st != WebSocketPeer.STATE_OPEN:
+			_ws.close(1000, "mobile_resume_reconnect")
+			_ws = null
+			_ws_connected = false
+			_ws_connecting = false
+	if not _ws_connected and not _ws_connecting:
+		connect_realtime()
 
 func _exit_tree() -> void:
 	disconnect_realtime()
@@ -309,7 +340,9 @@ func sign_out_account() -> void:
 func fetch_cloud_profile() -> Dictionary:
 	if not is_configured() or user_id.is_empty():
 		return {"ok": false, "profile": {}}
-	var res := await rest_select("mawa_profiles", "id=eq.%s&limit=1" % user_id.uri_encode())
+	var res := await rest_select("profiles", "id=eq.%s&limit=1" % user_id.uri_encode())
+	if not bool(res.get("ok", false)) and int(res.get("status", 0)) == 404:
+		res = await rest_select("mawa_profiles", "id=eq.%s&limit=1" % user_id.uri_encode())
 	if not bool(res.get("ok", false)) or not (res.get("data") is Array):
 		return {"ok": false, "profile": {}}
 	var arr: Array = res["data"]
@@ -403,10 +436,31 @@ func sync_cloud_profile(profile_data: Dictionary) -> Dictionary:
 	var auth := await ensure_authenticated()
 	if not bool(auth.get("ok", false)):
 		return auth
+	var pseudo_clean := str(profile_data.get("pseudo", "Joueur")).strip_edges().left(24)
+	if pseudo_clean.is_empty():
+		pseudo_clean = "Joueur"
+	var av_idx := clampi(int(profile_data.get("avatar_index", 0)), 0, 15)
+	var colors := ["bleu", "rouge", "vert", "jaune", "noir", "blanc", "orange", "rose"]
+	var row_v2 := {
+		"id": user_id,
+		"username": pseudo_clean,
+		"pseudo": pseudo_clean,
+		"avatar": colors[av_idx % colors.size()],
+		"avatar_index": av_idx,
+		"mawa_coins": maxi(0, int(profile_data.get("mawa_coins", 0))),
+		"xp": maxi(0, int(profile_data.get("xp", 0))),
+		"trophies": maxi(0, int(profile_data.get("trophies", 120))),
+		"equipped_cosmetics": profile_data.get("equipped_cosmetics", {}),
+		"saved_looks": profile_data.get("saved_looks", []),
+		"hero_mastery": profile_data.get("hero_mastery", {}),
+	}
+	var res_v2 := await rest_upsert("profiles", row_v2, "id")
+	if bool(res_v2.get("ok", false)) or int(res_v2.get("status", 0)) != 404:
+		return res_v2
 	var row := {
 		"id": user_id,
-		"pseudo": str(profile_data.get("pseudo", "Joueur")).strip_edges().left(24),
-		"avatar_index": clampi(int(profile_data.get("avatar_index", 0)), 0, 15),
+		"pseudo": pseudo_clean,
+		"avatar_index": av_idx,
 		"mawa_coins": maxi(0, int(profile_data.get("mawa_coins", 0))),
 		"xp": maxi(0, int(profile_data.get("xp", 0))),
 		"trophies": maxi(0, int(profile_data.get("trophies", 120))),
@@ -440,7 +494,10 @@ func test_connection() -> Dictionary:
 	var auth_res := await ensure_authenticated()
 	if not bool(auth_res.get("ok", false)):
 		return auth_res
-	# Verify schema migration is applied by querying public.rooms with limit=1
+	# Check authoritative v2 `matches` table first, then legacy `rooms`
+	var m_res := await rest_select("matches", "select=id&limit=1")
+	if bool(m_res.get("ok", false)):
+		return {"ok": true, "authoritative": true, "user_id": user_id, "message": "Connecté à Supabase ! Moteur Cross-Play Autoritaire v2 actif."}
 	var q_res := await rest_select("rooms", "select=code&limit=1")
 	if not bool(q_res.get("ok", false)):
 		var st := int(q_res.get("status", 0))
@@ -448,10 +505,10 @@ func test_connection() -> Dictionary:
 		if st == 404 or "relation" in err.to_lower() or "schema cache" in err.to_lower():
 			return {
 				"ok": false,
-				"error": "Auth OK, mais la table 'rooms' est absente ! Exécute le SQL de migration dans Supabase SQL Editor.",
+				"error": "Auth OK, mais les tables multijoueur sont absentes ! Exécute les migrations SQL dans Supabase SQL Editor.",
 			}
 		return {"ok": false, "error": "Connexion DB refusée (%d) : %s" % [st, err]}
-	return {"ok": true, "user_id": user_id, "message": "Connecté à Supabase ! Auth + Tables Multijoueur prêtes."}
+	return {"ok": true, "authoritative": false, "user_id": user_id, "message": "Connecté à Supabase ! (Astuce : exécute la migration 20261228 pour activer l'autorité serveur v2)."}
 
 # ==============================================================================
 # POSTGREST DATA API HELPERS (apikey = publishable_key, Authorization = User JWT)
@@ -495,6 +552,20 @@ func rest_delete(table: String, query_string: String) -> Dictionary:
 		return auth
 	var url := "%s/rest/v1/%s?%s" % [project_url, table, query_string]
 	return await _http_json(HTTPClient.METHOD_DELETE, url, null, true, ["Prefer: return=representation"])
+
+func rest_rpc(fn_name: String, params: Dictionary = {}) -> Dictionary:
+	var auth := await ensure_authenticated()
+	if not bool(auth.get("ok", false)):
+		return auth
+	var url := "%s/rest/v1/rpc/%s" % [project_url, fn_name.uri_encode()]
+	return await _http_json(HTTPClient.METHOD_POST, url, params, true)
+
+func invoke_edge_function(fn_name: String, body: Dictionary = {}) -> Dictionary:
+	var auth := await ensure_authenticated()
+	if not bool(auth.get("ok", false)):
+		return auth
+	var url := "%s/functions/v1/%s" % [project_url, fn_name.uri_encode()]
+	return await _http_json(HTTPClient.METHOD_POST, url, body, true)
 
 func _http_json(
 	method: int,

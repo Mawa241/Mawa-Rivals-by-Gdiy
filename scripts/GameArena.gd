@@ -270,6 +270,8 @@ func _ready() -> void:
 			OnlineMultiplayer.slot_bot_takeover.connect(_on_online_slot_takeover)
 		if not OnlineMultiplayer.slot_connection_changed.is_connected(_on_online_slot_conn_changed):
 			OnlineMultiplayer.slot_connection_changed.connect(_on_online_slot_conn_changed)
+		if not OnlineMultiplayer.authoritative_state_resynced.is_connected(_on_online_authoritative_resync):
+			OnlineMultiplayer.authoritative_state_resynced.connect(_on_online_authoritative_resync)
 	_start_match()
 
 func _exit_tree() -> void:
@@ -287,6 +289,8 @@ func _exit_tree() -> void:
 			OnlineMultiplayer.slot_bot_takeover.disconnect(_on_online_slot_takeover)
 		if OnlineMultiplayer.slot_connection_changed.is_connected(_on_online_slot_conn_changed):
 			OnlineMultiplayer.slot_connection_changed.disconnect(_on_online_slot_conn_changed)
+		if OnlineMultiplayer.authoritative_state_resynced.is_connected(_on_online_authoritative_resync):
+			OnlineMultiplayer.authoritative_state_resynced.disconnect(_on_online_authoritative_resync)
 	for tw_k in _tile_tweens:
 		var tw_v: Tween = _tile_tweens[tw_k]
 		if tw_v != null and tw_v.is_valid():
@@ -2246,6 +2250,7 @@ func _run_bot_turn() -> void:
 					OnlineMultiplayer.submit_match_action({
 						"type": "stealth_move",
 						"actor_slot": current_player_id,
+						"target": [tgt.x, tgt.y],
 						"remaining_turns": int(pl["stealth_turns"]) - 1,
 						"gift_tile": [tgt.x, tgt.y] if logic.gifts.has(tgt) else [],
 					})
@@ -3273,10 +3278,12 @@ func _broadcast_local_move(actor_slot: int, target: Vector2i) -> void:
 				"unmasked": false,
 			})
 		else:
-			# ANTI-CHEAT FUMIGÈNE NINJA: ZERO secret coordinates transmitted!
+			# Server receives target over TLS to validate 9x9 geometry into mawa_internal vault;
+			# OnlineMultiplayer.sanitize_action_for_network() strips target before Realtime broadcast!
 			OnlineMultiplayer.submit_match_action({
 				"type": "stealth_move",
 				"actor_slot": actor_slot,
+				"target": [target.x, target.y],
 				"remaining_turns": int(pl["stealth_turns"]) - 1,
 				"gift_tile": [target.x, target.y] if logic.gifts.has(target) else [],
 			})
@@ -7320,6 +7327,39 @@ func _on_online_remote_action(action: Dictionary) -> void:
 		return
 	_remote_action_queue.append(action)
 	_drain_remote_action_queue()
+
+func _on_online_authoritative_resync(board_state: Dictionary, server_turn: int) -> void:
+	if match_over or not is_inside_tree() or logic == null or board_state.is_empty():
+		return
+	var srv_players: Variant = board_state.get("players", [])
+	if srv_players is Array:
+		for p_v in (srv_players as Array):
+			if not (p_v is Dictionary):
+				continue
+			var sp: Dictionary = p_v
+			var seat := int(sp.get("seat", -1))
+			if seat < 0 or seat >= logic.players.size():
+				continue
+			var lp: Dictionary = logic.players[seat]
+			lp["walls_left"] = int(sp.get("walls_left", lp["walls_left"]))
+			lp["finished"] = bool(sp.get("finished", lp.get("finished", false)))
+			lp["finish_rank"] = int(sp.get("finish_rank", lp.get("finish_rank", 0)))
+			var st_turns := int(sp.get("stealth_turns", 0))
+			lp["stealth_turns"] = st_turns
+			if not bool(lp["finished"]) and (st_turns == 0 or seat == OnlineMultiplayer.local_slot_index):
+				var sx := int(sp.get("x", lp["pos"].x))
+				var sy := int(sp.get("y", lp["pos"].y))
+				if sx >= 0 and sx < BoardLogic.GRID_SIZE and sy >= 0 and sy < BoardLogic.GRID_SIZE:
+					var new_p := Vector2i(sx, sy)
+					lp["pos"] = new_p
+					if pawn_nodes.has(seat) and is_instance_valid(pawn_nodes[seat]):
+						var wpos := grid_to_world(new_p)
+						pawn_nodes[seat].position = Vector3(wpos.x, _get_pawn_ground_y_at(new_p), wpos.z)
+	if not is_busy and server_turn >= 0 and server_turn < logic.players.size() and server_turn != current_player_id:
+		_begin_turn(server_turn)
+	else:
+		_sync_stealth_visibility()
+		_update_hud()
 
 func _drain_remote_action_queue() -> void:
 	if is_busy or match_over or _executing_remote or _remote_action_queue.is_empty():
