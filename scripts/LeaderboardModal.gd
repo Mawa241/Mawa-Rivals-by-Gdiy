@@ -203,16 +203,20 @@ func _fetch_and_render() -> void:
 	if SupabaseClient != null and SupabaseClient.is_configured():
 		var auth := await SupabaseClient.ensure_authenticated()
 		if bool(auth.get("ok", false)):
-			var res := await SupabaseClient.rest_select("mawa_profiles", "select=id,pseudo,trophies,xp,avatar_index&order=trophies.desc&limit=20")
+			var res := await SupabaseClient.rest_select("profiles", "select=id,username,pseudo,elo,trophies,xp,avatar_index&order=trophies.desc,elo.desc&limit=20")
+			if not bool(res.get("ok", false)) and int(res.get("status", 0)) == 404:
+				res = await SupabaseClient.rest_select("mawa_profiles", "select=id,pseudo,trophies,xp,avatar_index&order=trophies.desc&limit=20")
 			if bool(res.get("ok", false)) and res.get("data") is Array:
 				live_online = true
 				for item in (res["data"] as Array):
 					if item is Dictionary:
 						var d: Dictionary = item
+						var disp_name := str(d.get("username", d.get("pseudo", "Rival")))
 						rows.append({
 							"id": str(d.get("id", "")),
-							"pseudo": str(d.get("pseudo", "Rival")),
+							"pseudo": disp_name,
 							"trophies": int(d.get("trophies", 120)),
+							"elo": int(d.get("elo", 1000)),
 							"xp": int(d.get("xp", 250)),
 							"avatar_index": int(d.get("avatar_index", 0)),
 							"is_me": str(d.get("id", "")) == SupabaseClient.user_id,

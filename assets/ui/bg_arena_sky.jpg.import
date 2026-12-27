@@ -16,7 +16,7 @@ dest_files=["res://.godot/imported/bg_arena_sky.jpg-f4d64c26051781a54e386d2a046c
 [params]
 
 compress/mode=1
-compress/high_quality=false
+compress/high_quality=true
 compress/lossy_quality=0.9
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

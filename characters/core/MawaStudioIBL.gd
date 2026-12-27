@@ -12,6 +12,9 @@ class_name MawaStudioIBL
 
 static var _cached_sky: Sky = null
 
+static func clear_cache() -> void:
+	_cached_sky = null
+
 static func get_studio_hdr_sky() -> Sky:
 	if _cached_sky != null:
 		return _cached_sky

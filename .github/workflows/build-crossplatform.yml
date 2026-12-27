@@ -1,0 +1,124 @@
+name: Cross-Platform Automated Builds (Web PWA, Desktop, Android)
+
+on:
+  push:
+    branches: [master, main]
+    tags: ["v*", "MAWA_*"]
+  pull_request:
+    branches: [master, main]
+  workflow_dispatch:
+
+concurrency:
+  group: build-targets-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: "4.5.2"
+
+jobs:
+  build-cross-platform:
+    name: Build ${{ matrix.preset }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - preset: "Web"
+            export_flag: "--export-release"
+            artifact: "mawa-rivals-web-pwa"
+            output_dir: "build/web"
+            output_file: "build/web/index.html"
+          - preset: "Windows Desktop"
+            export_flag: "--export-release"
+            artifact: "mawa-rivals-windows-x64"
+            output_dir: "build/windows"
+            output_file: "build/windows/MawaRivals.exe"
+          - preset: "macOS"
+            export_flag: "--export-release"
+            artifact: "mawa-rivals-macos-universal"
+            output_dir: "build/macos"
+            output_file: "build/macos/MawaRivals.zip"
+          - preset: "Android"
+            export_flag: "--export-debug"
+            artifact: "mawa-rivals-android-apk"
+            output_dir: "build/android"
+            output_file: "build/android/MawaRivals.apk"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17 (for Android APK signing)
+        if: matrix.preset == 'Android'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Cache Godot ${{ env.GODOT_VERSION }} & Export Templates
+        id: cache-godot-templates
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/godot-bin
+            ~/.local/share/godot/export_templates/${{ env.GODOT_VERSION }}.stable
+          key: godot-templates-${{ env.GODOT_VERSION }}
+
+      - name: Install Godot ${{ env.GODOT_VERSION }} & Official Export Templates
+        if: steps.cache-godot-templates.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p /tmp/godot-bin ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          curl -fsSL -o /tmp/godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d /tmp/godot-bin
+          chmod +x "/tmp/godot-bin/Godot_v${GODOT_VERSION}-stable_linux.x86_64"
+
+          curl -fsSL -o /tmp/templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          unzip -q /tmp/templates.tpz -d /tmp/templates-extracted
+          mv /tmp/templates-extracted/templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
+
+      - name: Inject optional public Supabase config (strictly blocking secret keys)
+        env:
+          PUB_URL: ${{ vars.MAWA_SUPABASE_URL }}
+          PUB_KEY: ${{ vars.MAWA_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          if [ -n "$PUB_URL" ] && [ -n "$PUB_KEY" ]; then
+            case "$PUB_KEY" in
+              sb_secret_*|*service_role*)
+                echo "::error::Refusing secret/service_role key in public client build!"
+                exit 1
+                ;;
+            esac
+            mkdir -p config
+            printf '{\n  "url": "%s",\n  "publishable_key": "%s"\n}\n' "$PUB_URL" "$PUB_KEY" > config/supabase_config.json
+          fi
+
+      - name: Generate ephemeral Android debug keystore & editor settings
+        if: matrix.preset == 'Android'
+        run: |
+          mkdir -p ~/.config/godot
+          keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android \
+            -keystore /tmp/debug.keystore -storepass android \
+            -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
+          cat << 'EOF' > ~/.config/godot/editor_settings-4.5.tres
+          [gd_resource type="EditorSettings" format=3]
+          [resource]
+          export/android/debug_keystore = "/tmp/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          export/android/java_sdk_path = "/usr/lib/jvm/temurin-17-jdk-amd64"
+          export/android/android_sdk_path = "/usr/local/lib/android/sdk"
+          EOF
+
+      - name: Import project & export ${{ matrix.preset }}
+        run: |
+          mkdir -p "${{ matrix.output_dir }}"
+          "/tmp/godot-bin/Godot_v${GODOT_VERSION}-stable_linux.x86_64" --headless --path . --import
+          "/tmp/godot-bin/Godot_v${GODOT_VERSION}-stable_linux.x86_64" --headless --path . ${{ matrix.export_flag }} "${{ matrix.preset }}" "${{ matrix.output_file }}"
+          ls -lh "${{ matrix.output_dir }}"
+
+      - name: Upload ${{ matrix.artifact }} artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.output_dir }}/
+          retention-days: 14

@@ -159,6 +159,10 @@ var _history_list_box: VBoxContainer
 var _toast_panel: PanelContainer
 var _toast_lbl: Label
 var _toast_tween: Tween
+var _home_prof_wrap: Control
+var _home_top_right: HBoxContainer
+var _home_last_safe_vp: Vector2 = Vector2.ZERO
+var _home_last_safe_sim: Vector4i = Vector4i(-1, -1, -1, -1)
 
 func _ready() -> void:
 	PillowfortGamepad.clear_controls()
@@ -233,6 +237,8 @@ func _exit_tree() -> void:
 
 func _process(delta: float) -> void:
 	_anim_time += delta
+	ArenaAssetLoader.poll_pending_into_cache()
+	_update_home_safe_areas()
 	TimeOfDaySystem.advance(delta)
 	UITheme.apply_stadium_time_of_day(_bg_shader_mat)
 	if _current_view == ScreenView.HOME and _home_tournoi_timer_lbl != null:
@@ -499,6 +505,7 @@ func _build_home_view() -> Control:
 	prof_wrap.offset_right = 352.0
 	prof_wrap.offset_bottom = 104.0
 	root.add_child(prof_wrap)
+	_home_prof_wrap = prof_wrap
 
 	var prof_btn := Button.new()
 	prof_btn.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -653,6 +660,7 @@ func _build_home_view() -> Control:
 	top_right.alignment = BoxContainer.ALIGNMENT_END
 	top_right.add_theme_constant_override("separation", 8)
 	root.add_child(top_right)
+	_home_top_right = top_right
 
 	# 3A. Trophies / League Currency Pill
 	var tr_pill := _make_home_currency_pill(
@@ -3209,6 +3217,7 @@ func _start_loading_to_arena(mode_title: String) -> void:
 		return
 	_is_searching = true
 	var arena := GameState.resolve_active_arena()
+	ArenaAssetLoader.preload_arena_dict(arena)
 	_load_mode_lbl.text = mode_title
 	if _load_arena_lbl != null:
 		_load_arena_lbl.text = "%s  ARÈNE : %s  —  %s" % [
@@ -3219,7 +3228,7 @@ func _start_loading_to_arena(mode_title: String) -> void:
 	if _load_arena_thumb != null:
 		var bp: String = str(arena["backdrop_path"])
 		if ResourceLoader.exists(bp):
-			_load_arena_thumb.texture = load(bp)
+			_load_arena_thumb.texture = ArenaAssetLoader.get_or_load_texture(bp)
 	if _load_arena_panel != null:
 		var acol: Color = arena["ui_color"]
 		var aacc: Color = arena["ui_accent"]
@@ -4157,17 +4166,44 @@ func _refresh_play_mode_modal() -> void:
 	if _play_mode_arena_desc != null and _play_mode_arena_thumb != null:
 		if sel_aid == ArenaCatalog.RANDOM_ID:
 			_play_mode_arena_desc.text = "ARÈNE ALÉATOIRE\nUn des %d mondes 3D animés & son plateau thématique PBR !" % ArenaCatalog.get_all_arenas().size()
-			var def_bp: String = str(ArenaCatalog.get_arena("ciel_eternel")["backdrop_path"])
+			var def_a := ArenaCatalog.get_arena("ciel_eternel")
+			ArenaAssetLoader.preload_arena_dict(def_a)
+			var def_bp: String = str(def_a["backdrop_path"])
 			if ResourceLoader.exists(def_bp):
-				_play_mode_arena_thumb.texture = load(def_bp)
+				_play_mode_arena_thumb.texture = ArenaAssetLoader.get_or_load_texture(def_bp)
 		else:
 			var a := ArenaCatalog.get_arena(sel_aid)
+			ArenaAssetLoader.preload_arena_dict(a)
 			var bdesc: String = str(board_themes.get(sel_aid, a["tagline"]))
 			var mod_txt: String = ("  |  " + Localization.t("mod_" + sel_aid, "")) if GameState.arena_modifiers_enabled else ""
 			_play_mode_arena_desc.text = "%s  %s\n%s%s" % [str(a["badge"]), str(a["name"]).to_upper(), bdesc, mod_txt]
 			var bp: String = str(a["backdrop_path"])
 			if ResourceLoader.exists(bp):
-				_play_mode_arena_thumb.texture = load(bp)
+				_play_mode_arena_thumb.texture = ArenaAssetLoader.get_or_load_texture(bp)
+
+func _update_home_safe_areas() -> void:
+	var vp := get_viewport()
+	if vp == null:
+		return
+	var sz := vp.get_visible_rect().size
+	if sz == _home_last_safe_vp and ArenaInputController.simulated_safe_insets == _home_last_safe_sim:
+		return
+	_home_last_safe_vp = sz
+	_home_last_safe_sim = ArenaInputController.simulated_safe_insets
+	var m := ArenaInputController.compute_safe_margins(vp, 18, 12, 18, 0)
+	var l := float(m["left"])
+	var t := float(m["top"])
+	var r := float(m["right"])
+	if _home_prof_wrap != null:
+		_home_prof_wrap.offset_left = l
+		_home_prof_wrap.offset_top = t
+		_home_prof_wrap.offset_right = l + 334.0
+		_home_prof_wrap.offset_bottom = t + 92.0
+	if _home_top_right != null:
+		_home_top_right.offset_right = -r
+		_home_top_right.offset_left = -r - 550.0
+		_home_top_right.offset_top = t
+		_home_top_right.offset_bottom = t + 68.0
 
 func _open_play_mode_modal() -> void:
 	var lg := GameState.get_league_info()

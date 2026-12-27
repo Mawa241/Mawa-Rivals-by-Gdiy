@@ -212,7 +212,10 @@ var last_key_actor_char_id: String = "bleu"
 var last_key_actor_name: String = ""
 var _sky_backdrop_quad: MeshInstance3D
 var _sky_backdrop_last_vp: Vector2 = Vector2.ZERO
-var _sky_backdrop_tex_aspect: float = 1.9436
+var _sky_backdrop_tex_aspect: float = 1.777778
+var _hud_root_margin: MarginContainer
+var _hud_last_safe_vp: Vector2 = Vector2.ZERO
+var _hud_last_safe_sim: Vector4i = Vector4i(-1, -1, -1, -1)
 var _remote_action_queue: Array[Dictionary] = []
 var _executing_remote: bool = false
 var _online_badge_panel: PanelContainer
@@ -267,6 +270,8 @@ func _ready() -> void:
 			OnlineMultiplayer.slot_bot_takeover.connect(_on_online_slot_takeover)
 		if not OnlineMultiplayer.slot_connection_changed.is_connected(_on_online_slot_conn_changed):
 			OnlineMultiplayer.slot_connection_changed.connect(_on_online_slot_conn_changed)
+		if not OnlineMultiplayer.authoritative_state_resynced.is_connected(_on_online_authoritative_resync):
+			OnlineMultiplayer.authoritative_state_resynced.connect(_on_online_authoritative_resync)
 	_start_match()
 
 func _exit_tree() -> void:
@@ -284,6 +289,8 @@ func _exit_tree() -> void:
 			OnlineMultiplayer.slot_bot_takeover.disconnect(_on_online_slot_takeover)
 		if OnlineMultiplayer.slot_connection_changed.is_connected(_on_online_slot_conn_changed):
 			OnlineMultiplayer.slot_connection_changed.disconnect(_on_online_slot_conn_changed)
+		if OnlineMultiplayer.authoritative_state_resynced.is_connected(_on_online_authoritative_resync):
+			OnlineMultiplayer.authoritative_state_resynced.disconnect(_on_online_authoritative_resync)
 	for tw_k in _tile_tweens:
 		var tw_v: Tween = _tile_tweens[tw_k]
 		if tw_v != null and tw_v.is_valid():
@@ -315,9 +322,20 @@ func _apply_arena_environment() -> void:
 		_active_arena = GameState.get_active_arena()
 	var fx_qual: String = GraphicsQualityManager.normalize_quality(str(GameState.app_settings.get("fx_quality", "medium")))
 	var qprof: Dictionary = GraphicsQualityManager.get_profile(fx_qual)
+	var shader_tier: int = GraphicsQualityManager.get_shader_tier(fx_qual)
 	var use_low: bool = (fx_qual == "low")
 	var use_ultra: bool = (fx_qual == "high")
 	GraphicsQualityManager.apply_to_viewport(get_viewport(), fx_qual)
+
+	for bm in _floating_board_mats:
+		if bm != null:
+			bm.set_shader_parameter("quality_tier", shader_tier)
+	if _sky_backdrop_mat != null:
+		_sky_backdrop_mat.set_shader_parameter("quality_tier", shader_tier)
+	var show_corner_omnis := bool(qprof.get("corner_omni_lights", true))
+	for cl in _corner_lights:
+		if is_instance_valid(cl):
+			cl.visible = show_corner_omnis
 
 	if world_env != null and world_env.environment != null:
 		var env: Environment = world_env.environment.duplicate()
@@ -339,8 +357,9 @@ func _apply_arena_environment() -> void:
 		env.ambient_light_energy = clampf(float(_active_arena["ambient_energy"]) * 0.66, 0.26, 0.32)
 		env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
-		# Grounded Contact Occlusion under pawns, stone chamfers, walls & braziers
-		env.ssao_enabled = bool(qprof["ssao_enabled"])
+		# Grounded Contact Occlusion under pawns, stone chamfers, walls & braziers (Forward+ only; cleanly skipped on GL Compatibility)
+		var is_fwd_plus := (RenderingServer.get_current_rendering_method() == "forward_plus")
+		env.ssao_enabled = bool(qprof["ssao_enabled"]) and is_fwd_plus
 		env.ssao_radius = 0.58
 		env.ssao_intensity = minf(float(qprof.get("ssao_intensity", 1.10)), 0.85)
 		env.ssao_power = 1.35
@@ -478,6 +497,8 @@ func _make_board_pbr_mat(col: Color, rough: float = 0.74, metal: float = 0.0, ha
 	sm.set_shader_parameter("vein_color", v_col)
 	sm.set_shader_parameter("theme_accent", _active_arena.get("border_glow_color", Color(0.88, 0.72, 0.34)))
 	sm.set_shader_parameter("board_theme", _get_board_theme_index())
+	var cur_fx_q := GraphicsQualityManager.normalize_quality(str(GameState.app_settings.get("fx_quality", "medium"))) if GameState != null else "medium"
+	sm.set_shader_parameter("quality_tier", GraphicsQualityManager.get_shader_tier(cur_fx_q))
 	sm.set_shader_parameter("base_roughness", rough)
 	sm.set_shader_parameter("metallic_val", metal)
 	sm.set_shader_parameter("tile_half_size", half_sz)
@@ -1325,6 +1346,8 @@ func _build_board_3d() -> void:
 		light.set_meta("tod_mul", 1.0)
 		light.omni_range = 3.9
 		light.position = cpos + Vector3(0, 1.18, 0)
+		var init_fx_q := GraphicsQualityManager.normalize_quality(str(GameState.app_settings.get("fx_quality", "medium")))
+		light.visible = bool(GraphicsQualityManager.get_profile(init_fx_q).get("corner_omni_lights", true))
 		board_root.add_child(light)
 		_corner_lights.append(light)
 
@@ -1349,7 +1372,7 @@ func _build_sky_backdrop_3d() -> void:
 		bp = "res://assets/ui/bg_arena_sky.jpg"
 	if not ResourceLoader.exists(bp):
 		return
-	var tex: Texture2D = load(bp)
+	var tex: Texture2D = ArenaAssetLoader.get_or_load_texture(bp)
 	if tex == null:
 		return
 	_sky_backdrop_tex_aspect = float(maxi(1, tex.get_width())) / float(maxi(1, tex.get_height()))
@@ -1358,10 +1381,12 @@ func _build_sky_backdrop_3d() -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = ARENA_WORLD_BLUR_SHADER
 	mat.set_shader_parameter("backdrop_tex", tex)
+	var cur_fx_q := GraphicsQualityManager.normalize_quality(str(GameState.app_settings.get("fx_quality", "medium")))
+	mat.set_shader_parameter("quality_tier", GraphicsQualityManager.get_shader_tier(cur_fx_q))
 	# Bind dedicated pixel-aligned Night Vista painting (bg_<arena>_night.jpg) for genuine Day -> Sunset -> Starlit Night transition!
 	var night_bp: String = str(_active_arena.get("night_backdrop_path", bp.replace(".jpg", "_night.jpg")))
 	if ResourceLoader.exists(night_bp):
-		var night_tex: Texture2D = load(night_bp)
+		var night_tex: Texture2D = ArenaAssetLoader.get_or_load_texture(night_bp)
 		if night_tex != null:
 			mat.set_shader_parameter("night_backdrop_tex", night_tex)
 			mat.set_shader_parameter("has_night_tex", 1.0)
@@ -1375,6 +1400,7 @@ func _build_sky_backdrop_3d() -> void:
 	mat.set_shader_parameter("sat_boost", float(_active_arena.get("backdrop_sat", 0.98)))
 	mat.set_shader_parameter("uv_scale", _active_arena.get("backdrop_uv_scale", Vector2.ONE))
 	mat.set_shader_parameter("uv_offset", _active_arena.get("backdrop_uv_offset", Vector2.ZERO))
+	mat.set_shader_parameter("aspect_uv_scale", Vector2.ONE)
 
 	_sky_backdrop_mat = mat
 	_sky_backdrop_quad = MeshInstance3D.new()
@@ -1389,26 +1415,41 @@ func _build_sky_backdrop_3d() -> void:
 	_apply_time_of_day_lighting()
 
 func _update_sky_backdrop_scale() -> void:
-	if _sky_backdrop_quad == null:
+	if _sky_backdrop_quad == null or camera == null:
 		return
-	var vp_size := get_viewport().get_visible_rect().size
-	if vp_size.x < 10.0 or vp_size.y < 10.0 or vp_size == _sky_backdrop_last_vp:
+	var vp := get_viewport()
+	if vp == null:
 		return
-	_sky_backdrop_last_vp = vp_size
-	var dist := 85.0
-	var frustum_h := 2.0 * dist * tan(deg_to_rad(camera.fov * 0.5))
-	var vp_aspect := vp_size.x / vp_size.y
-	var frustum_w := frustum_h * vp_aspect
-	var tex_aspect := maxf(1.2, _sky_backdrop_tex_aspect)
-	var quad_w: float
-	var quad_h: float
-	if vp_aspect >= tex_aspect:
-		quad_w = frustum_w * 1.03
-		quad_h = quad_w / tex_aspect
-	else:
-		quad_h = frustum_h * 1.03
-		quad_w = quad_h * tex_aspect
-	_sky_backdrop_quad.scale = Vector3(quad_w, quad_h, 1.0)
+	var vp_size := vp.get_visible_rect().size
+	if vp_size.x < 10.0 or vp_size.y < 10.0:
+		return
+	if vp_size != _sky_backdrop_last_vp:
+		_sky_backdrop_last_vp = vp_size
+		var framing := ArenaInputController.compute_16_9_arena_framing(
+			vp_size,
+			_sky_backdrop_tex_aspect,
+			ArenaInputController.REF_VERTICAL_FOV_DEG,
+			ArenaInputController.BACKDROP_DISTANCE
+		)
+		camera.fov = float(framing["fov"])
+		_sky_backdrop_quad.scale = framing["quad_scale"] as Vector3
+		if _sky_backdrop_mat != null:
+			_sky_backdrop_mat.set_shader_parameter("aspect_uv_scale", framing["aspect_uv_scale"] as Vector2)
+	_update_hud_safe_area_margins(vp)
+
+func _update_hud_safe_area_margins(vp: Viewport) -> void:
+	if _hud_root_margin == null or vp == null:
+		return
+	var vp_size := vp.get_visible_rect().size
+	if vp_size == _hud_last_safe_vp and ArenaInputController.simulated_safe_insets == _hud_last_safe_sim:
+		return
+	_hud_last_safe_vp = vp_size
+	_hud_last_safe_sim = ArenaInputController.simulated_safe_insets
+	var m := ArenaInputController.compute_safe_margins(vp, 18, 12, 18, 0)
+	_hud_root_margin.add_theme_constant_override("margin_left", int(m["left"]))
+	_hud_root_margin.add_theme_constant_override("margin_top", int(m["top"]))
+	_hud_root_margin.add_theme_constant_override("margin_right", int(m["right"]))
+	_hud_root_margin.add_theme_constant_override("margin_bottom", int(m["bottom"]))
 
 func _add_goal_edge_strips() -> void:
 	if _goal_camps_root != null and is_instance_valid(_goal_camps_root):
@@ -2209,6 +2250,7 @@ func _run_bot_turn() -> void:
 					OnlineMultiplayer.submit_match_action({
 						"type": "stealth_move",
 						"actor_slot": current_player_id,
+						"target": [tgt.x, tgt.y],
 						"remaining_turns": int(pl["stealth_turns"]) - 1,
 						"gift_tile": [tgt.x, tgt.y] if logic.gifts.has(tgt) else [],
 					})
@@ -2611,6 +2653,13 @@ func _process(delta: float) -> void:
 		else:
 			camera.position = focus_cam_pos
 		camera.look_at(focus_look, Vector3.UP)
+		if _sky_backdrop_mat != null:
+			var base_uv_s: Vector2 = _active_arena.get("backdrop_uv_scale", Vector2.ONE)
+			var base_uv_o: Vector2 = _active_arena.get("backdrop_uv_offset", Vector2.ZERO)
+			var z_coupled := lerpf(1.0, clampf(_cam_zoom, 0.45, 1.18), 0.85)
+			var pan_uv := Vector2(_cam_pan.x * 0.034, _cam_pan.y * 0.036) * z_coupled
+			_sky_backdrop_mat.set_shader_parameter("uv_scale", base_uv_s * z_coupled)
+			_sky_backdrop_mat.set_shader_parameter("uv_offset", base_uv_o + pan_uv)
 		_cam_transform_dirty = (
 			_cam_focus_timer > 0.0
 			or _cam_shake_time > 0.0
@@ -2912,7 +2961,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_touch_start_pos = event.position
 				_touch_moved = false
 				if action_mode == ActionMode.WALL or action_mode == ActionMode.POWER_LASER_WALL:
-					_update_wall_preview_at_screen(event.position + Vector2(0.0, -26.0))
+					_update_wall_preview_at_screen(ArenaInputController.apply_wall_touch_offset(event.position, true))
 					if hovered_wall_key != Vector2i(-1, -1):
 						selected_wall_key = hovered_wall_key
 						_update_hud()
@@ -2920,7 +2969,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_active_touch_id = -1
 			var drag_vec: Vector2 = event.position - _touch_start_pos
 			if action_mode == ActionMode.MOVE:
-				if drag_vec.length() >= 38.0:
+				if drag_vec.length() >= ArenaInputController.TOUCH_SWIPE_MIN_PX:
 					var swipe_dir := Vector2i.ZERO
 					if absf(drag_vec.x) >= absf(drag_vec.y):
 						swipe_dir = Vector2i(1, 0) if drag_vec.x > 0.0 else Vector2i(-1, 0)
@@ -2930,30 +2979,31 @@ func _unhandled_input(event: InputEvent) -> void:
 				else:
 					_handle_board_tap(event.position, true)
 			elif action_mode == ActionMode.WALL or action_mode == ActionMode.POWER_LASER_WALL:
+				var wall_tap_pos := ArenaInputController.apply_wall_touch_offset(event.position, true)
 				if _touch_moved:
-					_update_wall_preview_at_screen(event.position + Vector2(0.0, -26.0))
+					_update_wall_preview_at_screen(wall_tap_pos)
 					if hovered_wall_key != Vector2i(-1, -1):
 						selected_wall_key = hovered_wall_key
 					_update_hud()
 				else:
-					_handle_board_tap(event.position, true)
+					_handle_board_tap(wall_tap_pos, true)
 			else:
 				_handle_board_tap(event.position, true)
 		return
 	elif event is InputEventScreenDrag:
 		if event.index == _active_touch_id:
 			_last_touch_time_msec = Time.get_ticks_msec()
-			if (event.position - _touch_start_pos).length() >= 14.0:
+			if (event.position - _touch_start_pos).length() >= ArenaInputController.TOUCH_DRAG_DEADZONE_PX:
 				_touch_moved = true
 			if action_mode == ActionMode.WALL or action_mode == ActionMode.POWER_LASER_WALL:
-				_update_wall_preview_at_screen(event.position + Vector2(0.0, -26.0))
+				_update_wall_preview_at_screen(ArenaInputController.apply_wall_touch_offset(event.position, true))
 				if hovered_wall_key != Vector2i(-1, -1):
 					selected_wall_key = hovered_wall_key
 					_update_hud()
 		return
 
 	# Pointer hover & tap/click on 3D board (ignore emulated mouse events right after touch)
-	if (Time.get_ticks_msec() - _last_touch_time_msec) < 350:
+	if (Time.get_ticks_msec() - _last_touch_time_msec) < ArenaInputController.EMULATED_MOUSE_GUARD_MSEC:
 		return
 	if event is InputEventMouseMotion:
 		if (action_mode == ActionMode.WALL or action_mode == ActionMode.POWER_LASER_WALL) and selected_wall_key == Vector2i(-1, -1):
@@ -3058,15 +3108,7 @@ func _handle_board_tap(screen_pos: Vector2, is_touch: bool = false) -> void:
 		if valid_moves.has(tile):
 			_player_commit_move(tile)
 		elif is_touch and not valid_moves.is_empty():
-			# Generous finger snap to closest valid highlighted move tile
-			var best_m := Vector2i(-1, -1)
-			var best_d := TILE_SPACING * 0.85
-			for m in valid_moves:
-				var mw := grid_to_world(m)
-				var d := Vector2(pt.x - mw.x, pt.z - mw.z).length()
-				if d < best_d:
-					best_d = d
-					best_m = m
+			var best_m := ArenaInputController.snap_touch_move_tile(pt, valid_moves, TILE_SPACING)
 			if best_m != Vector2i(-1, -1):
 				_player_commit_move(best_m)
 	elif action_mode == ActionMode.WALL or action_mode == ActionMode.POWER_LASER_WALL:
@@ -3236,10 +3278,12 @@ func _broadcast_local_move(actor_slot: int, target: Vector2i) -> void:
 				"unmasked": false,
 			})
 		else:
-			# ANTI-CHEAT FUMIGÈNE NINJA: ZERO secret coordinates transmitted!
+			# Server receives target over TLS to validate 9x9 geometry into mawa_internal vault;
+			# OnlineMultiplayer.sanitize_action_for_network() strips target before Realtime broadcast!
 			OnlineMultiplayer.submit_match_action({
 				"type": "stealth_move",
 				"actor_slot": actor_slot,
+				"target": [target.x, target.y],
 				"remaining_turns": int(pl["stealth_turns"]) - 1,
 				"gift_tile": [target.x, target.y] if logic.gifts.has(target) else [],
 			})
@@ -6179,9 +6223,12 @@ func _build_hud() -> void:
 	root_margin.theme = UITheme.build_theme()
 	root_margin.add_theme_constant_override("margin_left", 18)
 	root_margin.add_theme_constant_override("margin_right", 18)
-	root_margin.add_theme_constant_override("margin_top", 14)
+	root_margin.add_theme_constant_override("margin_top", 12)
 	root_margin.add_theme_constant_override("margin_bottom", 0)
 	hud_layer.add_child(root_margin)
+	_hud_root_margin = root_margin
+	_hud_last_safe_vp = Vector2.ZERO
+	_update_hud_safe_area_margins(get_viewport())
 
 	var outer_vbox := VBoxContainer.new()
 	outer_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -6270,18 +6317,18 @@ func _build_hud() -> void:
 	timer_bar.add_theme_stylebox_override("fill", t_fill)
 	tv.add_child(timer_bar)
 
-	# 5 Matte Frosted Dark-Slate Circular Utility Buttons (Music Jukebox, Day/Night Cycle, Chat/Emotes, Pause, Settings/Options)
-	_music_cycle_btn = _make_hud_circle_btn("♪", 40, _cycle_arena_music_manual)
+	# 5 Matte Frosted Dark-Slate Circular Utility Buttons (>=44x44 px WCAG mobile touch ergonomics!)
+	_music_cycle_btn = _make_hud_circle_btn("♪", 44, _cycle_arena_music_manual)
 	_music_cycle_btn.tooltip_text = "♪ Musique : %s (cliquer pour changer)" % AudioManager.get_current_track_label()
 	top_bar.add_child(_music_cycle_btn)
 
 	var tod_w := TimeOfDaySystem.get_phase_weights()
-	_tod_btn = _make_hud_circle_btn(str(tod_w["icon"]), 40, _cycle_time_of_day_manual)
+	_tod_btn = _make_hud_circle_btn(str(tod_w["icon"]), 44, _cycle_time_of_day_manual)
 	_tod_btn.tooltip_text = "Cycle Jour/Nuit : %s (cliquer pour changer)" % str(tod_w["label"])
 	_last_tod_icon = str(tod_w["icon"])
 	top_bar.add_child(_tod_btn)
 
-	var chat_btn := _make_hud_circle_btn("💬", 40, func():
+	var chat_btn := _make_hud_circle_btn("💬", 44, func():
 		AudioManager.play_sfx("click")
 		_rebuild_emotes_popup()
 		emotes_popup.visible = not emotes_popup.visible
@@ -6289,11 +6336,11 @@ func _build_hud() -> void:
 	chat_btn.tooltip_text = "Emotes & Répliques (T)"
 	top_bar.add_child(chat_btn)
 
-	var pause_btn := _make_hud_circle_btn("||", 40, _toggle_pause)
+	var pause_btn := _make_hud_circle_btn("||", 44, _toggle_pause)
 	pause_btn.tooltip_text = "Pause (Échap)"
 	top_bar.add_child(pause_btn)
 
-	var settings_btn := _make_hud_circle_btn("⚙", 40, _toggle_pause)
+	var settings_btn := _make_hud_circle_btn("⚙", 44, _toggle_pause)
 	settings_btn.tooltip_text = "Options & Paramètres"
 	top_bar.add_child(settings_btn)
 
@@ -6518,34 +6565,34 @@ func _build_hud() -> void:
 		var ob := Button.new()
 		ob.text = str(ord_def["lbl"])
 		ob.tooltip_text = str(ord_def["tip"])
-		ob.custom_minimum_size = Vector2(88, 40)
+		ob.custom_minimum_size = Vector2(88, 44)
 		_style_slate_pill_btn(ob, Color(0.12, 0.22, 0.34, 0.92), Color(0.28, 0.84, 1.0, 0.84), 11, 10)
 		ob.pressed.connect(func(): _issue_human_team_order(oid))
 		_team_orders_bar.add_child(ob)
 
-	# 4b. Bottom-Right Controls: Compact Free Camera Zoom/Recenter Mini-Pill (− 🎯 +) + Sleek Dark-Slate EMOTES Pill
+	# 4b. Bottom-Right Controls: Compact Free Camera Zoom/Recenter Mini-Pill (− 🎯 +) + Sleek Dark-Slate EMOTES Pill (>=44px touch!)
 	var br_controls := HBoxContainer.new()
 	br_controls.add_theme_constant_override("separation", 6)
 	br_controls.alignment = BoxContainer.ALIGNMENT_END
 	br_controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	br_controls.offset_left = -280.0
-	br_controls.offset_top = -54.0
+	br_controls.offset_left = -298.0
+	br_controls.offset_top = -56.0
 	br_controls.offset_right = 0.0
 	br_controls.offset_bottom = -10.0
 	bottom_strip.add_child(br_controls)
 
-	var zoom_out_btn := _make_hud_circle_btn("−", 38, func(): _adjust_camera_zoom(0.12))
+	var zoom_out_btn := _make_hud_circle_btn("−", 44, func(): _adjust_camera_zoom(0.12))
 	zoom_out_btn.tooltip_text = "Dézoomer (Molette bas / -)"
 	zoom_out_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	br_controls.add_child(zoom_out_btn)
 
-	_cam_reset_btn = _make_hud_circle_btn("🎯", 38, _reset_free_camera)
-	_cam_reset_btn.custom_minimum_size = Vector2(54, 38)
+	_cam_reset_btn = _make_hud_circle_btn("🎯", 44, _reset_free_camera)
+	_cam_reset_btn.custom_minimum_size = Vector2(56, 44)
 	_cam_reset_btn.tooltip_text = "Recentrer caméra (C • Clic droit ou IJKL pour explorer)"
 	_cam_reset_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	br_controls.add_child(_cam_reset_btn)
 
-	var zoom_in_btn := _make_hud_circle_btn("+", 38, func(): _adjust_camera_zoom(-0.12))
+	var zoom_in_btn := _make_hud_circle_btn("+", 44, func(): _adjust_camera_zoom(-0.12))
 	zoom_in_btn.tooltip_text = "Zoomer sur le plateau (Molette haut / +)"
 	zoom_in_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	br_controls.add_child(zoom_in_btn)
@@ -6553,7 +6600,7 @@ func _build_hud() -> void:
 	var emote_btn := Button.new()
 	emote_btn.text = "😊  EMOTES"
 	emote_btn.tooltip_text = "Emotes & Provocations (T)"
-	emote_btn.custom_minimum_size = Vector2(124, 42)
+	emote_btn.custom_minimum_size = Vector2(124, 44)
 	emote_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_style_slate_pill_btn(emote_btn, Color(0.16, 0.20, 0.26, 0.92), Color(0.38, 0.44, 0.52, 0.80), 12, 11)
 	emote_btn.pressed.connect(func():
@@ -6709,18 +6756,21 @@ func _rebuild_player_cards() -> void:
 	_player_turn_badge_lbls.clear()
 
 	var wall_tex: Texture2D = GameState.get_cached_texture("res://assets/ui/icon_wall.png")
+	var fx_qual := GraphicsQualityManager.normalize_quality(str(GameState.app_settings.get("fx_quality", "medium")))
+	var use_3d_portraits := GraphicsQualityManager.should_use_3d_hud_portraits(fx_qual)
+	var card_w: float = 172.0 if logic.players.size() > 2 else 188.0
 
 	for pl in logic.players:
 		var pid: int = int(pl["id"])
 		var slot_wrap := Control.new()
 		slot_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		slot_wrap.custom_minimum_size = Vector2(188, 66)
+		slot_wrap.custom_minimum_size = Vector2(card_w, 66)
 		cards_holder.add_child(slot_wrap)
 
 		var card := PanelContainer.new()
 		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card.position = Vector2.ZERO
-		card.custom_minimum_size = Vector2(188, 56)
+		card.custom_minimum_size = Vector2(card_w, 56)
 		slot_wrap.add_child(card)
 		player_cards.append(card)
 
@@ -6729,7 +6779,7 @@ func _rebuild_player_cards() -> void:
 		hbox.add_theme_constant_override("separation", 8)
 		card.add_child(hbox)
 
-		# Sleek Circular Ringed 3D MAWA Portrait
+		# Sleek Circular Ringed MAWA Portrait (Live 3D SubViewport on Balanced/Ultra; 0-SubViewport Cached 2D on Eco/Mobile!)
 		var av_ring_holder := Control.new()
 		av_ring_holder.custom_minimum_size = Vector2(46, 46)
 		av_ring_holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -6748,19 +6798,46 @@ func _rebuild_player_cards() -> void:
 		av_ring_bg.add_theme_stylebox_override("panel", av_sb)
 		av_ring_holder.add_child(av_ring_bg)
 
-		var av := PawnPreview3D.new()
-		av.configure_preview(136, false, false)
-		av.position = Vector2(2, 2)
-		av.size = Vector2(42, 42)
-		av.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var av_sh := ShaderMaterial.new()
 		av_sh.shader = CIRCLE_AVATAR_SHADER
-		av.material = av_sh
-		av_ring_holder.add_child(av)
-		var pl_cos: Dictionary = pl.get("cosmetics", GameState.get_cosmetics_for_slot_index(pid))
-		av.set_preview_character(str(pl["char_id"]), CustomizationCatalog.normalize_loadout(pl_cos), false, false)
-		av.set_portrait_mode()
-		player_avatars.append(av)
+		var cid_str := str(pl["char_id"])
+		if use_3d_portraits:
+			var av := PawnPreview3D.new()
+			av.configure_preview(136, false, false)
+			av.position = Vector2(2, 2)
+			av.size = Vector2(42, 42)
+			av.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			av.material = av_sh
+			av_ring_holder.add_child(av)
+			var pl_cos: Dictionary = pl.get("cosmetics", GameState.get_cosmetics_for_slot_index(pid))
+			av.set_preview_character(cid_str, CustomizationCatalog.normalize_loadout(pl_cos), false, false)
+			av.set_portrait_mode()
+			player_avatars.append(av)
+		else:
+			var tr_av := TextureRect.new()
+			tr_av.position = Vector2(2, 2)
+			tr_av.size = Vector2(42, 42)
+			tr_av.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			tr_av.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			tr_av.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			tr_av.material = av_sh
+			var cached_p := PortraitCache3D.get_cached_portrait(cid_str)
+			if cached_p != null:
+				tr_av.texture = cached_p
+			else:
+				var needed_ids: Array[String] = []
+				for p_entry in logic.players:
+					needed_ids.append(str(p_entry["char_id"]))
+				var tr_weak: WeakRef = weakref(tr_av)
+				PortraitCache3D.render_portraits_for_ids(self, needed_ids, func():
+					var target_tr := tr_weak.get_ref() as TextureRect
+					if target_tr != null and is_instance_valid(target_tr):
+						var ready_tex := PortraitCache3D.get_cached_portrait(cid_str)
+						if ready_tex != null:
+							target_tr.texture = ready_tex
+				)
+			av_ring_holder.add_child(tr_av)
+			player_avatars.append(null)
 
 		var info_v := VBoxContainer.new()
 		info_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -7250,6 +7327,39 @@ func _on_online_remote_action(action: Dictionary) -> void:
 		return
 	_remote_action_queue.append(action)
 	_drain_remote_action_queue()
+
+func _on_online_authoritative_resync(board_state: Dictionary, server_turn: int) -> void:
+	if match_over or not is_inside_tree() or logic == null or board_state.is_empty():
+		return
+	var srv_players: Variant = board_state.get("players", [])
+	if srv_players is Array:
+		for p_v in (srv_players as Array):
+			if not (p_v is Dictionary):
+				continue
+			var sp: Dictionary = p_v
+			var seat := int(sp.get("seat", -1))
+			if seat < 0 or seat >= logic.players.size():
+				continue
+			var lp: Dictionary = logic.players[seat]
+			lp["walls_left"] = int(sp.get("walls_left", lp["walls_left"]))
+			lp["finished"] = bool(sp.get("finished", lp.get("finished", false)))
+			lp["finish_rank"] = int(sp.get("finish_rank", lp.get("finish_rank", 0)))
+			var st_turns := int(sp.get("stealth_turns", 0))
+			lp["stealth_turns"] = st_turns
+			if not bool(lp["finished"]) and (st_turns == 0 or seat == OnlineMultiplayer.local_slot_index):
+				var sx := int(sp.get("x", lp["pos"].x))
+				var sy := int(sp.get("y", lp["pos"].y))
+				if sx >= 0 and sx < BoardLogic.GRID_SIZE and sy >= 0 and sy < BoardLogic.GRID_SIZE:
+					var new_p := Vector2i(sx, sy)
+					lp["pos"] = new_p
+					if pawn_nodes.has(seat) and is_instance_valid(pawn_nodes[seat]):
+						var wpos := grid_to_world(new_p)
+						pawn_nodes[seat].position = Vector3(wpos.x, _get_pawn_ground_y_at(new_p), wpos.z)
+	if not is_busy and server_turn >= 0 and server_turn < logic.players.size() and server_turn != current_player_id:
+		_begin_turn(server_turn)
+	else:
+		_sync_stealth_visibility()
+		_update_hud()
 
 func _drain_remote_action_queue() -> void:
 	if is_busy or match_over or _executing_remote or _remote_action_queue.is_empty():

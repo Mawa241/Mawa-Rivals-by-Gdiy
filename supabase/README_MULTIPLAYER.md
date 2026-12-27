@@ -1,31 +1,26 @@
-# MAWA RIVALS — Configuration du Multijoueur En Ligne (Supabase)
+# MAWA RIVALS — Multijoueur Cross-Play Autoritaire (Supabase)
 
-MAWA RIVALS fonctionne avec **Supabase Auth (Anonymous Sign-Ins) + Postgres (RLS) + Realtime WebSockets (Broadcast & Presence)** — 100 % natif dans Godot 4.5.2, sans serveur dédié à maintenir et sans ouverture de ports.
+MAWA RIVALS s'appuie sur **Supabase Auth (Comptes & Anonymous Sign-Ins) + Postgres (RLS stricte + Verrouillage `FOR UPDATE`) + Validation Serveur Autoritaire 9×9 (Pathfinding BFS + Edge Function `submit-move`) + Realtime WebSockets (Broadcast, Presence & Resync Wi-Fi/4G)** pour le cross-play universel entre **Mobile (Android/iOS), Desktop (Windows/macOS) et Web PWA**.
 
-## Mise en place en 3 étapes (2 minutes)
+## Architecture de Sécurité & Autorité Serveur
 
-1. **Crée un projet gratuit** sur [supabase.com](https://supabase.com).
-2. **Active la connexion anonyme** :
-   - Va dans **Authentication → Providers → Anonymous Sign-Ins** et active **Enable Anonymous Sign-Ins**.
-   - *(Chaque joueur reçoit automatiquement un identifiant cryptographique `auth.uid()` sécurisé par RLS, sans compte obligatoire !)*
-3. **Exécute la migration SQL** :
-   - Ouvre **SQL Editor** dans Supabase, colle le contenu de `supabase/migrations/20261225000000_mawa_rivals_multiplayer.sql` et clique sur **Run**.
-   - *(Tu peux aussi copier ce SQL en 1 clic depuis la fenêtre **⚙ Serveur Cloud (Supabase)** dans le jeu !)*
-4. **Connecte le jeu** :
-   - Dans **Project Settings → API Keys**, copie :
-     - **Project URL** (`https://<ton-projet>.supabase.co`)
-     - **Publishable key** (`sb_publishable_...`) — **JAMAIS** la clé `service_role` / `sb_secret_...` !
-   - Dans MAWA RIVALS, ouvre **Créer un salon** ou **Paramètres → ⚙ Serveur Cloud (Supabase)**, colle les deux valeurs et clique sur **Tester & Connecter**.
+- **Zéro clé secrète côté client** : seule la clé publique `sb_publishable_...` (ou `anon`) est utilisée par le jeu. `SupabaseClient.is_key_forbidden()` bloque toute clé `sb_secret_` ou `service_role`.
+- **Zéro confiance client** : les tables compétitives (`public.matches`, `public.match_players`, `public.match_moves`, et les colonnes `elo`/`wins`/`games_played` de `public.profiles`) n'acceptent **aucune écriture directe PostgREST** depuis le client.
+- **Validation serveur 9×9** (`public.submit_authoritative_move` & `supabase/functions/submit-move/index.ts`) :
+  - Vérifie `protocol_version = 2` à l'entrée du salon.
+  - Vérifie `(select auth.uid())` et le tour actif (`current_turn`).
+  - Valide la géométrie des déplacements, sauts droits/diagonaux, poses de murs (`0..7` sans croisement ni chevauchement) et exécute un **parcours BFS 9×9 complet** garantissant qu'aucun des 2 à 4 joueurs n'est enfermé.
+  - Stocke les coordonnées secrètes du **Fumigène Ninja** dans le schéma privé non exposé `mawa_internal.match_stealth_positions` afin qu'aucune requête `SELECT` adverse ne puisse localiser un joueur invisible.
+- **Reprise mobile instantanée (Wi-Fi ↔ 4G/5G & mise en veille)** : au retour au premier plan (`PlatformService.app_resumed`), le client reconnecte le WebSocket Phoenix et appelle `public.get_authoritative_match_resync` pour resynchroniser `board_state` et les `match_moves` manqués.
 
-> **Astuce développeur :** Tu peux aussi placer ces deux valeurs dans `config/supabase_config.json` (ignoré par Git) :
-> ```json
-> {
->   "url": "https://<ref>.supabase.co",
->   "publishable_key": "sb_publishable_..."
-> }
-> ```
-> Ou dans les variables d'environnement `MAWA_SUPABASE_URL` et `MAWA_SUPABASE_PUBLISHABLE_KEY`.
+## Déploiement Supabase (SQL + Edge Function)
 
-## Mode Réseau Local (Wi-Fi / LAN / Multi-fenêtre PC)
-
-Sans même configurer Supabase, tu peux choisir **📡 Wi-Fi / LAN** dans **Créer un salon** pour héberger une vraie partie multijoueur WebSocket en réseau local (ou entre 2 fenêtres MAWA RIVALS sur le même PC), avec un vrai QR Code scannable (`mawarivals://join?code=XXXX&lan=IP:PORT`) !
+1. **Activer Anonymous Sign-Ins** dans **Authentication → Providers → Anonymous Sign-Ins**.
+2. **Appliquer les migrations SQL dans l'ordre** via **SQL Editor** (ou `supabase db push`) :
+   - `supabase/migrations/20261225000000_mawa_rivals_multiplayer.sql`
+   - `supabase/migrations/20261228000000_authoritative_crossplay.sql`
+3. *(Optionnel)* **Déployer l'Edge Function `submit-move`** :
+   ```bash
+   supabase functions deploy submit-move
+   ```
+4. **Provisionner la configuration publique** via `ADMIN_CONFIGURER_CLES.bat` (génère `config/supabase_config.json`, ignoré par Git) ou via les variables d'environnement `MAWA_SUPABASE_URL` et `MAWA_SUPABASE_PUBLISHABLE_KEY`.

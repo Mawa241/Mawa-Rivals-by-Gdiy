@@ -23,7 +23,9 @@ var _notif_turn_btn: Button
 var _notif_rew_btn: Button
 var _cb_btn: Button
 var _large_txt_btn: Button
+var _fullscreen_btn: Button
 var _fx_qual_btn: Button
+var _gpu_diag_lbl: Label
 var _audio_hdr: Label
 var _notif_hdr: Label
 var _acc_hdr: Label
@@ -249,6 +251,11 @@ func _build() -> void:
 		GameState.app_settings["large_text"] = not bool(GameState.app_settings.get("large_text", false))
 		_sync_from_state()
 	)
+	if PlatformService != null and PlatformService.can_toggle_fullscreen():
+		_fullscreen_btn = _add_toggle_row(rv, "Plein écran (F11)", func():
+			PlatformService.toggle_fullscreen()
+			_sync_from_state()
+		)
 	_fx_qual_btn = _add_toggle_row(rv, "Graphismes & GPU", func():
 		var cur_q := GraphicsQualityManager.normalize_quality(str(GameState.app_settings.get("fx_quality", "medium")))
 		var nxt_q := "medium" if cur_q == "high" else ("low" if cur_q == "medium" else "high")
@@ -256,6 +263,13 @@ func _build() -> void:
 		GameState.save_app_settings()
 		_sync_from_state()
 	)
+
+	_gpu_diag_lbl = Label.new()
+	_gpu_diag_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var diag_ok := (GpuDiagnostics == null or not GpuDiagnostics.is_software_fallback())
+	_gpu_diag_lbl.text = GpuDiagnostics.get_short_badge_text() if GpuDiagnostics != null else "✓ Accélération GPU active"
+	UITheme.apply_label_style(_gpu_diag_lbl, 11, Color(0.56, 0.96, 0.78) if diag_ok else Color(1.0, 0.72, 0.30), true, 1)
+	rv.add_child(_gpu_diag_lbl)
 
 	# --- FULL-WIDTH SECTION: PERSONNALITÉ SONORE & VOIX DES PERSONNAGES ---
 	var chatter_panel := PanelContainer.new()
@@ -477,11 +491,17 @@ func _sync_from_state() -> void:
 	UITheme.style_toggle_button(_notif_rew_btn, bool(GameState.app_settings.get("notif_rewards", true)), "ON", "OFF", 13)
 	UITheme.style_toggle_button(_cb_btn, bool(GameState.app_settings.get("colorblind_mode", false)), "ON", "OFF", 13)
 	UITheme.style_toggle_button(_large_txt_btn, bool(GameState.app_settings.get("large_text", false)), "ON", "OFF", 13)
+	if _fullscreen_btn != null and PlatformService != null:
+		UITheme.style_toggle_button(_fullscreen_btn, PlatformService.is_fullscreen(), "ON", "OFF", 13)
 	if _fx_qual_btn != null:
 		var fq := GraphicsQualityManager.normalize_quality(str(GameState.app_settings.get("fx_quality", "medium")))
 		_fx_qual_btn.text = GraphicsQualityManager.get_label(fq)
 		_fx_qual_btn.tooltip_text = str(GraphicsQualityManager.get_profile(fq).get("desc", ""))
 		UITheme.style_cyan_button(_fx_qual_btn, 13, 14)
+	if _gpu_diag_lbl != null and GpuDiagnostics != null:
+		var diag_ok := not GpuDiagnostics.is_software_fallback()
+		_gpu_diag_lbl.text = GpuDiagnostics.get_short_badge_text()
+		UITheme.apply_label_style(_gpu_diag_lbl, 11, Color(0.56, 0.96, 0.78) if diag_ok else Color(1.0, 0.72, 0.30), true, 1)
 	if _audio_hdr != null:
 		_audio_hdr.text = Localization.t("set_audio", "AUDIO & CONTRÔLES")
 	if _notif_hdr != null:

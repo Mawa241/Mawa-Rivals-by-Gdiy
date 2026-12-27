@@ -1,0 +1,79 @@
+name: CI Quality, Security & 9x9 Unit Tests
+
+on:
+  pull_request:
+    branches: [master, main]
+  push:
+    branches: [master, main, "feat/**"]
+
+concurrency:
+  group: ci-quality-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: "4.5.2"
+
+jobs:
+  security-and-server-validator:
+    name: Secret Audit & Authoritative Deno Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify zero leaked secrets or service_role keys in Git tree
+        run: |
+          set -e
+          if git ls-files | grep -E '(^|/)\.env($|\.)' | grep -v '\.env\.example$'; then
+            echo "::error::Tracked .env file detected in repository!"
+            exit 1
+          fi
+          if git ls-files | grep -q '^config/supabase_config\.json$'; then
+            echo "::error::config/supabase_config.json must remain gitignored!"
+            exit 1
+          fi
+          if git grep -nE 'sb_secret_[A-Za-z0-9_-]{12,}' -- ':!.github/workflows/*'; then
+            echo "::error::Hardcoded Supabase sb_secret_ key detected!"
+            exit 1
+          fi
+          echo "Security scan passed: zero secrets tracked."
+
+      - name: Setup Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Typecheck & test 9x9 authoritative server validator
+        run: |
+          deno check supabase/functions/_shared/board_validator.ts
+          deno test supabase/functions/submit-move/board_validator_test.ts
+
+  godot-typecheck-and-unit-tests:
+    name: Godot 4.5.2 Strict Typecheck & 9x9 Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache Godot ${{ env.GODOT_VERSION }} binary
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: /tmp/godot-bin
+          key: godot-linux-${{ env.GODOT_VERSION }}
+
+      - name: Install Godot ${{ env.GODOT_VERSION }} Linux x86_64
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p /tmp/godot-bin
+          curl -fsSL -o /tmp/godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d /tmp/godot-bin
+          chmod +x "/tmp/godot-bin/Godot_v${GODOT_VERSION}-stable_linux.x86_64"
+
+      - name: Import project & verify global GDScript classes
+        run: |
+          "/tmp/godot-bin/Godot_v${GODOT_VERSION}-stable_linux.x86_64" --headless --path . --import
+
+      - name: Run headless 9x9 board, BFS pathfinding & security unit tests
+        run: |
+          "/tmp/godot-bin/Godot_v${GODOT_VERSION}-stable_linux.x86_64" --headless --path . res://tests/UnitTests.tscn

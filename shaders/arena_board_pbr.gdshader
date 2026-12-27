@@ -15,6 +15,7 @@ uniform vec4 albedo_color : source_color = vec4(0.78, 0.74, 0.67, 1.0);
 uniform vec4 vein_color : source_color = vec4(0.56, 0.53, 0.48, 1.0);
 uniform vec4 theme_accent : source_color = vec4(0.90, 0.74, 0.34, 1.0);
 uniform int board_theme = 0;
+uniform int quality_tier : hint_range(0, 2) = 2;
 uniform float base_roughness : hint_range(0.42, 0.94) = 0.74;
 uniform float metallic_val : hint_range(0.0, 0.55) = 0.0;
 uniform float tile_half_size = 0.49;
@@ -104,6 +105,42 @@ void fragment() {
 	vec2 rot_xz = vec2(wp.x * cs.x - wp.z * cs.y, wp.x * cs.y + wp.z * cs.x);
 	vec3 stone_p = vec3(rot_xz.x + cell_rnd * 17.3, wp.y, rot_xz.y + cell_rnd * 31.7);
 
+	// === ECO / LOW-END MOBILE / GLES3 FAST-PATH (Tier 0: ~6x fewer ALU ops, zero 3D FBM, zero dFdx bump!) ===
+	if (quality_tier <= 0) {
+		vec2 p2 = stone_p.xz * 1.45;
+		vec2 i2 = floor(p2);
+		vec2 f2 = fract(p2);
+		vec2 u2 = f2 * f2 * (3.0 - 2.0 * f2);
+		float n2 = mix(
+			mix(hash21(i2), hash21(i2 + vec2(1.0, 0.0)), u2.x),
+			mix(hash21(i2 + vec2(0.0, 1.0)), hash21(i2 + vec2(1.0, 1.0)), u2.x),
+			u2.y
+		);
+		float vein_2d = (1.0 - smoothstep(0.02, 0.16 + fw_w * 1.8, abs(n2 - 0.5))) * nyquist_fade(fw_w, 1.8);
+		vec3 eco_col = albedo_color.rgb * (0.955 + (cell_rnd - 0.5) * 0.085);
+		eco_col = mix(eco_col, vein_color.rgb, clamp(vein_2d * 0.42 + (n2 - 0.5) * 0.18, 0.0, 0.62));
+		float is_top_e = smoothstep(0.86, 0.98, v_obj_norm.y);
+		float is_bev_e = smoothstep(0.18, 0.55, v_obj_norm.y) * (1.0 - is_top_e);
+		float is_sid_e = 1.0 - smoothstep(0.15, 0.52, v_obj_norm.y);
+		eco_col = mix(eco_col, min(eco_col * 1.13 + vec3(0.03), vec3(0.96)), is_bev_e * 0.50);
+		eco_col *= 1.0 - is_sid_e * 0.30;
+		float eco_ao = 1.0;
+		if (bevel_ao_strength > 0.01 && tile_half_size > 0.05) {
+			vec2 nxz = abs(v_obj_pos.xz) / tile_half_size;
+			float ed = max(nxz.x, nxz.y);
+			float groove = smoothstep(0.80, 0.85, ed) * (1.0 - smoothstep(0.86, 0.92, ed)) * is_top_e;
+			eco_col *= 1.0 - groove * 0.14;
+			eco_ao = clamp(1.0 - is_sid_e * bevel_ao_strength * 0.75 - groove * 0.16, 0.42, 1.0);
+		}
+		ALBEDO = clamp(eco_col, vec3(0.0), vec3(0.97));
+		ROUGHNESS = clamp(base_roughness + (n2 - 0.5) * 0.08, 0.56, 0.90);
+		METALLIC = clamp(metallic_val, 0.0, 0.25);
+		SPECULAR = 0.16;
+		AO = eco_ao;
+		if (emission_strength > 0.001) {
+			EMISSION = albedo_color.rgb * emission_strength;
+		}
+	} else {
 	float macro_n = fbm3_filtered(stone_p * 1.35, fw_w * 1.35);
 	float g_scale = grain_scale * 0.45;
 	float w_grain = nyquist_fade(fw_w, g_scale);
@@ -267,8 +304,8 @@ void fragment() {
 	// Honed natural stone IOR -> calm matte diffuse bounce, ZERO specular shimmer!
 	SPECULAR = 0.16;
 	AO = clamp(edge_ao * (0.88 + 0.12 * fine_n - uhd_pit * 0.12 - micro_fissure * 0.14), 0.34, 1.0);
-	// Subtle close-up tactile relief via screen-space height gradient (ONLY active on zoom-in, zero far shimmer!)
-	if (close_zoom > 0.02) {
+	// Subtle close-up tactile relief via screen-space height gradient (ONLY active on Ultra zoom-in, zero far shimmer!)
+	if (quality_tier >= 2 && close_zoom > 0.02) {
 		float h_micro = (fine_n * 0.45 + uhd_pore * 0.35 + uhd_strata * 0.20) - hairline_crack * 0.35 - micro_fissure * 0.45;
 		vec3 dpx = dFdx(VERTEX);
 		vec3 dpy = dFdy(VERTEX);
@@ -283,5 +320,6 @@ void fragment() {
 	}
 	if (length(total_emit) > 0.001) {
 		EMISSION = total_emit;
+	}
 	}
 }

@@ -12,6 +12,7 @@ const PAWN_SCENE: PackedScene = preload("res://scenes/Pawn3D.tscn")
 
 static var _cache: Dictionary = {} # char_id -> ImageTexture
 static var _is_rendering: bool = false
+static var _pending_callbacks: Array[Callable] = []
 
 static func has_portrait(char_id: String) -> bool:
 	return _cache.has(char_id) and _cache[char_id] != null
@@ -22,6 +23,23 @@ static func get_cached_portrait(char_id: String) -> Texture2D:
 static func clear_cache() -> void:
 	_cache.clear()
 	_is_rendering = false
+	_pending_callbacks.clear()
+
+static func render_portraits_for_ids(host_node: Node, char_ids: Array[String], on_ready: Callable = Callable()) -> void:
+	if host_node == null or not host_node.is_inside_tree():
+		return
+	var missing: Array[Dictionary] = []
+	var seen: Dictionary = {}
+	for cid in char_ids:
+		if seen.has(cid) or has_portrait(cid):
+			continue
+		seen[cid] = true
+		missing.append(GameState.get_character_by_id(cid))
+	if missing.is_empty():
+		if on_ready.is_valid():
+			on_ready.call()
+		return
+	_enqueue_and_render(host_node, missing, on_ready)
 
 static func render_all_base_portraits(host_node: Node, on_ready: Callable = Callable()) -> void:
 	if host_node == null or not host_node.is_inside_tree():
@@ -35,6 +53,11 @@ static func render_all_base_portraits(host_node: Node, on_ready: Callable = Call
 		if on_ready.is_valid():
 			on_ready.call()
 		return
+	_enqueue_and_render(host_node, missing, on_ready)
+
+static func _enqueue_and_render(host_node: Node, missing: Array[Dictionary], on_ready: Callable) -> void:
+	if on_ready.is_valid():
+		_pending_callbacks.append(on_ready)
 	if _is_rendering:
 		return
 	_is_rendering = true
@@ -42,10 +65,12 @@ static func render_all_base_portraits(host_node: Node, on_ready: Callable = Call
 	var vp := SubViewport.new()
 	vp.transparent_bg = true
 	vp.own_world_3d = true
-	vp.msaa_3d = Viewport.MSAA_4X
+	var is_compat := (RenderingServer.get_current_rendering_method() == "gl_compatibility")
+	vp.msaa_3d = Viewport.MSAA_2X if is_compat else Viewport.MSAA_4X
+	vp.positional_shadow_atlas_size = 0
 	vp.use_taa = false
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	vp.size = Vector2i(192, 192)
+	vp.size = Vector2i(160, 160) if is_compat else Vector2i(192, 192)
 	host_node.add_child(vp)
 
 	var root3d := Node3D.new()
@@ -113,7 +138,6 @@ static func render_all_base_portraits(host_node: Node, on_ready: Callable = Call
 		pawn.rotation.y = -0.18
 		await tree.process_frame
 		await tree.process_frame
-		await tree.process_frame
 		if not is_instance_valid(vp):
 			break
 		var img := vp.get_texture().get_image()
@@ -124,5 +148,9 @@ static func render_all_base_portraits(host_node: Node, on_ready: Callable = Call
 		vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		vp.queue_free()
 	_is_rendering = false
-	if on_ready.is_valid() and is_instance_valid(host_node) and host_node.is_inside_tree():
-		on_ready.call()
+	var cbs := _pending_callbacks.duplicate()
+	_pending_callbacks.clear()
+	for cb_v in cbs:
+		var cb: Callable = cb_v
+		if cb.is_valid():
+			cb.call()

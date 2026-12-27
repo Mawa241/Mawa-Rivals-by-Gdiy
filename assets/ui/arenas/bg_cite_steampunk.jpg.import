@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://btwq3y25n2xmc"
-path="res://.godot/imported/bg_cite_steampunk.jpg-ea3675e99b46333f60d1a1c47ad43aae.ctex"
+path.bptc="res://.godot/imported/bg_cite_steampunk.jpg-ea3675e99b46333f60d1a1c47ad43aae.bptc.ctex"
+path.astc="res://.godot/imported/bg_cite_steampunk.jpg-ea3675e99b46333f60d1a1c47ad43aae.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/ui/arenas/bg_cite_steampunk.jpg"
-dest_files=["res://.godot/imported/bg_cite_steampunk.jpg-ea3675e99b46333f60d1a1c47ad43aae.ctex"]
+dest_files=["res://.godot/imported/bg_cite_steampunk.jpg-ea3675e99b46333f60d1a1c47ad43aae.bptc.ctex", "res://.godot/imported/bg_cite_steampunk.jpg-ea3675e99b46333f60d1a1c47ad43aae.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

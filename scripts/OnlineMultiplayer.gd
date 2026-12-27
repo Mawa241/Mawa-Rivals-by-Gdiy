@@ -32,8 +32,10 @@ signal remote_emote_received(slot_index: int, text: String, expr: String)
 signal slot_connection_changed(slot_index: int, connected: bool, grace_sec: int)
 signal slot_bot_takeover(slot_index: int, pseudo: String)
 signal matchmaking_status_changed(active: bool, status_text: String, found_count: int, target_count: int)
+signal authoritative_state_resynced(board_state: Dictionary, current_turn: int)
 signal error_occurred(message: String)
 
+const PROTOCOL_VERSION: int = 2
 const DISCONNECT_GRACE_SEC: float = 20.0
 const MATCHMAKING_POLL_SEC: float = 2.0
 const LOBBY_DB_SYNC_SEC: float = 1.25
@@ -47,6 +49,10 @@ var is_in_room: bool = false
 var is_online_match: bool = false
 var is_host: bool = false
 var room_code: String = ""
+var active_match_id: String = ""
+var authoritative_mode: bool = false
+var authoritative_board_state: Dictionary = {}
+var last_authoritative_move_number: int = 0
 var local_user_id: String = ""
 var local_slot_index: int = 0
 var lan_host_ip: String = ""
@@ -111,8 +117,29 @@ func _ready() -> void:
 		SupabaseClient.broadcast_received.connect(_on_supa_broadcast)
 		SupabaseClient.presence_updated.connect(_on_supa_presence)
 
+	var ps := get_node_or_null("/root/PlatformService")
+	if ps != null and ps.has_signal("app_resumed"):
+		ps.connect("app_resumed", _on_mobile_app_resumed)
+
 	_generate_fallback_local_id()
 	_parse_startup_cmdline_invite()
+
+func _on_mobile_app_resumed(_paused_duration_sec: float) -> void:
+	if transport_mode != "supabase" or not is_in_room:
+		return
+	request_immediate_resync()
+
+func request_immediate_resync() -> void:
+	if transport_mode != "supabase" or not is_in_room:
+		return
+	_db_sync_timer = 0.0
+	if is_online_match:
+		if authoritative_mode and not active_match_id.is_empty():
+			_resync_authoritative_match_now(true)
+		else:
+			_poll_supabase_match_actions()
+	else:
+		_poll_supabase_lobby_state()
 
 func _exit_tree() -> void:
 	if is_in_room:
@@ -259,6 +286,13 @@ func create_supabase_room(settings: Dictionary) -> Dictionary:
 	local_user_id = str(auth["user_id"])
 	var code := _generate_code()
 	var pc := clampi(int(settings.get("player_count", GameState.player_count)), 2, 4)
+	var tm_str := str(settings.get("team_mode", GameState.team_mode)) if pc >= 4 else "ffa"
+	var mode_v2 := tm_str if tm_str in ["2v2_cross", "2v2_camp"] else ("2p" if pc == 2 else "4p")
+	var powers_on := bool(settings.get("powers_enabled", GameState.powers_enabled))
+	var rules_preset := str(settings.get("rules_preset", "mawa_full" if powers_on else "classic_pure"))
+	var host_entry := _make_local_player_entry(0)
+	host_entry["is_ready"] = true
+
 	var row := {
 		"code": code,
 		"host_id": local_user_id,
@@ -267,26 +301,59 @@ func create_supabase_room(settings: Dictionary) -> Dictionary:
 		"arena_id": str(settings.get("arena_id", GameState.selected_arena_id)),
 		"walls_override": int(settings.get("walls_override", GameState.salon_walls_override)),
 		"turn_duration": float(settings.get("turn_duration", GameState.salon_turn_duration)),
-		"powers_enabled": bool(settings.get("powers_enabled", GameState.powers_enabled)),
+		"powers_enabled": powers_on,
 		"arena_modifiers_enabled": bool(settings.get("arena_modifiers_enabled", GameState.arena_modifiers_enabled)),
-		"team_mode": str(settings.get("team_mode", GameState.team_mode)) if pc >= 4 else "ffa",
+		"team_mode": tm_str,
 		"rng_seed": 0,
 	}
 
-	var ins := await SupabaseClient.rest_insert("rooms", row)
-	if not bool(ins.get("ok", false)):
-		var err2 := str(ins.get("error", "Impossible de créer le salon sur Supabase."))
-		_set_conn_state(ConnState.ERROR, err2)
-		return {"ok": false, "error": err2}
+	# 1. Primary path: Server-Authoritative v2 RPC (`public.create_authoritative_match`)
+	var rpc_res := await SupabaseClient.rest_rpc("create_authoritative_match", {
+		"p_room_code": code,
+		"p_protocol_version": PROTOCOL_VERSION,
+		"p_mode": mode_v2,
+		"p_rules_preset": rules_preset,
+		"p_theme_id": str(row["arena_id"]),
+		"p_player_count": pc,
+		"p_walls_override": int(row["walls_override"]),
+		"p_turn_duration": float(row["turn_duration"]),
+		"p_powers_enabled": powers_on,
+		"p_arena_modifiers_enabled": bool(row["arena_modifiers_enabled"]),
+		"p_is_private": bool(settings.get("is_private", false)),
+		"p_host_pseudo": str(host_entry["pseudo"]),
+		"p_host_char_index": int(host_entry["char_index"]),
+		"p_host_cosmetics": host_entry["cosmetics"],
+	})
 
-	var host_entry := _make_local_player_entry(0)
-	host_entry["is_ready"] = true
-	var p_ins := await SupabaseClient.rest_upsert("room_players", _roster_entry_to_db(code, host_entry), "room_code,slot_index")
-	if not bool(p_ins.get("ok", false)):
-		await SupabaseClient.rest_delete("rooms", "code=eq.%s" % code)
-		var err3 := str(p_ins.get("error", "Impossible d'inscrire l'hôte dans le salon."))
-		_set_conn_state(ConnState.ERROR, err3)
-		return {"ok": false, "error": err3}
+	if bool(rpc_res.get("ok", false)) and rpc_res.get("data") is Dictionary:
+		var rd: Dictionary = rpc_res["data"]
+		if not bool(rd.get("ok", false)):
+			var r_err := str(rd.get("error", "Création du salon refusée par le serveur."))
+			_set_conn_state(ConnState.ERROR, r_err)
+			return {"ok": false, "code": str(rd.get("code", "")), "error": r_err}
+		active_match_id = str(rd.get("match_id", ""))
+		authoritative_mode = not active_match_id.is_empty()
+		last_authoritative_move_number = 0
+		authoritative_board_state.clear()
+	elif int(rpc_res.get("status", 0)) == 404:
+		# Legacy schema fallback only if Migration 20261228 has not been executed on the DB yet
+		authoritative_mode = false
+		active_match_id = ""
+		var ins := await SupabaseClient.rest_insert("rooms", row)
+		if not bool(ins.get("ok", false)):
+			var err2 := str(ins.get("error", "Impossible de créer le salon sur Supabase."))
+			_set_conn_state(ConnState.ERROR, err2)
+			return {"ok": false, "error": err2}
+		var p_ins := await SupabaseClient.rest_upsert("room_players", _roster_entry_to_db(code, host_entry), "room_code,slot_index")
+		if not bool(p_ins.get("ok", false)):
+			await SupabaseClient.rest_delete("rooms", "code=eq.%s" % code)
+			var err3 := str(p_ins.get("error", "Impossible d'inscrire l'hôte dans le salon."))
+			_set_conn_state(ConnState.ERROR, err3)
+			return {"ok": false, "error": err3}
+	else:
+		var err_rpc := str(rpc_res.get("error", "Impossible de créer le salon autoritaire sur Supabase."))
+		_set_conn_state(ConnState.ERROR, err_rpc)
+		return {"ok": false, "error": err_rpc}
 
 	transport_mode = "supabase"
 	is_in_room = true
@@ -406,6 +473,100 @@ func join_supabase_room(raw_code: String) -> Dictionary:
 		return {"ok": false, "error": err}
 	local_user_id = str(auth["user_id"])
 
+	var me_probe := _make_local_player_entry(0)
+	var j_rpc := await SupabaseClient.rest_rpc("join_authoritative_match", {
+		"p_room_code": code,
+		"p_protocol_version": PROTOCOL_VERSION,
+		"p_pseudo": str(me_probe["pseudo"]),
+		"p_char_index": int(me_probe["char_index"]),
+		"p_cosmetics": me_probe["cosmetics"],
+	})
+
+	if bool(j_rpc.get("ok", false)) and j_rpc.get("data") is Dictionary:
+		var jd: Dictionary = j_rpc["data"]
+		if not bool(jd.get("ok", false)):
+			var j_err := str(jd.get("error", "Jonction refusée par le serveur."))
+			_set_conn_state(ConnState.OFFLINE, j_err)
+			return {"ok": false, "code": str(jd.get("code", "")), "error": j_err}
+
+		var m_row: Dictionary = jd.get("match", {}) if jd.get("match") is Dictionary else {}
+		var assigned_v2 := int(jd.get("seat_index", 0))
+		var pc_v2 := clampi(int(m_row.get("player_count", 4)), 2, 4)
+		var mode_str := str(m_row.get("mode", "4p"))
+		var tm_v2 := mode_str if mode_str in ["2v2_cross", "2v2_camp"] else "ffa"
+		var st_v2 := str(m_row.get("status", "waiting"))
+
+		active_match_id = str(m_row.get("id", ""))
+		authoritative_mode = not active_match_id.is_empty()
+		authoritative_board_state = (m_row.get("board_state", {}) as Dictionary).duplicate(true) if m_row.get("board_state") is Dictionary else {}
+		last_authoritative_move_number = int(m_row.get("move_count", 0))
+
+		transport_mode = "supabase"
+		is_in_room = true
+		is_online_match = (st_v2 == "playing")
+		is_host = (str(m_row.get("host_id", "")) == local_user_id)
+		room_code = code
+		local_slot_index = assigned_v2
+		room_settings = {
+			"player_count": pc_v2,
+			"arena_id": str(m_row.get("theme_id", "ciel_eternel")),
+			"walls_override": int(m_row.get("walls_per_player", 0)),
+			"turn_duration": float(m_row.get("turn_duration", 12.0)),
+			"powers_enabled": bool(m_row.get("powers_enabled", true)),
+			"arena_modifiers_enabled": bool(m_row.get("arena_modifiers_enabled", true)),
+			"rules_preset": str(m_row.get("rules_preset", "mawa_full")),
+			"protocol_version": int(m_row.get("protocol_version", PROTOCOL_VERSION)),
+			"team_mode": tm_v2,
+			"team_mode_2v2": tm_v2 != "ffa",
+			"rng_seed": int(m_row.get("rng_seed", 0)),
+			"game_mode": "salon",
+		}
+		GameState.salon_room_code = code
+
+		var my_v2 := _make_local_player_entry(assigned_v2)
+		my_v2["is_ready"] = true
+		var p_rows_raw: Array = jd.get("players", []) if jd.get("players") is Array else []
+		var norm_p_rows: Array = []
+		for pr_item in p_rows_raw:
+			if pr_item is Dictionary:
+				var pd := (pr_item as Dictionary).duplicate(true)
+				pd["slot_index"] = int(pd.get("seat_index", pd.get("slot_index", 0)))
+				norm_p_rows.append(pd)
+		_rebuild_roster_from_db(norm_p_rows, pc_v2, my_v2)
+
+		pending_replay_actions.clear()
+		action_seq = 0
+		_seen_action_seqs.clear()
+		if st_v2 == "playing" and jd.get("moves") is Array:
+			for mv_v in (jd["moves"] as Array):
+				if mv_v is Dictionary:
+					var mv: Dictionary = mv_v
+					var mnum := int(mv.get("move_number", 0))
+					var pl_d: Dictionary = (mv.get("payload", {}) as Dictionary).duplicate(true) if mv.get("payload") is Dictionary else {}
+					pl_d["seq"] = mnum
+					pl_d["actor_slot"] = int(mv.get("seat_index", pl_d.get("actor_slot", 0)))
+					pl_d["type"] = str(mv.get("move_type", pl_d.get("type", "")))
+					pending_replay_actions.append(pl_d)
+					_seen_action_seqs[mnum] = true
+					action_seq = maxi(action_seq, mnum + 1)
+					last_authoritative_move_number = maxi(last_authoritative_move_number, mnum)
+
+		SupabaseClient.join_channel(get_room_channel_name(code), local_user_id, {
+			"user_id": local_user_id,
+			"slot_index": assigned_v2,
+			"pseudo": my_v2["pseudo"],
+		})
+		_set_conn_state(ConnState.CONNECTED, "Salon %s rejoint" % code)
+		room_joined.emit(code, is_host)
+		room_updated.emit()
+		return {"ok": true, "code": code, "reconnected": (st_v2 == "playing"), "slot_index": assigned_v2}
+	elif int(j_rpc.get("status", 0)) != 404:
+		var fatal_err := str(j_rpc.get("error", "Impossible de rejoindre le salon."))
+		_set_conn_state(ConnState.ERROR, fatal_err)
+		return {"ok": false, "error": fatal_err}
+
+	authoritative_mode = false
+	active_match_id = ""
 	var r_res := await SupabaseClient.rest_select("rooms", "code=eq.%s&select=*" % code.uri_encode())
 	if not bool(r_res.get("ok", false)):
 		_set_conn_state(ConnState.ERROR, str(r_res.get("error", "Erreur serveur.")))
@@ -551,6 +712,8 @@ func leave_room(reason: String = "", emit_signal_flag: bool = true) -> void:
 	var prev_code := room_code
 	var prev_host := is_host
 	var prev_uid := local_user_id
+	var prev_auth_mode := authoritative_mode
+	var prev_match_id := active_match_id
 
 	cancel_ranked_matchmaking()
 	_disconnect_timers.clear()
@@ -561,7 +724,13 @@ func leave_room(reason: String = "", emit_signal_flag: bool = true) -> void:
 		_broadcast_event("player_left", {"slot_index": local_slot_index, "user_id": prev_uid})
 		SupabaseClient.leave_channel(get_room_channel_name(prev_code))
 		if SupabaseClient.is_configured() and SupabaseClient.has_valid_session():
-			if prev_host and not is_online_match:
+			if prev_auth_mode and not prev_match_id.is_empty():
+				SupabaseClient.rest_rpc("update_lobby_seat_or_settings", {
+					"p_match_id": prev_match_id,
+					"p_action": "leave",
+					"p_payload": {},
+				})
+			elif prev_host and not is_online_match:
 				SupabaseClient.rest_delete("rooms", "code=eq.%s" % prev_code.uri_encode())
 			else:
 				SupabaseClient.rest_delete("room_players", "room_code=eq.%s&user_id=eq.%s" % [prev_code.uri_encode(), prev_uid.uri_encode()])
@@ -575,6 +744,10 @@ func leave_room(reason: String = "", emit_signal_flag: bool = true) -> void:
 	is_online_match = false
 	is_host = false
 	room_code = ""
+	active_match_id = ""
+	authoritative_mode = false
+	authoritative_board_state.clear()
+	last_authoritative_move_number = 0
 	local_slot_index = 0
 	lan_host_ip = ""
 	lan_port = 0
@@ -612,7 +785,19 @@ func update_local_identity() -> void:
 
 func _sync_local_slot_update(entry: Dictionary) -> void:
 	if transport_mode == "supabase":
-		SupabaseClient.rest_upsert("room_players", _roster_entry_to_db(room_code, entry), "room_code,slot_index")
+		if authoritative_mode and not active_match_id.is_empty():
+			SupabaseClient.rest_rpc("update_lobby_seat_or_settings", {
+				"p_match_id": active_match_id,
+				"p_action": "update_seat",
+				"p_payload": {
+					"pseudo": entry["pseudo"],
+					"char_index": int(entry["char_index"]),
+					"cosmetics": entry.get("cosmetics", {}),
+					"is_ready": bool(entry.get("is_ready", true)),
+				},
+			})
+		else:
+			SupabaseClient.rest_upsert("room_players", _roster_entry_to_db(room_code, entry), "room_code,slot_index")
 	_broadcast_event("slot_update", {"slot": _strip_internal_slot_fields(entry)})
 	room_updated.emit()
 
@@ -644,15 +829,32 @@ func host_update_room_settings(new_settings: Dictionary) -> void:
 
 	_resize_host_roster(pc)
 	if transport_mode == "supabase":
-		SupabaseClient.rest_update("rooms", "code=eq.%s" % room_code.uri_encode(), {
-			"player_count": pc,
-			"arena_id": room_settings["arena_id"],
-			"walls_override": room_settings["walls_override"],
-			"turn_duration": room_settings["turn_duration"],
-			"powers_enabled": room_settings["powers_enabled"],
-			"arena_modifiers_enabled": room_settings["arena_modifiers_enabled"],
-			"team_mode": str(room_settings.get("team_mode", "ffa")),
-		})
+		if authoritative_mode and not active_match_id.is_empty():
+			var tm_now := str(room_settings.get("team_mode", "ffa"))
+			var mode_now := tm_now if tm_now in ["2v2_cross", "2v2_camp"] else ("2p" if pc == 2 else "4p")
+			SupabaseClient.rest_rpc("update_lobby_seat_or_settings", {
+				"p_match_id": active_match_id,
+				"p_action": "update_settings",
+				"p_payload": {
+					"player_count": pc,
+					"mode": mode_now,
+					"theme_id": room_settings["arena_id"],
+					"walls_override": room_settings["walls_override"],
+					"turn_duration": room_settings["turn_duration"],
+					"powers_enabled": room_settings["powers_enabled"],
+					"arena_modifiers_enabled": room_settings["arena_modifiers_enabled"],
+				},
+			})
+		else:
+			SupabaseClient.rest_update("rooms", "code=eq.%s" % room_code.uri_encode(), {
+				"player_count": pc,
+				"arena_id": room_settings["arena_id"],
+				"walls_override": room_settings["walls_override"],
+				"turn_duration": room_settings["turn_duration"],
+				"powers_enabled": room_settings["powers_enabled"],
+				"arena_modifiers_enabled": room_settings["arena_modifiers_enabled"],
+				"team_mode": str(room_settings.get("team_mode", "ffa")),
+			})
 	_broadcast_roster_snapshot()
 	room_updated.emit()
 
@@ -748,22 +950,36 @@ func host_start_match() -> Dictionary:
 	pending_replay_actions.clear()
 	is_online_match = true
 
-	if transport_mode == "supabase":
-		# Persist final bot & human character assignments in room_players BEFORE setting status='playing'
-		# so DB-synced guests launch with the EXACT identical roster and cosmetics!
-		for i in range(pc):
-			await SupabaseClient.rest_upsert("room_players", _roster_entry_to_db(room_code, roster[i]), "room_code,slot_index")
-		await SupabaseClient.rest_update("rooms", "code=eq.%s" % room_code.uri_encode(), {
-			"status": "playing",
-			"arena_id": resolved_arena,
-			"rng_seed": seed_val,
-			"player_count": pc,
-			"team_mode": str(room_settings.get("team_mode", "ffa")),
-		})
-
 	var clean_roster: Array[Dictionary] = []
 	for i in range(pc):
 		clean_roster.append(_strip_internal_slot_fields(roster[i]))
+
+	if transport_mode == "supabase":
+		if authoritative_mode and not active_match_id.is_empty():
+			var st_rpc := await SupabaseClient.rest_rpc("start_authoritative_match", {
+				"p_match_id": active_match_id,
+				"p_theme_id": resolved_arena,
+				"p_rng_seed": seed_val,
+				"p_roster": clean_roster,
+			})
+			if bool(st_rpc.get("ok", false)) and st_rpc.get("data") is Dictionary:
+				var sd: Dictionary = st_rpc["data"]
+				if not bool(sd.get("ok", false)):
+					is_online_match = false
+					return {"ok": false, "error": str(sd.get("error", "Démarrage refusé par le serveur."))}
+				if sd.get("board_state") is Dictionary:
+					authoritative_board_state = (sd["board_state"] as Dictionary).duplicate(true)
+			last_authoritative_move_number = 0
+		else:
+			for i in range(pc):
+				await SupabaseClient.rest_upsert("room_players", _roster_entry_to_db(room_code, roster[i]), "room_code,slot_index")
+			await SupabaseClient.rest_update("rooms", "code=eq.%s" % room_code.uri_encode(), {
+				"status": "playing",
+				"arena_id": resolved_arena,
+				"rng_seed": seed_val,
+				"player_count": pc,
+				"team_mode": str(room_settings.get("team_mode", "ffa")),
+			})
 
 	apply_roster_to_gamestate(clean_roster, room_settings)
 	_broadcast_event("match_start", {
@@ -830,12 +1046,25 @@ func submit_match_action(raw_action: Dictionary) -> void:
 	if not is_online_match:
 		return
 	var act := sanitize_action_for_network(raw_action)
+	if not act.has("actor_slot"):
+		act["actor_slot"] = local_slot_index
+
+	if transport_mode == "supabase" and authoritative_mode and not active_match_id.is_empty():
+		var next_move_num := last_authoritative_move_number + 1
+		last_authoritative_move_number = next_move_num
+		act["seq"] = next_move_num
+		_seen_action_seqs[next_move_num] = true
+		action_seq = maxi(action_seq, next_move_num + 1)
+		_last_db_action_seq = maxi(_last_db_action_seq, action_seq)
+		action_log.append(act)
+		_broadcast_event("match_action", act)
+		_submit_authoritative_move_async(next_move_num, int(act["actor_slot"]), str(raw_action.get("type", "move")), raw_action.duplicate(true))
+		return
+
 	act["seq"] = action_seq
 	_seen_action_seqs[action_seq] = true
 	action_seq += 1
 	_last_db_action_seq = maxi(_last_db_action_seq, action_seq)
-	if not act.has("actor_slot"):
-		act["actor_slot"] = local_slot_index
 	action_log.append(act)
 
 	_broadcast_event("match_action", act)
@@ -850,6 +1079,33 @@ func submit_match_action(raw_action: Dictionary) -> void:
 			"payload": act,
 		}, "return=minimal")
 
+func _submit_authoritative_move_async(expected_move_num: int, actor_slot: int, move_type: String, full_payload: Dictionary) -> void:
+	if SupabaseClient == null or not SupabaseClient.has_valid_session() or active_match_id.is_empty():
+		return
+	var mid := active_match_id
+	var res := await SupabaseClient.rest_rpc("submit_authoritative_move", {
+		"p_match_id": mid,
+		"p_expected_move_number": expected_move_num,
+		"p_actor_seat": actor_slot,
+		"p_move_type": move_type,
+		"p_payload": full_payload,
+	})
+	if not is_inside_tree() or not is_online_match or active_match_id != mid:
+		return
+	if not bool(res.get("ok", false)) or not (res.get("data") is Dictionary):
+		# Network drop mid-flight (e.g. Wi-Fi <-> 4G switch): trigger immediate server resync!
+		_resync_authoritative_match_now(true)
+		return
+	var d: Dictionary = res["data"]
+	if not bool(d.get("ok", false)):
+		var err_msg := str(d.get("error", "Coup rejeté par le serveur autoritaire."))
+		error_occurred.emit(err_msg)
+		_resync_authoritative_match_now(true)
+		return
+	if d.get("board_state") is Dictionary:
+		authoritative_board_state = (d["board_state"] as Dictionary).duplicate(true)
+	last_authoritative_move_number = maxi(last_authoritative_move_number, int(d.get("move_number", expected_move_num)))
+
 func submit_emote(em_text: String, expr: String) -> void:
 	if not is_online_match:
 		return
@@ -861,7 +1117,8 @@ func submit_emote(em_text: String, expr: String) -> void:
 
 func mark_online_match_finished() -> void:
 	if is_online_match and transport_mode == "supabase" and is_host and not room_code.is_empty():
-		SupabaseClient.rest_update("rooms", "code=eq.%s" % room_code.uri_encode(), {"status": "finished"})
+		if not authoritative_mode:
+			SupabaseClient.rest_update("rooms", "code=eq.%s" % room_code.uri_encode(), {"status": "finished"})
 	sync_profile_to_cloud()
 	is_online_match = false
 
@@ -898,8 +1155,7 @@ func get_match_rng_seed() -> int:
 func sync_profile_to_cloud() -> void:
 	if not SupabaseClient.is_configured() or not SupabaseClient.has_valid_session():
 		return
-	var row := {
-		"id": SupabaseClient.user_id,
+	SupabaseClient.sync_cloud_profile({
 		"pseudo": GameState.get_player_pseudo().left(24),
 		"avatar_index": int(GameState.player_profile.get("avatar_index", 0)),
 		"mawa_coins": GameState.get_mawa_coins(),
@@ -907,8 +1163,7 @@ func sync_profile_to_cloud() -> void:
 		"trophies": int(GameState.ranked_profile.get("trophies", 120)),
 		"equipped_cosmetics": CustomizationCatalog.serialize_loadout(GameState.get_equipped_cosmetics()),
 		"saved_looks": GameState.get_saved_looks(),
-	}
-	SupabaseClient.rest_upsert("profiles", row, "id")
+	})
 
 # ==============================================================================
 # GLOBAL ONLINE RANKED MATCHMAKING (SUPABASE PUBLIC.MATCHMAKING_QUEUE)
@@ -1033,12 +1288,22 @@ func _sync_host_roster_from_db_now() -> void:
 		return
 	var poll_code := room_code
 	var pc := clampi(int(room_settings.get("player_count", 4)), 2, 4)
-	var rp_res := await SupabaseClient.rest_select("room_players", "room_code=eq.%s&order=slot_index.asc&select=*" % poll_code.uri_encode())
+	var rp_res: Dictionary
+	if authoritative_mode and not active_match_id.is_empty():
+		rp_res = await SupabaseClient.rest_select("match_players", "match_id=eq.%s&order=seat_index.asc&select=*" % active_match_id.uri_encode())
+	else:
+		rp_res = await SupabaseClient.rest_select("room_players", "room_code=eq.%s&order=slot_index.asc&select=*" % poll_code.uri_encode())
 	if not is_inside_tree() or not is_in_room or room_code != poll_code:
 		return
 	if not bool(rp_res.get("ok", false)) or not (rp_res.get("data") is Array):
 		return
-	_reconcile_roster_from_db_rows(rp_res["data"] as Array, pc)
+	var rows_norm: Array = []
+	for item in (rp_res["data"] as Array):
+		if item is Dictionary:
+			var d := (item as Dictionary).duplicate(true)
+			d["slot_index"] = int(d.get("seat_index", d.get("slot_index", 0)))
+			rows_norm.append(d)
+	_reconcile_roster_from_db_rows(rows_norm, pc)
 
 func _reconcile_roster_from_db_rows(db_rows: Array, pc: int) -> bool:
 	var changed := false
@@ -1100,39 +1365,81 @@ func _poll_supabase_lobby_state() -> void:
 	# Guests read `rooms` for settings changes & match_start catch-up;
 	# Host already owns `rooms` so skip redundant roundtrip for 2x faster guest detection!
 	if not is_host:
-		var r_res := await SupabaseClient.rest_select("rooms", "code=eq.%s&select=*" % poll_code.uri_encode())
-		if not is_inside_tree() or not is_in_room or room_code != poll_code or is_online_match:
-			_db_sync_busy = false
-			return
-		if not bool(r_res.get("ok", false)) or not (r_res.get("data") is Array):
-			_db_sync_busy = false
-			return
-		var r_arr: Array = r_res["data"]
-		if r_arr.is_empty():
-			_db_sync_busy = false
-			leave_room("L'hôte a fermé le salon.", true)
-			return
-		var room_row: Dictionary = r_arr[0]
-		status = str(room_row.get("status", "waiting"))
-		pc = clampi(int(room_row.get("player_count", 4)), 2, 4)
-		var new_tm := str(room_row.get("team_mode", "ffa"))
-		if int(room_settings.get("player_count", 4)) != pc or str(room_settings.get("team_mode", "ffa")) != new_tm or str(room_settings.get("arena_id", "")) != str(room_row.get("arena_id", "")):
-			changed = true
-		room_settings["player_count"] = pc
-		room_settings["arena_id"] = str(room_row.get("arena_id", room_settings.get("arena_id", "ciel_eternel")))
-		room_settings["walls_override"] = int(room_row.get("walls_override", 0))
-		room_settings["turn_duration"] = float(room_row.get("turn_duration", 12.0))
-		room_settings["powers_enabled"] = bool(room_row.get("powers_enabled", true))
-		room_settings["arena_modifiers_enabled"] = bool(room_row.get("arena_modifiers_enabled", true))
-		room_settings["team_mode"] = new_tm
-		room_settings["team_mode_2v2"] = (new_tm != "ffa") and pc >= 4
-		room_settings["rng_seed"] = int(room_row.get("rng_seed", 0))
+		if authoritative_mode and not active_match_id.is_empty():
+			var m_res := await SupabaseClient.rest_select("matches", "id=eq.%s&select=*" % active_match_id.uri_encode())
+			if not is_inside_tree() or not is_in_room or room_code != poll_code or is_online_match:
+				_db_sync_busy = false
+				return
+			if not bool(m_res.get("ok", false)) or not (m_res.get("data") is Array):
+				_db_sync_busy = false
+				return
+			var m_arr: Array = m_res["data"]
+			if m_arr.is_empty():
+				_db_sync_busy = false
+				leave_room("L'hôte a fermé le salon.", true)
+				return
+			var m_row: Dictionary = m_arr[0]
+			status = str(m_row.get("status", "waiting"))
+			pc = clampi(int(m_row.get("player_count", 4)), 2, 4)
+			var mode_s := str(m_row.get("mode", "4p"))
+			var new_tm_v2 := mode_s if mode_s in ["2v2_cross", "2v2_camp"] else "ffa"
+			if int(room_settings.get("player_count", 4)) != pc or str(room_settings.get("team_mode", "ffa")) != new_tm_v2 or str(room_settings.get("arena_id", "")) != str(m_row.get("theme_id", "")):
+				changed = true
+			room_settings["player_count"] = pc
+			room_settings["arena_id"] = str(m_row.get("theme_id", room_settings.get("arena_id", "ciel_eternel")))
+			room_settings["walls_override"] = int(m_row.get("walls_per_player", 0))
+			room_settings["turn_duration"] = float(m_row.get("turn_duration", 12.0))
+			room_settings["powers_enabled"] = bool(m_row.get("powers_enabled", true))
+			room_settings["arena_modifiers_enabled"] = bool(m_row.get("arena_modifiers_enabled", true))
+			room_settings["team_mode"] = new_tm_v2
+			room_settings["team_mode_2v2"] = (new_tm_v2 != "ffa") and pc >= 4
+			room_settings["rng_seed"] = int(m_row.get("rng_seed", 0))
+			if m_row.get("board_state") is Dictionary:
+				authoritative_board_state = (m_row["board_state"] as Dictionary).duplicate(true)
+		else:
+			var r_res := await SupabaseClient.rest_select("rooms", "code=eq.%s&select=*" % poll_code.uri_encode())
+			if not is_inside_tree() or not is_in_room or room_code != poll_code or is_online_match:
+				_db_sync_busy = false
+				return
+			if not bool(r_res.get("ok", false)) or not (r_res.get("data") is Array):
+				_db_sync_busy = false
+				return
+			var r_arr: Array = r_res["data"]
+			if r_arr.is_empty():
+				_db_sync_busy = false
+				leave_room("L'hôte a fermé le salon.", true)
+				return
+			var room_row: Dictionary = r_arr[0]
+			status = str(room_row.get("status", "waiting"))
+			pc = clampi(int(room_row.get("player_count", 4)), 2, 4)
+			var new_tm := str(room_row.get("team_mode", "ffa"))
+			if int(room_settings.get("player_count", 4)) != pc or str(room_settings.get("team_mode", "ffa")) != new_tm or str(room_settings.get("arena_id", "")) != str(room_row.get("arena_id", "")):
+				changed = true
+			room_settings["player_count"] = pc
+			room_settings["arena_id"] = str(room_row.get("arena_id", room_settings.get("arena_id", "ciel_eternel")))
+			room_settings["walls_override"] = int(room_row.get("walls_override", 0))
+			room_settings["turn_duration"] = float(room_row.get("turn_duration", 12.0))
+			room_settings["powers_enabled"] = bool(room_row.get("powers_enabled", true))
+			room_settings["arena_modifiers_enabled"] = bool(room_row.get("arena_modifiers_enabled", true))
+			room_settings["team_mode"] = new_tm
+			room_settings["team_mode_2v2"] = (new_tm != "ffa") and pc >= 4
+			room_settings["rng_seed"] = int(room_row.get("rng_seed", 0))
 
-	var rp_res := await SupabaseClient.rest_select("room_players", "room_code=eq.%s&order=slot_index.asc&select=*" % poll_code.uri_encode())
+	var rp_res: Dictionary
+	if authoritative_mode and not active_match_id.is_empty():
+		rp_res = await SupabaseClient.rest_select("match_players", "match_id=eq.%s&order=seat_index.asc&select=*" % active_match_id.uri_encode())
+	else:
+		rp_res = await SupabaseClient.rest_select("room_players", "room_code=eq.%s&order=slot_index.asc&select=*" % poll_code.uri_encode())
 	if not is_inside_tree() or not is_in_room or room_code != poll_code or is_online_match:
 		_db_sync_busy = false
 		return
-	var db_rows: Array = rp_res.get("data", []) if (bool(rp_res.get("ok", false)) and rp_res.get("data") is Array) else []
+	var raw_db_rows: Array = rp_res.get("data", []) if (bool(rp_res.get("ok", false)) and rp_res.get("data") is Array) else []
+	var db_rows: Array = []
+	for r_item in raw_db_rows:
+		if r_item is Dictionary:
+			var rd_copy := (r_item as Dictionary).duplicate(true)
+			rd_copy["slot_index"] = int(rd_copy.get("seat_index", rd_copy.get("slot_index", 0)))
+			db_rows.append(rd_copy)
 
 	if _reconcile_roster_from_db_rows(db_rows, pc):
 		changed = true
@@ -1159,6 +1466,9 @@ func _poll_supabase_match_actions() -> void:
 	if _db_sync_busy or transport_mode != "supabase" or not is_in_room or not is_online_match:
 		return
 	if SupabaseClient == null or not SupabaseClient.has_valid_session():
+		return
+	if authoritative_mode and not active_match_id.is_empty():
+		await _resync_authoritative_match_now(false)
 		return
 	_db_sync_busy = true
 	var poll_code := room_code
@@ -1192,6 +1502,50 @@ func _poll_supabase_match_actions() -> void:
 			remote_action_received.emit(act)
 	_db_sync_busy = false
 
+func _resync_authoritative_match_now(force_snapshot_emit: bool = false) -> void:
+	if _db_sync_busy or transport_mode != "supabase" or not is_online_match or active_match_id.is_empty():
+		return
+	if SupabaseClient == null or not SupabaseClient.has_valid_session():
+		return
+	_db_sync_busy = true
+	var mid := active_match_id
+	var res := await SupabaseClient.rest_rpc("get_authoritative_match_resync", {
+		"p_match_id": mid,
+		"p_since_move_number": last_authoritative_move_number,
+	})
+	if not is_inside_tree() or not is_online_match or active_match_id != mid:
+		_db_sync_busy = false
+		return
+	if bool(res.get("ok", false)) and res.get("data") is Dictionary:
+		var d: Dictionary = res["data"]
+		if bool(d.get("ok", false)):
+			var delta_arr: Array = d.get("delta_moves", []) if d.get("delta_moves") is Array else []
+			var delivered_any := false
+			for mv_v in delta_arr:
+				if not (mv_v is Dictionary):
+					continue
+				var mv: Dictionary = mv_v
+				var mnum := int(mv.get("move_number", -1))
+				if mnum <= 0:
+					continue
+				last_authoritative_move_number = maxi(last_authoritative_move_number, mnum)
+				action_seq = maxi(action_seq, mnum + 1)
+				if _seen_action_seqs.has(mnum):
+					continue
+				_seen_action_seqs[mnum] = true
+				var act: Dictionary = (mv.get("payload", {}) as Dictionary).duplicate(true) if mv.get("payload") is Dictionary else {}
+				act["seq"] = mnum
+				act["actor_slot"] = int(mv.get("seat_index", act.get("actor_slot", 0)))
+				act["type"] = str(mv.get("move_type", act.get("type", "")))
+				action_log.append(act)
+				delivered_any = true
+				remote_action_received.emit(act)
+			if d.get("board_state") is Dictionary:
+				authoritative_board_state = (d["board_state"] as Dictionary).duplicate(true)
+				if force_snapshot_emit and not delivered_any:
+					authoritative_state_resynced.emit(authoritative_board_state, int(d.get("current_turn", 0)))
+	_db_sync_busy = false
+
 # ==============================================================================
 # INTERNAL TRANSPORT DISPATCH & EVENT HANDLING
 # ==============================================================================
@@ -1214,6 +1568,7 @@ func _broadcast_roster_snapshot() -> void:
 func _on_supa_rt_connected() -> void:
 	if transport_mode == "supabase" and is_in_room:
 		_set_conn_state(ConnState.CONNECTED, "En ligne (%s)" % room_code)
+		request_immediate_resync()
 
 func _on_supa_rt_disconnected(_reason: String) -> void:
 	if transport_mode == "supabase" and is_in_room:
@@ -1592,6 +1947,6 @@ func _generate_code() -> String:
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
 	var out := ""
-	for _i in range(4):
+	for _i in range(6):
 		out += CHARS[rng.randi() % CHARS.length()]
 	return out

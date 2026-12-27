@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bolpqssgcu86"
-path="res://.godot/imported/bg_olympe_soleil.jpg-433b3580d364ec173379e02970acf551.ctex"
+path.bptc="res://.godot/imported/bg_olympe_soleil.jpg-433b3580d364ec173379e02970acf551.bptc.ctex"
+path.astc="res://.godot/imported/bg_olympe_soleil.jpg-433b3580d364ec173379e02970acf551.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/ui/arenas/bg_olympe_soleil.jpg"
-dest_files=["res://.godot/imported/bg_olympe_soleil.jpg-433b3580d364ec173379e02970acf551.ctex"]
+dest_files=["res://.godot/imported/bg_olympe_soleil.jpg-433b3580d364ec173379e02970acf551.bptc.ctex", "res://.godot/imported/bg_olympe_soleil.jpg-433b3580d364ec173379e02970acf551.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
