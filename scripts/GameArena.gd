@@ -2648,6 +2648,13 @@ func _process(delta: float) -> void:
 		else:
 			camera.position = focus_cam_pos
 		camera.look_at(focus_look, Vector3.UP)
+		if _sky_backdrop_mat != null:
+			var base_uv_s: Vector2 = _active_arena.get("backdrop_uv_scale", Vector2.ONE)
+			var base_uv_o: Vector2 = _active_arena.get("backdrop_uv_offset", Vector2.ZERO)
+			var z_coupled := lerpf(1.0, clampf(_cam_zoom, 0.45, 1.18), 0.85)
+			var pan_uv := Vector2(_cam_pan.x * 0.034, _cam_pan.y * 0.036) * z_coupled
+			_sky_backdrop_mat.set_shader_parameter("uv_scale", base_uv_s * z_coupled)
+			_sky_backdrop_mat.set_shader_parameter("uv_offset", base_uv_o + pan_uv)
 		_cam_transform_dirty = (
 			_cam_focus_timer > 0.0
 			or _cam_shake_time > 0.0
