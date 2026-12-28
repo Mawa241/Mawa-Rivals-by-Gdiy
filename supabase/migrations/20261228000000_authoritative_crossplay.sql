@@ -35,7 +35,7 @@ alter table if exists public.match_actions
       'power_snowball', 'power_pistol', 'power_teleport',
       'emote', 'timeout_move', 'bot_action', 'slot_takeover'
     )
-  );
+  ) not valid;
 
 -- -----------------------------------------------------------------------------
 -- 1. PUBLIC.MAWA_PROFILES — Dedicated MAWA RIVALS Profile & Server-Guarded ELO
@@ -74,6 +74,7 @@ create index if not exists idx_mawa_profiles_elo_desc on public.mawa_profiles (e
 create or replace function mawa_internal.trg_guard_profile_write()
 returns trigger
 language plpgsql
+set search_path = public, mawa_internal
 as $$
 begin
   if tg_op = 'INSERT' then
@@ -323,6 +324,9 @@ create table if not exists mawa_internal.match_stealth_positions (
   primary key (match_id, seat_index)
 );
 
+alter table mawa_internal.match_stealth_positions enable row level security;
+revoke all on table mawa_internal.match_stealth_positions from public, anon, authenticated;
+
 -- =============================================================================
 -- 6. SERVER-AUTHORITATIVE 9x9 GEOMETRY & BFS PATHFINDING ENGINE (PL/pgSQL)
 -- =============================================================================
@@ -338,6 +342,7 @@ create or replace function mawa_internal.is_edge_blocked(
 returns boolean
 language plpgsql
 immutable
+set search_path = public, mawa_internal
 as $$
 declare
   v_dx int := p_bx - p_ax;
@@ -378,6 +383,7 @@ create or replace function mawa_internal.bfs_has_path_9x9(
 returns boolean
 language plpgsql
 immutable
+set search_path = public, mawa_internal
 as $$
 declare
   v_visited boolean[] := array_fill(false, array[81]);
@@ -435,6 +441,7 @@ create or replace function mawa_internal.char_index_to_color(p_idx int)
 returns text
 language sql
 immutable
+set search_path = public, mawa_internal
 as $$
   select (array['bleu', 'rouge', 'vert', 'jaune', 'noir', 'blanc', 'orange', 'rose'])[((coalesce(p_idx, 0) % 8 + 8) % 8) + 1];
 $$;
@@ -1223,7 +1230,7 @@ begin
       if not coalesce((v_other->>'finished')::boolean, false) then
         v_ox := (v_other->>'x')::int;
         v_oy := (v_other->>'y')::int;
-        select hidden_x, hidden_y into v_stealth_rec.hidden_x, v_stealth_rec.hidden_y
+        select * into v_stealth_rec
         from mawa_internal.match_stealth_positions
         where match_id = p_match_id and seat_index = v_i;
         if found then
@@ -1547,6 +1554,11 @@ grant execute on function public.submit_authoritative_move(uuid, integer, intege
 
 revoke execute on function public.get_authoritative_match_resync(uuid, integer) from public, anon;
 grant execute on function public.get_authoritative_match_resync(uuid, integer) to authenticated;
+
+revoke all on all functions in schema mawa_internal from public, anon, authenticated;
+grant usage on schema mawa_internal to authenticated;
+grant execute on function mawa_internal.user_in_match(uuid, uuid) to authenticated;
+grant execute on function mawa_internal.is_match_visible(uuid, uuid) to authenticated;
 
 notify pgrst, 'reload schema';
 

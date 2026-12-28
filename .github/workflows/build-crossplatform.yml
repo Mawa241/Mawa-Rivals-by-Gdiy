@@ -55,6 +55,10 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Setup Android SDK (platform-tools & build-tools for apksigner)
+        if: matrix.preset == 'Android'
+        uses: android-actions/setup-android@v3
+
       - name: Cache Godot ${{ env.GODOT_VERSION }} & Export Templates
         id: cache-godot-templates
         uses: actions/cache@v4
@@ -92,27 +96,38 @@ jobs:
             printf '{\n  "url": "%s",\n  "publishable_key": "%s"\n}\n' "$PUB_URL" "$PUB_KEY" > config/supabase_config.json
           fi
 
-      - name: Generate ephemeral Android debug keystore & editor settings
+      - name: Import project resources
+        run: |
+          mkdir -p "${{ matrix.output_dir }}"
+          "/tmp/godot-bin/Godot_v${GODOT_VERSION}-stable_linux.x86_64" --headless --path . --import
+
+      - name: Configure Android debug keystore & verified SDK paths in Godot EditorSettings
         if: matrix.preset == 'Android'
         run: |
-          SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           JHOME="${JAVA_HOME:-/usr/lib/jvm/temurin-17-jdk-amd64}"
+          if [ ! -d "$SDK_DIR/platform-tools" ] || [ ! -d "$SDK_DIR/build-tools" ]; then
+            sdkmanager --sdk_root="$SDK_DIR" "platform-tools" "build-tools;34.0.0"
+          fi
+          ls -la "$SDK_DIR/platform-tools/adb" "$SDK_DIR/build-tools"
           mkdir -p ~/.config/godot
           keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android \
             -keystore /tmp/debug.keystore -storepass android \
             -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
           for f in ~/.config/godot/editor_settings-4.5.tres ~/.config/godot/editor_settings-4.tres; do
-            printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/debug_keystore = "/tmp/debug.keystore"\nexport/android/debug_keystore_user = "androiddebugkey"\nexport/android/debug_keystore_pass = "android"\nexport/android/java_sdk_path = "%s"\nexport/android/android_sdk_path = "%s"\n' "$JHOME" "$SDK_DIR" > "$f"
+            if [ ! -f "$f" ]; then
+              printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\n' > "$f"
+            fi
+            sed -i '/^export\/android\//d' "$f"
+            printf 'export/android/debug_keystore = "/tmp/debug.keystore"\nexport/android/debug_keystore_user = "androiddebugkey"\nexport/android/debug_keystore_pass = "android"\nexport/android/java_sdk_path = "%s"\nexport/android/android_sdk_path = "%s"\n' "$JHOME" "$SDK_DIR" >> "$f"
           done
 
-      - name: Import project & export ${{ matrix.preset }}
+      - name: Export ${{ matrix.preset }} build
         env:
           GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/debug.keystore
           GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
           GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
         run: |
-          mkdir -p "${{ matrix.output_dir }}"
-          "/tmp/godot-bin/Godot_v${GODOT_VERSION}-stable_linux.x86_64" --headless --path . --import
           "/tmp/godot-bin/Godot_v${GODOT_VERSION}-stable_linux.x86_64" --headless --path . ${{ matrix.export_flag }} "${{ matrix.preset }}" "${{ matrix.output_file }}"
           ls -lh "${{ matrix.output_dir }}"
 
