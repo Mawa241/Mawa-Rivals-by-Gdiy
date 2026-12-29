@@ -6,6 +6,7 @@
 .env
 .env.*
 !.env.example
+.vercel/
 config/supabase_config.json
 *.key
 *.pem

@@ -167,3 +167,51 @@ jobs:
       - name: Deploy HTTPS PWA to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+  deploy-vercel-pwa:
+    name: Deploy Web PWA to Vercel (HTTPS Edge CDN)
+    needs: build-cross-platform
+    if: always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Vercel deployment secrets
+        id: check_vercel
+        env:
+          HAS_TOKEN: ${{ secrets.VERCEL_TOKEN != '' }}
+          HAS_ORG: ${{ secrets.VERCEL_ORG_ID != '' }}
+          HAS_PROJ: ${{ secrets.VERCEL_PROJECT_ID != '' }}
+        run: |
+          if [ "$HAS_TOKEN" = "true" ] && [ "$HAS_ORG" = "true" ] && [ "$HAS_PROJ" = "true" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Vercel deploy skipped until VERCEL_TOKEN, VERCEL_ORG_ID and VERCEL_PROJECT_ID are added in GitHub Actions Secrets."
+          fi
+
+      - name: Download built Web PWA bundle into Vercel Build Output API v3
+        if: steps.check_vercel.outputs.ready == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: mawa-rivals-web-pwa
+          path: .vercel/output/static
+
+      - name: Install pinned Vercel CLI & write Build Output config
+        if: steps.check_vercel.outputs.ready == 'true'
+        run: |
+          cp tools/vercel_output_config.json .vercel/output/config.json
+          npm install --global vercel@69.10.0
+
+      - name: Deploy prebuilt Web PWA to Vercel Production
+        if: steps.check_vercel.outputs.ready == 'true'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          DEPLOY_URL=$(vercel deploy --prebuilt --prod --yes)
+          echo "MAWA RIVALS Web PWA deployed to Vercel: $DEPLOY_URL"
+          echo "### MAWA RIVALS Web PWA (Vercel Production)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- URL : $DEPLOY_URL" >> "$GITHUB_STEP_SUMMARY"

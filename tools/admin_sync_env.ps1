@@ -80,6 +80,13 @@ $cfgObj = [ordered]@{
     url             = $url
     publishable_key = $key
 }
+if ($vars.ContainsKey('MAWA_WEB_URL')) {
+    $webUrl = $vars['MAWA_WEB_URL'].Trim()
+    if ($webUrl.StartsWith('https://')) {
+        if (-not $webUrl.EndsWith('/')) { $webUrl = $webUrl + '/' }
+        $cfgObj['web_url'] = $webUrl
+    }
+}
 $cfgJson = $cfgObj | ConvertTo-Json
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText($outPath, $cfgJson, $utf8NoBom)
