@@ -269,16 +269,87 @@ func _build_ui() -> void:
 	var tr_title := "Trophée Spécial"
 	var tr_sub := "Victoire de l'Arène !" if human_won else "Revanche prête !"
 	var m_res: Dictionary = stats.get("mastery_result", {}) if stats.get("mastery_result") is Dictionary else {}
-	if is_ranked:
-		var delta: int = int(ranked_res.get("delta", 0))
-		var new_t: int = int(ranked_res.get("new_trophies", 120))
-		var new_lg: Dictionary = ranked_res.get("new_league", GameState.get_league_info())
-		tr_title = ("+%d Trophées" % delta) if delta >= 0 else ("%d Trophées" % delta)
-		tr_sub = "Ligue %s • %d" % [str(new_lg.get("name", "Bronze")), new_t]
+	var has_league_season := not ranked_res.is_empty() and ranked_res.has("race_number")
+	if has_league_season:
+		var r_pts: int = int(ranked_res.get("race_points", 0))
+		var r_num_s: int = int(ranked_res.get("race_number", 1))
+		var r_tot_s: int = int(ranked_res.get("races_total", 10))
+		var s_pts: int = int(ranked_res.get("season_points_after_race", r_pts))
+		var p_tgt: int = int(ranked_res.get("promote_pts", 42))
+		var old_lg: Dictionary = ranked_res.get("old_league", GameState.get_league_info())
+		tr_title = "+%d pts Ligue" % r_pts
+		tr_sub = "%s %s • C%d/%d (%d/%d pts)" % [str(old_lg.get("icon", "🏆")), str(old_lg.get("name", "Bronze")), r_num_s, r_tot_s, s_pts, p_tgt]
 	elif not m_res.is_empty():
 		tr_title = "+%d Maîtrise" % int(m_res.get("gained", 60))
 		tr_sub = "%s • %s" % [str(m_res.get("tier_name", "Recrue")), str(m_res.get("title", ""))]
 	cards_row.add_child(_make_reward_card("res://assets/ui/aaa/ico_aaa_laurel_trophy.png", tr_title, tr_sub))
+
+	# 10-Race League Season Banner (Promotion / Relegation / Failed Tour / Live Tour Progress!)
+	if has_league_season:
+		var outcome: String = str(ranked_res.get("season_outcome", "in_progress"))
+		var new_lg2: Dictionary = ranked_res.get("new_league", GameState.get_league_info())
+		var s_pts2: int = int(ranked_res.get("season_points_after_race", 0))
+		var p_tgt2: int = int(ranked_res.get("promote_pts", 42))
+		var stay_tgt2: int = int(ranked_res.get("stay_pts", 0))
+		var r_num2: int = int(ranked_res.get("race_number", 1))
+		var bonus_lbl2: String = str(ranked_res.get("race_bonus_label", ""))
+
+		var l_bg := Color(0.11, 0.08, 0.30, 0.94)
+		var l_border := Color(0.45, 0.68, 1.0, 0.85)
+		var l_col := Color(0.92, 0.96, 1.0)
+		var l_msg := ""
+		match outcome:
+			"promoted":
+				l_bg = Color(0.10, 0.38, 0.22, 0.97)
+				l_border = UITheme.COL_BORDER_GOLD
+				l_col = Color(1.0, 0.94, 0.42)
+				l_msg = "🏆 PROMOTION ! %s Ligue %s débloquée (%d/%d pts) • +%d Coins • +%d XP !" % [
+					str(new_lg2.get("icon", "🏆")), str(new_lg2.get("name", "")),
+					s_pts2, p_tgt2, int(ranked_res.get("season_coins_bonus", 0)), int(ranked_res.get("season_xp_bonus", 0))
+				]
+			"crown_defended":
+				l_bg = Color(0.28, 0.16, 0.06, 0.97)
+				l_border = UITheme.COL_BORDER_GOLD
+				l_col = Color(1.0, 0.92, 0.36)
+				l_msg = "⚡ COURONNE LÉGENDE #%d ! (%d/%d pts) • +%d Coins • +%d XP !" % [
+					int(ranked_res.get("legend_crowns", 1)), s_pts2, p_tgt2,
+					int(ranked_res.get("season_coins_bonus", 0)), int(ranked_res.get("season_xp_bonus", 0))
+				]
+			"relegated":
+				l_bg = Color(0.38, 0.08, 0.12, 0.97)
+				l_border = Color(1.0, 0.34, 0.34)
+				l_col = Color(1.0, 0.82, 0.82)
+				l_msg = "🔻 RELÉGATION en Ligue %s (%d/%d pts maintien) • -%d XP • Compteur remis à 0/10" % [
+					str(new_lg2.get("name", "Bronze")), s_pts2, stay_tgt2, int(ranked_res.get("season_xp_penalty", 0))
+				]
+			"failed_stay":
+				l_bg = Color(0.34, 0.18, 0.08, 0.97)
+				l_border = Color(1.0, 0.64, 0.22)
+				l_col = Color(1.0, 0.90, 0.72)
+				l_msg = "⚠ MONTÉE MANQUÉE (%d/%d pts) • -%d XP • Nouvelle tournée 0/10 !" % [
+					s_pts2, p_tgt2, int(ranked_res.get("season_xp_penalty", 0))
+				]
+			_:
+				var left_r := 10 - r_num2
+				var need_p := maxi(0, p_tgt2 - s_pts2)
+				var stay_str := (" • Maintien : %d pts" % stay_tgt2) if stay_tgt2 > 0 else ""
+				var extra_b := (" • 🌟 %s" % bonus_lbl2) if not bonus_lbl2.is_empty() else ""
+				if need_p == 0:
+					l_bg = Color(0.10, 0.32, 0.22, 0.94)
+					l_border = Color(0.38, 0.96, 0.62)
+					l_msg = "✓ MONTÉE ASSURÉE (%d/%d pts) • %d course(s) restante(s)%s" % [s_pts2, p_tgt2, left_r, extra_b]
+				else:
+					l_msg = "Tournée %d/10 : %d/%d pts (encore %d pts en %d courses)%s%s" % [r_num2, s_pts2, p_tgt2, need_p, left_r, stay_str, extra_b]
+
+		var lp := PanelContainer.new()
+		lp.add_theme_stylebox_override("panel", UITheme.make_panel_style(l_bg, l_border, 12, 2, 12, 6, 4))
+		rv.add_child(lp)
+		var ll := Label.new()
+		ll.text = l_msg
+		ll.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ll.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		UITheme.apply_label_style(ll, 13, l_col, true, 2)
+		lp.add_child(ll)
 
 	# Compact Active Missions Progress Strip (retention loop!)
 	var missions := GameState.get_active_missions()

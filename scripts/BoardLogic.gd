@@ -41,6 +41,10 @@ var wall_placed_turn: Dictionary = {} # wall_tag -> turn_counter
 var turn_counter: int = 0
 var _stagnant_turns: int = 0
 var _best_min_dist: int = 99
+var _bfs_seen: PackedInt32Array = PackedInt32Array()
+var _bfs_dist: PackedInt32Array = PackedInt32Array()
+var _bfs_queue: PackedInt32Array = PackedInt32Array()
+var _bfs_gen: int = 0
 
 const DIRS: Array[Vector2i] = [
 	Vector2i(0, -1), # Up / North
@@ -1014,10 +1018,93 @@ func shortest_path_to_goal(player_id: int) -> Array[Vector2i]:
 	return path
 
 func shortest_distance_to_goal(player_id: int) -> int:
-	var path := shortest_path_to_goal(player_id)
-	if path.is_empty():
+	if player_id < 0 or player_id >= players.size() or bool(players[player_id].get("finished", false)):
 		return -1
-	return path.size() - 1
+	var pl: Dictionary = players[player_id]
+	var start: Vector2i = pl["pos"]
+	if start.x < 0 or start.x >= GRID_SIZE or start.y < 0 or start.y >= GRID_SIZE:
+		return -1
+	var goal_is_y: bool = (pl["goal_axis"] == "y")
+	var goal_val: int = int(pl["goal_val"])
+	if goal_is_y:
+		if start.y == goal_val:
+			return 0
+		if h_walls.is_empty():
+			return absi(start.y - goal_val)
+	else:
+		if start.x == goal_val:
+			return 0
+		if v_walls.is_empty():
+			return absi(start.x - goal_val)
+
+	if _bfs_seen.size() != 81:
+		_bfs_seen.resize(81)
+		_bfs_dist.resize(81)
+		_bfs_queue.resize(81)
+		_bfs_seen.fill(0)
+		_bfs_gen = 0
+	_bfs_gen += 1
+	if _bfs_gen >= 2000000000:
+		_bfs_seen.fill(0)
+		_bfs_gen = 1
+	var gen := _bfs_gen
+	var start_idx := start.y * 9 + start.x
+	_bfs_seen[start_idx] = gen
+	_bfs_dist[start_idx] = 0
+	_bfs_queue[0] = start_idx
+	var head := 0
+	var tail := 1
+	var has_h := not h_walls.is_empty()
+	var has_v := not v_walls.is_empty()
+
+	while head < tail:
+		var idx := _bfs_queue[head]
+		head += 1
+		var cx := idx % 9
+		var cy := int(idx / 9)
+		var nd := _bfs_dist[idx] + 1
+
+		# South (cy + 1)
+		if cy < 8:
+			var nidx := idx + 9
+			if _bfs_seen[nidx] != gen and (not has_h or (not h_walls.has(Vector2i(cx, cy)) and not h_walls.has(Vector2i(cx - 1, cy)))):
+				if goal_is_y and (cy + 1) == goal_val:
+					return nd
+				_bfs_seen[nidx] = gen
+				_bfs_dist[nidx] = nd
+				_bfs_queue[tail] = nidx
+				tail += 1
+		# North (cy - 1)
+		if cy > 0:
+			var nidx := idx - 9
+			if _bfs_seen[nidx] != gen and (not has_h or (not h_walls.has(Vector2i(cx, cy - 1)) and not h_walls.has(Vector2i(cx - 1, cy - 1)))):
+				if goal_is_y and (cy - 1) == goal_val:
+					return nd
+				_bfs_seen[nidx] = gen
+				_bfs_dist[nidx] = nd
+				_bfs_queue[tail] = nidx
+				tail += 1
+		# East (cx + 1)
+		if cx < 8:
+			var nidx := idx + 1
+			if _bfs_seen[nidx] != gen and (not has_v or (not v_walls.has(Vector2i(cx, cy)) and not v_walls.has(Vector2i(cx, cy - 1)))):
+				if (not goal_is_y) and (cx + 1) == goal_val:
+					return nd
+				_bfs_seen[nidx] = gen
+				_bfs_dist[nidx] = nd
+				_bfs_queue[tail] = nidx
+				tail += 1
+		# West (cx - 1)
+		if cx > 0:
+			var nidx := idx - 1
+			if _bfs_seen[nidx] != gen and (not has_v or (not v_walls.has(Vector2i(cx - 1, cy)) and not v_walls.has(Vector2i(cx - 1, cy - 1)))):
+				if (not goal_is_y) and (cx - 1) == goal_val:
+					return nd
+				_bfs_seen[nidx] = gen
+				_bfs_dist[nidx] = nd
+				_bfs_queue[tail] = nidx
+				tail += 1
+	return -1
 
 func compute_banana_slip_target(player_id: int, steps: int = 3) -> Vector2i:
 	var pl := players[player_id]

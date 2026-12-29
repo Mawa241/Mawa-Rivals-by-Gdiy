@@ -410,10 +410,14 @@ const POWER_KEYS: Array[String] = [
 ]
 
 const BOT_DIFFICULTIES: Dictionary = {
-	"detente": {"id": "detente", "label": "Détente", "skill": 0.32, "depth2": false, "wall_mult": 0.55, "trap_mult": 0.60, "color": Color(0.14, 0.84, 0.36)},
-	"rival": {"id": "rival", "label": "Rival", "skill": 0.65, "depth2": false, "wall_mult": 0.88, "trap_mult": 0.85, "color": Color(0.14, 0.78, 1.0)},
-	"stratege": {"id": "stratege", "label": "Stratège", "skill": 0.88, "depth2": true, "wall_mult": 1.08, "trap_mult": 1.00, "color": Color(0.76, 0.30, 1.0)},
-	"legende": {"id": "legende", "label": "Légende", "skill": 1.00, "depth2": true, "wall_mult": 1.25, "trap_mult": 1.15, "color": Color(1.0, 0.72, 0.08)},
+	"auto_league": {"id": "auto_league", "label": "Ligue (Auto)", "skill": 0.78, "depth2": true, "wall_mult": 1.05, "trap_mult": 1.12, "color": Color(1.0, 0.82, 0.22)},
+	"detente": {"id": "detente", "label": "Détente", "skill": 0.44, "depth2": false, "wall_mult": 0.70, "trap_mult": 0.72, "color": Color(0.14, 0.84, 0.36)},
+	"chaos": {"id": "chaos", "label": "Aléatoire", "skill": 0.82, "depth2": true, "wall_mult": 1.12, "trap_mult": 1.24, "color": Color(1.0, 0.48, 0.16)},
+	"champion": {"id": "champion", "label": "Grand Maître", "skill": 0.98, "depth2": true, "wall_mult": 1.35, "trap_mult": 1.42, "color": Color(0.94, 0.28, 0.88)},
+	# Legacy aliases preserved for backward compatibility with existing saved settings
+	"rival": {"id": "rival", "label": "Rival", "skill": 0.65, "depth2": true, "wall_mult": 0.92, "trap_mult": 0.95, "color": Color(0.14, 0.78, 1.0)},
+	"stratege": {"id": "stratege", "label": "Stratège", "skill": 0.88, "depth2": true, "wall_mult": 1.12, "trap_mult": 1.18, "color": Color(0.76, 0.30, 1.0)},
+	"legende": {"id": "legende", "label": "Légende", "skill": 1.00, "depth2": true, "wall_mult": 1.38, "trap_mult": 1.45, "color": Color(1.0, 0.72, 0.08)},
 }
 
 const COLORBLIND_SYMBOLS: Array[String] = ["●", "▲", "◆", "★"]
@@ -1833,12 +1837,19 @@ const COLLECTION_ITEMS: Array[Dictionary] = [
 ]
 
 const DEFAULT_RANKED_PROFILE: Dictionary = {
-	"schemaVersion": 1,
+	"schemaVersion": 2,
 	"trophies": 120,
 	"wins": 0,
 	"matches": 0,
 	"win_streak": 0,
 	"best_streak": 0,
+	"loss_streak": 0,
+	"league_index": 0,
+	"season_races": 0,
+	"season_points": 0,
+	"season_number": 1,
+	"legend_crowns": 0,
+	"season_history": [],
 }
 
 const DEFAULT_EQUIPPED_COSMETICS: Dictionary = {
@@ -1951,7 +1962,7 @@ const DEFAULT_APP_SETTINGS: Dictionary = {
 	"chatter_level": "equilibre",
 	"character_voices": true,
 	"fx_quality": "high",
-	"bot_difficulty": "stratege",
+	"bot_difficulty": "auto_league",
 }
 
 signal dialogue_settings_changed
@@ -1962,7 +1973,7 @@ signal missions_changed
 var game_mode: String = "local" # "local", "ranked", or "salon"
 var team_mode: String = "ffa" # "ffa", "2v2_cross" (4 camps), or "2v2_camp" (2 shared camps / 2 colors)
 var team_mode_2v2: bool = false
-var bot_difficulty: String = "stratege"
+var bot_difficulty: String = "auto_league"
 var arena_modifiers_enabled: bool = true
 var tutorial_match_active: bool = false
 var player_count: int = 4
@@ -2081,7 +2092,16 @@ func _load_profiles() -> void:
 		data["matches"] = _finite_int(raw.get("matches"), 0, 0)
 		data["win_streak"] = _finite_int(raw.get("win_streak"), 0, 0)
 		data["best_streak"] = _finite_int(raw.get("best_streak"), 0, 0)
-	ranked_profile = data
+		data["loss_streak"] = _finite_int(raw.get("loss_streak"), 0, 0)
+		if raw.has("league_index"):
+			data["league_index"] = _finite_int(raw.get("league_index"), 0, 0)
+		data["season_races"] = _finite_int(raw.get("season_races"), 0, 0)
+		data["season_points"] = _finite_int(raw.get("season_points"), 0, 0)
+		data["season_number"] = _finite_int(raw.get("season_number"), 1, 1)
+		data["legend_crowns"] = _finite_int(raw.get("legend_crowns"), 0, 0)
+		if raw.get("season_history") is Array:
+			data["season_history"] = (raw["season_history"] as Array).duplicate(true)
+	ranked_profile = LeagueSeasonSystem.ensure_season_fields(data)
 
 	var pres: Dictionary = await PillowfortStorage.get_value("player_profile", null)
 	var pdata: Dictionary = DEFAULT_PLAYER_PROFILE.duplicate(true)
@@ -2261,7 +2281,15 @@ func save_app_settings() -> void:
 	settings_changed.emit()
 
 func get_bot_difficulty_profile() -> Dictionary:
-	return BOT_DIFFICULTIES.get(bot_difficulty, BOT_DIFFICULTIES["stratege"])
+	if bot_difficulty == "auto_league":
+		return LeagueSeasonSystem.roll_match_table_profile(ranked_profile, "auto_league")
+	return BOT_DIFFICULTIES.get(bot_difficulty, BOT_DIFFICULTIES["auto_league"])
+
+func roll_match_table_profile() -> Dictionary:
+	return LeagueSeasonSystem.roll_match_table_profile(ranked_profile, bot_difficulty)
+
+func get_league_season_snapshot() -> Dictionary:
+	return LeagueSeasonSystem.get_season_snapshot(ranked_profile)
 
 func set_bot_difficulty(diff_id: String) -> void:
 	if BOT_DIFFICULTIES.has(diff_id):
@@ -3037,55 +3065,60 @@ func get_turn_duration() -> float:
 	return TURN_DURATION
 
 func get_league_info(trophies: int = -1) -> Dictionary:
-	var t := trophies if trophies >= 0 else int(ranked_profile.get("trophies", 120))
-	var chosen := LEAGUES[0]
-	for lg in LEAGUES:
-		if t >= int(lg["min"]):
-			chosen = lg
-	return chosen
-
-func record_ranked_result(human_won: bool, human_rank: int, total_players: int = 4) -> Dictionary:
-	var old_trophies: int = int(ranked_profile.get("trophies", 120))
-	var old_league := get_league_info(old_trophies)
-	var n := clampi(total_players, 2, 4)
-
-	ranked_profile["matches"] = int(ranked_profile.get("matches", 0)) + 1
-	var delta := 0
-	if human_won or human_rank == 1:
-		ranked_profile["wins"] = int(ranked_profile.get("wins", 0)) + 1
-		ranked_profile["win_streak"] = int(ranked_profile.get("win_streak", 0)) + 1
-		ranked_profile["best_streak"] = maxi(int(ranked_profile.get("best_streak", 0)), int(ranked_profile["win_streak"]))
-		var streak_bonus := mini(20, (int(ranked_profile["win_streak"]) - 1) * 5)
-		var base_win := 28 if n == 2 else (34 if n == 3 else 40)
-		delta = base_win + streak_bonus
+	LeagueSeasonSystem.ensure_season_fields(ranked_profile)
+	var tier: Dictionary
+	if trophies >= 0:
+		tier = LeagueSeasonSystem.LEAGUE_TIERS[0]
+		for lg in LeagueSeasonSystem.LEAGUE_TIERS:
+			if trophies >= int(lg["min_trophies"]):
+				tier = lg
 	else:
-		ranked_profile["win_streak"] = 0
-		if n == 2:
-			delta = -14
-		elif n == 3:
-			delta = 8 if human_rank == 2 else -14
-		else:
-			if human_rank == 2:
-				delta = 12
-			elif human_rank == 3:
-				delta = -6
-			else:
-				delta = -16
+		tier = LeagueSeasonSystem.get_tier(int(ranked_profile.get("league_index", 0)))
+	var out := tier.duplicate(true)
+	out["min"] = int(tier["min_trophies"])
+	out["next"] = int(tier["next_trophies"])
+	return out
 
-	var new_trophies := maxi(0, old_trophies + delta)
-	ranked_profile["trophies"] = new_trophies
-	var new_league := get_league_info(new_trophies)
+func record_ranked_result(human_won: bool, human_rank: int, total_players: int = 4, abandoned: bool = false, broke_coalition: bool = false) -> Dictionary:
+	var eff_rank := 1 if (human_won and not abandoned) else human_rank
+	var res := LeagueSeasonSystem.apply_race_to_season(
+		ranked_profile,
+		player_profile,
+		eff_rank,
+		total_players,
+		abandoned,
+		broke_coalition
+	)
+	var outcome := str(res.get("season_outcome", "in_progress"))
+	if outcome == "promoted":
+		var nlg: Dictionary = res["new_league"]
+		push_notification(
+			"🏆 PROMOTION : Ligue %s !" % str(nlg["name"]),
+			"Tournée 10/10 réussie (%d/%d pts) ! +%d Coins & +%d XP !" % [int(res["season_points_after_race"]), int(res["promote_pts"]), int(res["season_coins_bonus"]), int(res["season_xp_bonus"])],
+			"open_play"
+		)
+	elif outcome == "crown_defended":
+		push_notification(
+			"⚡ COURONNE LÉGENDE #%d !" % int(res["legend_crowns"]),
+			"Domination totale en Ligue Légende MAWA ! +%d Coins & +%d XP !" % [int(res["season_coins_bonus"]), int(res["season_xp_bonus"])],
+			"open_play"
+		)
+	elif outcome == "relegated":
+		var nlg2: Dictionary = res["new_league"]
+		push_notification(
+			"🔻 RELÉGATION : Ligue %s" % str(nlg2["name"]),
+			"Seuil de maintien manqué (%d/%d pts). -%d XP et nouvelle tournée de 10 courses." % [int(res["season_points_after_race"]), int(res["stay_pts"]), int(res["season_xp_penalty"])],
+			"open_play"
+		)
+	elif outcome == "failed_stay":
+		push_notification(
+			"⚠ Montée manquée — Nouvelle tournée 0/10",
+			"Score final : %d/%d pts. -%d XP & -%d Trophées. Retente ta chance !" % [int(res["season_points_after_race"]), int(res["promote_pts"]), int(res["season_xp_penalty"]), absi(int(res["delta"]))],
+			"open_play"
+		)
 	save_ranked_profile()
-
-	return {
-		"delta": new_trophies - old_trophies,
-		"old_trophies": old_trophies,
-		"new_trophies": new_trophies,
-		"old_league": old_league,
-		"new_league": new_league,
-		"promoted": new_league["name"] != old_league["name"] and new_trophies > old_trophies,
-		"win_streak": int(ranked_profile["win_streak"]),
-	}
+	save_player_profile()
+	return res
 
 func reset_lobby_defaults() -> void:
 	slot_configs.clear()

@@ -1370,10 +1370,12 @@ func _refresh_home() -> void:
 		var is_reg := (SupabaseClient != null and SupabaseClient.is_registered_account and SupabaseClient.has_valid_session())
 		_home_account_dot.visible = is_reg
 
-	var lg := GameState.get_league_info()
-	var trophies := int(GameState.ranked_profile.get("trophies", 120))
+	var snap := GameState.get_league_season_snapshot()
 	if _home_league_lbl != null:
-		_home_league_lbl.text = "%s • %s" % [str(lg["name"]), UITheme.format_number_spaced(trophies)]
+		_home_league_lbl.text = "%s %s • C%d/10 (%d/%d)" % [
+			str(snap["icon"]), str(snap["name"]),
+			int(snap["races_played"]), int(snap["points"]), int(snap["promote_pts"])
+		]
 	if _home_coins_lbl != null:
 		_home_coins_lbl.text = UITheme.format_number_spaced(GameState.get_mawa_coins())
 
@@ -3817,7 +3819,7 @@ func _build_play_mode_modal() -> void:
 	)
 	pc_strip.add_child(_play_mode_camp_btn)
 
-	# AI Difficulty 4-tier selector (Détente / Rival / Stratège / Légende)
+	# AI Difficulty 4-mode selector (Ligue Auto / Détente / Aléatoire / Grand Maître)
 	var diff_strip := HBoxContainer.new()
 	diff_strip.alignment = BoxContainer.ALIGNMENT_CENTER
 	diff_strip.add_theme_constant_override("separation", 8)
@@ -3829,11 +3831,11 @@ func _build_play_mode_modal() -> void:
 	diff_strip.add_child(_play_mode_diff_lbl)
 
 	_play_mode_diff_btns.clear()
-	for did in ["detente", "rival", "stratege", "legende"]:
+	for did in ["auto_league", "detente", "chaos", "champion"]:
 		var dinfo: Dictionary = GameState.BOT_DIFFICULTIES[did]
 		var db := Button.new()
 		db.text = str(dinfo["label"])
-		db.custom_minimum_size = Vector2(114, 34)
+		db.custom_minimum_size = Vector2(124, 34)
 		var did_c: String = did
 		db.pressed.connect(func():
 			AudioManager.play_sfx("click")
@@ -4105,14 +4107,16 @@ func _refresh_play_mode_modal() -> void:
 		else:
 			UITheme.style_button(_play_mode_camp_btn, Color(0.18, 0.11, 0.42), Color(0.28, 0.84, 1.0), 14, 13)
 	var cur_diff: String = GameState.bot_difficulty
+	if not _play_mode_diff_btns.has(cur_diff):
+		cur_diff = "auto_league"
 	for did_raw in _play_mode_diff_btns:
 		var did_s: String = str(did_raw)
 		var db: Button = _play_mode_diff_btns[did_raw]
-		var dinfo: Dictionary = GameState.BOT_DIFFICULTIES.get(did_s, GameState.BOT_DIFFICULTIES["stratege"])
+		var dinfo: Dictionary = GameState.BOT_DIFFICULTIES.get(did_s, GameState.BOT_DIFFICULTIES["auto_league"])
 		var dcol: Color = dinfo["color"]
 		var is_sel_d: bool = (did_s == cur_diff)
-		db.text = Localization.t("diff_" + did_s, str(dinfo["label"]))
-		UITheme.style_button(db, dcol if is_sel_d else Color(0.16, 0.10, 0.40), Color.WHITE if is_sel_d else dcol, 14, 14)
+		db.text = str(dinfo["label"])
+		UITheme.style_button(db, dcol if is_sel_d else Color(0.16, 0.10, 0.40), Color.WHITE if is_sel_d else dcol, 13, 14)
 	if _play_mode_living_btn != null:
 		if GameState.arena_modifiers_enabled:
 			_play_mode_living_btn.text = Localization.t("play_living_on", "⚡ ACTIF (Mécanique d'arène)")
@@ -4208,9 +4212,20 @@ func _update_home_safe_areas() -> void:
 		_home_top_right.offset_bottom = t + 68.0
 
 func _open_play_mode_modal() -> void:
-	var lg := GameState.get_league_info()
-	var tr := int(GameState.ranked_profile.get("trophies", 120))
-	_play_mode_league_lbl.text = "Ton rang actuel : Ligue %s • %d Trophées" % [str(lg["name"]), tr]
+	var snap := GameState.get_league_season_snapshot()
+	var stay_txt := (" • Maintien : %d pts" % int(snap["stay_pts"])) if int(snap["stay_pts"]) > 0 else " • Sans relégation"
+	var st_warn := ""
+	if str(snap["status_tag"]) == "danger_relegation":
+		st_warn = "  ⚠ DANGER RELÉGATION"
+	elif str(snap["status_tag"]) == "promotion_assuree":
+		st_warn = "  ✓ MONTÉE ASSURÉE"
+	elif str(snap["status_tag"]) == "sprint_final":
+		st_warn = "  🔥 SPRINT FINAL"
+	_play_mode_league_lbl.text = "%s Ligue %s • Course %d/10 • %d/%d pts%s%s" % [
+		str(snap["icon"]), str(snap["name"]),
+		int(snap["races_played"]), int(snap["points"]), int(snap["promote_pts"]),
+		stay_txt, st_warn
+	]
 	_refresh_play_mode_modal()
 	_play_mode_modal.visible = true
 

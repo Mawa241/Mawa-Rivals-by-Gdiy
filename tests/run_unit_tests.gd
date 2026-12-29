@@ -28,6 +28,7 @@ func _run_all() -> void:
 	_test_stealth_masking_and_secret_key_guard()
 	_test_responsive_16_9_cross_device_framing()
 	_test_https_universal_invite_links_and_qr()
+	_test_league_season_10_races_and_grandmaster_diplomacy()
 	await _test_true_pause_freezes_timers_and_audio()
 
 	print("----------------------------------------------------------------------")
@@ -224,6 +225,75 @@ func _test_https_universal_invite_links_and_qr() -> void:
 	_assert(lan_uri.begins_with("https://") and "?room=AB12&lan=192.168.1.42:24565" in lan_uri, "LAN invite URL uses browser-safe https:// format")
 	var parsed_lan := QRCodeGenerator.parse_invite_payload(lan_uri)
 	_assert(bool(parsed_lan.get("ok", false)) and str(parsed_lan.get("mode", "")) == "lan" and str(parsed_lan.get("code", "")) == "AB12" and int(parsed_lan.get("lan_port", 0)) == 24565, "HTTPS LAN invite URL parses host, port and room code cleanly")
+
+func _test_league_season_10_races_and_grandmaster_diplomacy() -> void:
+	# 1. 10-race promotion in Bronze (promote_pts = 42): 5 wins (50 pts) + 5 4th places -> PROMOTED to Argent!
+	var rp: Dictionary = {"league_index": 0, "season_races": 0, "season_points": 0, "trophies": 120, "season_number": 1}
+	var pp: Dictionary = {"xp": 500, "mawa_coins": 200}
+	var last_r: Dictionary = {}
+	for i in range(10):
+		last_r = LeagueSeasonSystem.apply_race_to_season(rp, pp, 1 if i < 5 else 4, 4, false, false)
+	_assert(bool(last_r.get("season_completed", false)) and str(last_r.get("season_outcome", "")) == "promoted", "10-race Bronze tour with 50/42 pts triggers PROMOTION to Argent")
+	_assert(int(rp["league_index"]) == 1 and int(rp["season_races"]) == 0 and int(rp["season_points"]) == 0, "Promotion advances league_index to 1 and resets 0/10 counter")
+	_assert(int(pp["mawa_coins"]) > 200 and int(pp["xp"]) > 500, "Promotion awards bonus Coins and XP")
+
+	# 2. Failed promotion (stay_pts = 24, promote_pts = 50 in Argent): 30 pts -> stays in Argent, resets 0/10, loses XP!
+	var xp_before_fail := int(pp["xp"])
+	for i in range(10):
+		last_r = LeagueSeasonSystem.apply_race_to_season(rp, pp, 3, 4, false, false) # 10 * 3 = 30 pts
+	_assert(str(last_r.get("season_outcome", "")) == "failed_stay" and int(rp["league_index"]) == 1, "Argent tour with 30/50 pts fails promotion cleanly without relegation")
+	_assert(int(rp["season_races"]) == 0 and int(rp["season_points"]) == 0 and int(pp["xp"]) < xp_before_fail, "Failed tour resets 0/10 counter and deducts XP penalty")
+
+	# 3. Relegation (< 24 pts in Argent): 10 4th places (0 pts) -> RELEGATED back to Bronze & heavy XP loss!
+	var xp_before_rel := int(pp["xp"])
+	for i in range(10):
+		last_r = LeagueSeasonSystem.apply_race_to_season(rp, pp, 4, 4, false, false)
+	_assert(str(last_r.get("season_outcome", "")) == "relegated" and int(rp["league_index"]) == 0, "Argent tour below 24 pts triggers RELEGATION back to Bronze")
+	_assert(int(pp["xp"]) < xp_before_rel, "Relegation applies XP penalty")
+
+	# 4. Grandmaster Diplomacy: Archetypes, Coalitions, Friendly-Fire Disputes & Depth-3 BotAI!
+	var logic := BoardLogic.new()
+	var slots := _make_slots(4)
+	slots[0]["is_bot"] = false
+	for si in range(1, 4):
+		slots[si]["is_bot"] = true
+	logic.setup_game(slots, 5, true, "ciel_eternel", false, 777, false)
+	var dip := BotDiplomacyDirector.new()
+	var tp := LeagueSeasonSystem.roll_match_table_profile({"league_index": 5, "trophies": 1900, "win_streak": 3}, "auto_league")
+	tp["coalition_chance"] = 1.0
+	dip.setup_match(logic.players, tp, false)
+	_assert(dip.bot_profiles.size() == 3, "BotDiplomacyDirector assigns distinct archetype profiles to all 3 bots")
+	# Move human close to finish -> triggers live Coalition against human!
+	logic.players[0]["pos"] = Vector2i(4, 5)
+	dip.coalition_cooldown_turns = 0
+	dip.on_turn_tick(logic, 1)
+	_assert(dip.coalition_active and dip.coalition_target == 0 and dip.coalition_members.size() == 2, "Bots dynamically form a 2-bot Coalition against the leading human")
+	var drama1 := dip.pop_drama_events()
+	_assert(not drama1.is_empty() and str(drama1[0]["kind"]) == "coalition_formed", "Coalition emits contextual formation banter")
+	# Friendly fire inside coalition triggers live dispute & breakup!
+	var m0 := dip.coalition_members[0]
+	var m1 := dip.coalition_members[1]
+	dip.add_grudge(m0, m1, 2.5, logic.players)
+	_assert(not dip.coalition_active, "Friendly fire inside a coalition breaks the pact immediately")
+	var drama2 := dip.pop_drama_events()
+	_assert(not drama2.is_empty() and str(drama2[0]["kind"]) == "coalition_dispute", "Broken coalition emits hilarious dispute dialogue between bots")
+	# Grandmaster Depth-3 BotAI chooses a valid action with diplomacy active & stays fast for 60 FPS
+	var t0_us := Time.get_ticks_usec()
+	var act: Dictionary = {}
+	for turn_i in range(12):
+		var bid := 1 + (turn_i % 3)
+		act = BotAI.choose_action(logic, bid, "", dip)
+	var avg_ms := float(Time.get_ticks_usec() - t0_us) / 12000.0
+	_assert(str(act.get("type", "")) in ["move", "wall", "power", "retrieve_wall"], "Grandmaster Depth-3 BotAI returns valid action under diplomacy (avg=%.2f ms/turn)" % avg_ms)
+	_assert(avg_ms < 25.0, "Grandmaster Depth-3 BotAI turn latency stays well within 60 FPS budget (%.2f ms < 25 ms)" % avg_ms)
+
+	# 5. ProgressionSecurity V2 League anti-tamper seal catches forged season_points!
+	var sec_p: Dictionary = {"mawa_coins": 500, "xp": 300}
+	var sec_r: Dictionary = {"trophies": 400, "wins": 5, "matches": 8, "league_index": 2, "season_races": 2, "season_points": 20, "legend_crowns": 0}
+	ProgressionSecurity.sign_profile(sec_p, sec_r)
+	sec_r["season_points"] = 999
+	var ver := ProgressionSecurity.verify_and_sanitize(sec_p, sec_r)
+	_assert(bool(ver.get("tampered", false)) and int(sec_r["season_points"]) <= 24, "ProgressionSecurity V2 detects forged season_points and clamps strictly to max legal 24")
 
 func _test_true_pause_freezes_timers_and_audio() -> void:
 	# 1. Static regression guard: GameArena.gd must NEVER call raw get_tree().create_timer() outside _gameplay_timer()

@@ -36,6 +36,8 @@ static var _tactical_wall_icon_tex: Texture2D = null
 
 var _active_arena: Dictionary = {}
 var logic: BoardLogic = BoardLogic.new()
+var diplomacy: BotDiplomacyDirector = BotDiplomacyDirector.new()
+var _match_table_profile: Dictionary = {}
 var current_player_id: int = 0
 var turn_timer: float = GameState.TURN_DURATION
 var last_tick_sec: int = 12
@@ -1702,6 +1704,8 @@ func _start_match() -> void:
 	var is_2v2 := GameState.team_mode_2v2 and slots.size() >= 4
 	var t_mode := GameState.team_mode if slots.size() >= 4 else "ffa"
 	logic.setup_game(slots, walls_per_player, GameState.powers_enabled, aid_active, mods_on, match_seed, is_2v2, t_mode)
+	_match_table_profile = GameState.roll_match_table_profile()
+	diplomacy.setup_match(logic.players, _match_table_profile, is_2v2)
 	_remote_action_queue.clear()
 	_executing_remote = false
 	_update_online_badge()
@@ -2082,6 +2086,20 @@ func _begin_turn(player_id: int) -> void:
 		_active_alliance["turns_left"] = int(_active_alliance.get("turns_left", 0)) - 1
 		if int(_active_alliance["turns_left"]) <= 0:
 			_active_alliance.clear()
+	if not logic.team_mode_2v2 and not GameState.tutorial_match_active:
+		diplomacy.on_turn_tick(logic, current_player_id)
+		_dispatch_diplomacy_drama()
+	if total_turns == 1 and not GameState.tutorial_match_active and not _match_table_profile.is_empty():
+		var snap := GameState.get_league_season_snapshot()
+		var mood_txt := "%s %s" % [str(_match_table_profile.get("mood_icon", "⚖")), str(_match_table_profile.get("mood_label", "Table Équilibrée"))]
+		_show_action_hint(
+			"%s Ligue %s • Course %d/%d (%d/%d pts) • %s" % [
+				str(snap["icon"]), str(snap["name"]),
+				int(snap["races_played"]) + 1, int(snap["races_total"]),
+				int(snap["points"]), int(snap["promote_pts"]), mood_txt
+			],
+			snap["color"]
+		)
 	turn_timer = GameState.get_turn_duration()
 	if timer_bar != null:
 		timer_bar.max_value = turn_timer
@@ -2242,9 +2260,16 @@ func _run_bot_turn() -> void:
 	if not is_inside_tree() or match_over:
 		return
 	var team_dir := _consume_team_directive_for_bot(current_player_id)
-	var decision := BotAI.choose_action(logic, current_player_id, team_dir)
+	var decision := BotAI.choose_action(logic, current_player_id, team_dir, diplomacy)
 	if logic.team_mode_2v2:
 		_maybe_trigger_team_coordination(current_player_id, decision)
+	elif str(decision.get("type", "")) in ["wall", "power"]:
+		var d_tgt: int = int(decision.get("target_rival_id", -1))
+		if d_tgt >= 0 and str(decision.get("archetype", "")) in ["TORMENTOR", "SCHEMER", "CHAOS", "VENGEFUL"]:
+			diplomacy.mark_personality_revealed(current_player_id)
+	if str(decision.get("type", "")) == "wall":
+		diplomacy.record_coalition_wall_placed(current_player_id, int(decision.get("wx", -1)), int(decision.get("wy", -1)))
+		diplomacy.record_target_blocked_by_coalition(current_player_id, int(decision.get("target_rival_id", -1)), int(decision.get("detour", 0)))
 
 	var dtype: String = decision.get("type", "pass")
 	var broadcast_online := (OnlineMultiplayer != null and OnlineMultiplayer.is_online_match and OnlineMultiplayer.is_host and not _executing_remote)
@@ -3591,7 +3616,11 @@ func _trigger_rivalry_exchange(
 		if event_key in ["wall_block", "laser_wall_block", "trap_placed", "turret_placed", "trap_hit_banana", "trap_hit_blackhole", "turret_hit", "dynamite_hit", "swap_used", "ninja_used"]:
 			_last_observable_suspect_id = actor_id
 
-	var hostile_event := event_key in ["wall_block", "laser_wall_block", "trap_hit_banana", "trap_hit_blackhole", "turret_hit", "dynamite_hit", "swap_used"]
+	var hostile_event := event_key in ["wall_block", "laser_wall_block", "trap_hit_banana", "trap_hit_blackhole", "turret_hit", "dynamite_hit", "swap_used", "snowball_hit", "pistol_hit"]
+	if hostile_event and diplomacy != null and target_id >= 0 and actor_id >= 0 and actor_id != target_id:
+		var g_amt := 3.2 if event_key in ["trap_hit_blackhole", "swap_used", "dynamite_hit", "pistol_hit"] else (2.4 if event_key in ["snowball_hit", "turret_hit", "trap_hit_banana"] else 1.5)
+		diplomacy.add_grudge(target_id, actor_id, g_amt, logic.players)
+		_dispatch_diplomacy_drama()
 	var effective_key := event_key
 	if hostile_event and target_id >= 0 and target_id != actor_id:
 		# Check personal revenge memory first: did target recently block/trap actor within last 7 turns?
@@ -3952,6 +3981,9 @@ func _execute_wall_placement(player_id: int, wx: int, wy: int, horizontal: bool)
 			worst_delta = delta
 			blocked_id = oid
 	if blocked_id >= 0:
+		diplomacy.add_grudge(blocked_id, player_id, clampf(float(worst_delta) * 0.9, 1.2, 4.5), logic.players)
+		diplomacy.record_target_blocked_by_coalition(player_id, blocked_id, worst_delta)
+		_dispatch_diplomacy_drama()
 		if player_id == 0 and worst_delta >= 2:
 			_track_human_mission("wall_block_detour", 1)
 		_trigger_rivalry_exchange("wall_block", player_id, blocked_id, "smug", "angry", true, {"detour": worst_delta})
@@ -5104,8 +5136,14 @@ func _trigger_match_end() -> void:
 	var winner_cosmetics: Dictionary = pl.get("cosmetics", GameState.get_cosmetics_for_slot_index(winner_id))
 
 	var ranked_res: Dictionary = {}
-	if GameState.game_mode == "ranked":
-		ranked_res = GameState.record_ranked_result(human_won, human_rank, total_p)
+	var counts_for_league := (
+		not is_all_bots
+		and not GameState.tutorial_match_active
+		and (GameState.game_mode in ["ranked", "local", "solo"])
+	)
+	if counts_for_league:
+		var broke_coal := diplomacy.human_was_coalition_target and (human_won or diplomacy.human_broke_coalition)
+		ranked_res = GameState.record_ranked_result(human_won, human_rank, total_p, false, broke_coal)
 
 	var key_msg := last_key_moment
 	if key_msg.is_empty():
@@ -7010,8 +7048,18 @@ func _update_hud() -> void:
 				if fr_turns > 0:
 					player_status_labels[i].text = "❄️ Gelé"
 					player_status_labels[i].add_theme_color_override("font_color", Color(0.50, 0.94, 1.0))
+				elif st_turns > 0:
+					player_status_labels[i].text = "💨 (%d)" % st_turns
+					player_status_labels[i].add_theme_color_override("font_color", Color(0.80, 0.68, 0.98))
+				elif bool(pl.get("is_bot", false)) and diplomacy != null and diplomacy.is_in_coalition(i):
+					player_status_labels[i].text = "🤝 PACTE"
+					player_status_labels[i].add_theme_color_override("font_color", Color(1.0, 0.42, 0.78))
+				elif bool(pl.get("is_bot", false)) and diplomacy != null and bool(diplomacy.get_bot_profile(i).get("revealed", false)):
+					var bp := diplomacy.get_bot_profile(i)
+					player_status_labels[i].text = "%s %s" % [str(bp.get("icon", "")), str(bp.get("label", ""))]
+					player_status_labels[i].add_theme_color_override("font_color", bp.get("color", Color(0.85, 0.88, 1.0)))
 				else:
-					player_status_labels[i].text = ("💨 (%d)" % st_turns) if st_turns > 0 else ""
+					player_status_labels[i].text = ""
 					player_status_labels[i].add_theme_color_override("font_color", Color(0.80, 0.68, 0.98))
 
 				var dist := logic.shortest_distance_to_goal(i)
@@ -8053,8 +8101,17 @@ func _build_pause_menu() -> void:
 	abandon_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		ReplayRecorder.discard_recording(false)
-		if OnlineMultiplayer != null and OnlineMultiplayer.is_in_room:
+		var is_online_m := (OnlineMultiplayer != null and OnlineMultiplayer.is_in_room)
+		if is_online_m:
 			OnlineMultiplayer.leave_room("Abandon")
+		elif not match_over and not GameState.tutorial_match_active and (GameState.game_mode in ["ranked", "local", "solo"]):
+			var has_hum := false
+			for pl_a in logic.players:
+				if not bool(pl_a.get("is_bot", true)):
+					has_hum = true
+					break
+			if has_hum:
+				GameState.record_ranked_result(false, logic.players.size(), logic.players.size(), true, false)
 		_set_match_paused(false)
 		Engine.time_scale = 1.0
 		SceneTransition.transition_to("res://scenes/MainMenu.tscn")
@@ -8085,6 +8142,51 @@ func _build_pause_menu() -> void:
 	UITheme.style_purple_button(cancel_btn, 22, 26)
 	cancel_btn.pressed.connect(_close_pause_and_resume)
 	q_outer.add_child(cancel_btn)
+
+func _dispatch_diplomacy_drama() -> void:
+	if diplomacy == null or dialogue_director == null or logic == null or logic.players.is_empty():
+		return
+	var evs := diplomacy.pop_drama_events()
+	if evs.is_empty():
+		return
+	for ev in evs:
+		var kind := str(ev.get("kind", ""))
+		var a_id: int = int(ev.get("actor_id", -1))
+		var p_id: int = int(ev.get("partner_id", -1))
+		var t_id: int = int(ev.get("target_id", -1))
+		var l1 := str(ev.get("line1", ""))
+		var l2 := str(ev.get("line2", ""))
+		var a_name := str(logic.players[a_id].get("name", "Bot")) if (a_id >= 0 and a_id < logic.players.size()) else "Bot"
+		var p_name := str(logic.players[p_id].get("name", "Bot")) if (p_id >= 0 and p_id < logic.players.size()) else "Bot"
+		var t_name := str(logic.players[t_id].get("name", "Leader")) if (t_id >= 0 and t_id < logic.players.size()) else "Leader"
+		match kind:
+			"coalition_formed":
+				AudioManager.play_team_order()
+				_show_action_hint("🤝 COALITION ! %s & %s s'allient contre %s !" % [a_name, p_name, t_name], Color(1.0, 0.36, 0.72))
+				if a_id >= 0:
+					dialogue_director.propose_direct_line(a_id, l1, "smug", "Pacte", Color(0.94, 0.36, 0.96), DialogueDirector.Priority.P1_CRITICAL, logic.players, true)
+				if p_id >= 0:
+					dialogue_director.propose_direct_line(p_id, l2, "happy", "Allié", Color(1.0, 0.56, 0.24), DialogueDirector.Priority.P1_CRITICAL, logic.players, true)
+			"coalition_dispute":
+				AudioManager.play_sfx("panic", 0.06, 0.65)
+				_show_action_hint("💥 DISPUTE ! L'alliance entre %s & %s explose !" % [a_name, p_name], Color(1.0, 0.54, 0.18))
+				if a_id >= 0:
+					dialogue_director.propose_direct_line(a_id, l1, "angry", "Dispute", Color(1.0, 0.32, 0.24), DialogueDirector.Priority.P1_CRITICAL, logic.players, true)
+				if p_id >= 0:
+					dialogue_director.propose_direct_line(p_id, l2, "angry", "Clash", Color(1.0, 0.64, 0.18), DialogueDirector.Priority.P1_CRITICAL, logic.players, true)
+			"coalition_betrayal":
+				AudioManager.play_sfx("swap", 0.06, 0.72)
+				_show_action_hint("🗡 TRAHISON ! %s poignarde %s dans le dos !" % [a_name, p_name], Color(0.96, 0.26, 0.64))
+				if a_id >= 0:
+					dialogue_director.propose_direct_line(a_id, l1, "smug", "Trahison", Color(0.96, 0.28, 0.84), DialogueDirector.Priority.P1_CRITICAL, logic.players, true)
+				if p_id >= 0:
+					dialogue_director.propose_direct_line(p_id, l2, "angry", "Rage", Color(1.0, 0.24, 0.24), DialogueDirector.Priority.P1_CRITICAL, logic.players, true)
+			"refused_alliance":
+				if a_id >= 0:
+					dialogue_director.propose_direct_line(a_id, l1, "surprised", "Appel", Color(1.0, 0.76, 0.26), DialogueDirector.Priority.P2_IMPORTANT, logic.players, true)
+				if p_id >= 0:
+					dialogue_director.propose_direct_line(p_id, l2, "angry", "Refus", Color(1.0, 0.34, 0.28), DialogueDirector.Priority.P2_IMPORTANT, logic.players, true)
+	_update_hud()
 
 func _is_online_live_match() -> bool:
 	return OnlineMultiplayer != null and OnlineMultiplayer.is_online_match
