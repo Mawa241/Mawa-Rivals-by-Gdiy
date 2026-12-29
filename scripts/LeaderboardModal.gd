@@ -175,21 +175,23 @@ func open_modal() -> void:
 	_fetch_and_render()
 
 func _update_league_header() -> void:
+	var snap := GameState.get_league_season_snapshot()
 	var trophies := int(GameState.ranked_profile.get("trophies", 120))
-	var lg := GameState.get_league_info(trophies)
 	var wins := int(GameState.ranked_profile.get("wins", 0))
-	_league_title_lbl.text = "Ligue %s  •  %s Trophées  •  %d Victoires" % [
-		str(lg["name"]), UITheme.format_number_spaced(trophies), wins
+	_league_title_lbl.text = "%s %s  •  %s Trophées  •  %d Victoires" % [
+		str(snap["icon"]), str(snap["display_name"]), UITheme.format_number_spaced(trophies), wins
 	]
-	var next_t := int(lg.get("max_t", trophies + 200))
-	var min_t := int(lg.get("min_t", 0))
-	if next_t > min_t and trophies < next_t:
-		var pct := clampf(float(trophies - min_t) / float(next_t - min_t), 0.0, 1.0)
-		_league_bar.value = pct * 100.0
-		_league_prog_lbl.text = "Plus que %d trophées pour la ligue suivante !" % (next_t - trophies)
+	var pts := int(snap["points"])
+	var promo := maxi(1, int(snap["promote_pts"]))
+	_league_bar.value = clampf(float(pts) / float(promo) * 100.0, 0.0, 100.0)
+	if pts >= promo:
+		_league_prog_lbl.text = "✓ Montée assurée (%d/%d pts • Course %d/10) — Super-Saut à %d pts !" % [
+			pts, promo, int(snap["races_played"]), int(snap["super_jump_pts"])
+		]
 	else:
-		_league_bar.value = 100.0
-		_league_prog_lbl.text = "Sommet de la saison atteint — Défends ta couronne !"
+		_league_prog_lbl.text = "Tournée %d/10 : %d/%d pts (encore %d pts pour monter)" % [
+			int(snap["races_played"]), pts, promo, promo - pts
+		]
 
 func _fetch_and_render() -> void:
 	if _busy:

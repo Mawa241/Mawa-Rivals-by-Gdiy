@@ -153,6 +153,7 @@ var _mm_status_lbl: Label
 var _notifications_modal: Control
 var _notif_list_box: VBoxContainer
 var _missions_rewards_modal: MissionRewardsModal
+var _ascent_career_modal: AscentCareerModal
 var _local_party_modal: LocalPartySetupModal
 var _history_modal: Control
 var _history_list_box: VBoxContainer
@@ -277,6 +278,17 @@ func _build_ui() -> void:
 			_daily_spin_modal.open_modal()
 	)
 	add_child(_missions_rewards_modal)
+
+	_ascent_career_modal = AscentCareerModal.new()
+	_ascent_career_modal.career_updated.connect(func(msg: String):
+		_refresh_all_views()
+		if not msg.is_empty():
+			_show_toast(msg)
+	)
+	_ascent_career_modal.play_requested.connect(func():
+		_open_play_mode_modal()
+	)
+	add_child(_ascent_career_modal)
 
 	_local_party_modal = LocalPartySetupModal.new()
 	_local_party_modal.local_party_launch_requested.connect(func(title_banner: String):
@@ -669,7 +681,9 @@ func _build_home_view() -> Control:
 		168,
 		func():
 			AudioManager.play_sfx("click")
-			if _leaderboard_modal != null:
+			if _ascent_career_modal != null:
+				_ascent_career_modal.open_modal()
+			elif _leaderboard_modal != null:
 				_leaderboard_modal.open_modal()
 	)
 	_home_league_lbl = tr_pill["label"]
@@ -1373,7 +1387,7 @@ func _refresh_home() -> void:
 	var snap := GameState.get_league_season_snapshot()
 	if _home_league_lbl != null:
 		_home_league_lbl.text = "%s %s • C%d/10 (%d/%d)" % [
-			str(snap["icon"]), str(snap["name"]),
+			str(snap["icon"]), str(snap["display_name"]),
 			int(snap["races_played"]), int(snap["points"]), int(snap["promote_pts"])
 		]
 	if _home_coins_lbl != null:
@@ -4029,10 +4043,27 @@ func _build_play_mode_modal() -> void:
 	)
 	mv.add_child(_play_mode_bots_btn)
 
+	var lg_row := HBoxContainer.new()
+	lg_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	lg_row.add_theme_constant_override("separation", 10)
+	mv.add_child(lg_row)
+
 	_play_mode_league_lbl = Label.new()
 	_play_mode_league_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UITheme.apply_label_style(_play_mode_league_lbl, 16, Color(1.0, 0.90, 0.45), true, 2)
-	mv.add_child(_play_mode_league_lbl)
+	UITheme.apply_label_style(_play_mode_league_lbl, 15, Color(1.0, 0.90, 0.45), true, 2)
+	lg_row.add_child(_play_mode_league_lbl)
+
+	var ascent_btn := Button.new()
+	ascent_btn.text = "🏆 MON ASCENSION"
+	ascent_btn.custom_minimum_size = Vector2(164, 34)
+	UITheme.style_gold_button(ascent_btn, 12, 12)
+	ascent_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		_play_mode_modal.visible = false
+		if _ascent_career_modal != null:
+			_ascent_career_modal.open_modal()
+	)
+	lg_row.add_child(ascent_btn)
 
 	var modal_foot := HBoxContainer.new()
 	modal_foot.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -4213,18 +4244,25 @@ func _update_home_safe_areas() -> void:
 
 func _open_play_mode_modal() -> void:
 	var snap := GameState.get_league_season_snapshot()
-	var stay_txt := (" • Maintien : %d pts" % int(snap["stay_pts"])) if int(snap["stay_pts"]) > 0 else " • Sans relégation"
+	var stay_txt := (" • Maintien %d" % int(snap["stay_pts"])) if int(snap["stay_pts"]) > 0 else " • Sans relég."
 	var st_warn := ""
-	if str(snap["status_tag"]) == "danger_relegation":
-		st_warn = "  ⚠ DANGER RELÉGATION"
+	if bool(snap.get("is_boss_next_race", false)):
+		st_warn = "  ⚔️ BOSS C10 !"
+	elif str(snap["status_tag"]) == "blitz_assure":
+		st_warn = "  ⚡ BLITZ +3 !"
+	elif str(snap["status_tag"]) == "super_saut_assure":
+		st_warn = "  ⭐ SUPER-SAUT +2 !"
 	elif str(snap["status_tag"]) == "promotion_assuree":
 		st_warn = "  ✓ MONTÉE ASSURÉE"
+	elif str(snap["status_tag"]) == "danger_relegation":
+		st_warn = "  ⚠ DANGER RELÉGATION"
 	elif str(snap["status_tag"]) == "sprint_final":
 		st_warn = "  🔥 SPRINT FINAL"
-	_play_mode_league_lbl.text = "%s Ligue %s • Course %d/10 • %d/%d pts%s%s" % [
-		str(snap["icon"]), str(snap["name"]),
+	var sh_txt := " • 🛡" if bool(snap.get("arrival_shield", false)) else ""
+	_play_mode_league_lbl.text = "%s %s • C%d/10 • %d/%d pts%s%s%s" % [
+		str(snap["icon"]), str(snap["display_name"]),
 		int(snap["races_played"]), int(snap["points"]), int(snap["promote_pts"]),
-		stay_txt, st_warn
+		stay_txt, sh_txt, st_warn
 	]
 	_refresh_play_mode_modal()
 	_play_mode_modal.visible = true

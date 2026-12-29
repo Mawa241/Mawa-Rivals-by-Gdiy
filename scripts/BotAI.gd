@@ -316,6 +316,25 @@ static func _find_best_wall_for_target(
 		elif target_dist == 3 and detour >= 2:
 			gain += 1.65
 
+		# Obsidienne+ ADAPTIVE PLAYER HABIT COUNTERING: clamp center rushers & favored flank!
+		if diplomacy != null and diplomacy.allow_habit_counter and detour > 0 and not bool(logic.players[target_id].get("is_bot", true)):
+			var ph: Dictionary = diplomacy.player_habits
+			if float(ph.get("center_rush", 0.45)) >= 0.58 and wx >= 2 and wx <= 5:
+				gain += 0.95
+			var rf := float(ph.get("right_flank_bias", 0.50))
+			if rf >= 0.62 and wx >= 4:
+				gain += 0.85
+			elif rf <= 0.38 and wx <= 3:
+				gain += 0.85
+
+		# Grand Maître+ POWER-IN-HAND ANTICIPATION: don't hand a classic wall directly to a human holding Hammer!
+		if diplomacy != null and diplomacy.allow_power_anticipation and not is_laser and detour > 0:
+			var t_powers: Array = logic.players[target_id].get("powers", [])
+			if "hammer" in t_powers:
+				var tpos: Vector2i = logic.players[target_id]["pos"]
+				if absi(wx - tpos.x) <= 1 and absi(wy - tpos.y) <= 1:
+					gain -= 1.35
+
 		# Trap / Gift-Trap / Turret / Magma Funneling Synergy! (only reconstruct path if hazards exist on board!)
 		if use_depth2 and detour > 0 and (not logic.traps.is_empty() or not logic.turrets.is_empty() or (logic.arena_modifiers_enabled and not logic.arena_specials.is_empty())):
 			var new_target_path := logic.shortest_path_to_goal(target_id)
@@ -433,10 +452,13 @@ static func _pick_best_trap_tile(
 		return {"tile": best_tile, "gift_bait": false} if best_tile != Vector2i(-1, -1) else {}
 
 	# Hidden Traps (Banana / Black Hole / Hole): Plant DIRECTLY UNDER GIFT CRATES or target's choke!
+	var habit_gift_bonus := 0.0
+	if diplomacy != null and diplomacy.allow_habit_counter and float(diplomacy.player_habits.get("gift_greed", 0.45)) >= 0.58:
+		habit_gift_bonus = 3.8
 	for gpos in logic.gifts:
 		if not logic.can_place_trap_at(gpos, bot_id, true):
 			continue
-		var sc := 2.6
+		var sc := 2.6 + habit_gift_bonus
 		if gpos in target_path:
 			var idx := target_path.find(gpos)
 			if idx >= 1 and idx <= 5:
@@ -540,7 +562,7 @@ static func choose_action(
 	var wall_mult: float = float(diff.get("wall_mult", 1.08))
 	var trap_mult: float = float(diff.get("trap_mult", 1.15))
 
-	var arch_def: Dictionary = diplomacy.get_archetype_def(bot_id) if diplomacy != null else BotDiplomacyDirector.ARCHETYPES["PREDATOR"]
+	var arch_def: Dictionary = diplomacy.get_effective_archetype_traits(bot_id) if diplomacy != null else BotDiplomacyDirector.ARCHETYPES["PREDATOR"]
 	var arch_id: String = str(arch_def.get("id", "PREDATOR"))
 	var cruelty: float = float(arch_def.get("cruelty", 0.65))
 	var wall_bias: float = float(arch_def.get("wall_bias", 1.0))
@@ -693,7 +715,8 @@ static func choose_action(
 							if str(pw) in ["pistol", "snowball", "swap"]:
 								rival_has_weapon = true
 								break
-				if near_turrets or (rival_has_weapon and my_dist <= 5) or my_dist <= 4 or arch_id == "SPRINTER" or team_role == "runner" or randf() < (0.68 if use_depth2 else 0.45):
+				var habit_stealth := (diplomacy != null and diplomacy.allow_habit_counter and float(diplomacy.player_habits.get("weapon_aggr", 0.40)) >= 0.52 and rival_has_weapon)
+				if near_turrets or habit_stealth or (rival_has_weapon and my_dist <= 5) or my_dist <= 4 or arch_id == "SPRINTER" or team_role == "runner" or randf() < (0.68 if use_depth2 else 0.45):
 					return {"type": "power", "power_index": p_idx, "power_id": "ninja", "team_intent": "stealth_flank" if ally_active else "", "archetype": arch_id}
 
 			elif (pid == "banana" or pid == "blackhole" or pid == "hole" or pid == "turret") and (target_dist <= 6 or in_coalition or arch_id in ["TORMENTOR", "SCHEMER", "VENGEFUL"] or team_role in ["blocker", "support"] or randf() < trap_ch):

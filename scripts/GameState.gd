@@ -2291,6 +2291,26 @@ func roll_match_table_profile() -> Dictionary:
 func get_league_season_snapshot() -> Dictionary:
 	return LeagueSeasonSystem.get_season_snapshot(ranked_profile)
 
+func lock_promotion_early() -> Dictionary:
+	var res := LeagueSeasonSystem.lock_promotion_early(ranked_profile, player_profile)
+	if bool(res.get("ok", false)):
+		push_notification(
+			"🏆 MONTÉE VALIDÉE : %s !" % str(res.get("new_display", "")),
+			"Montée sécurisée en avance ! +%d Coins & +%d XP !" % [int(res.get("coins_bonus", 0)), int(res.get("xp_bonus", 0))],
+			"open_play"
+		)
+		save_ranked_profile()
+		save_player_profile()
+		profile_loaded.emit()
+	return res
+
+func update_player_match_habits(metrics: Dictionary) -> void:
+	LeagueSeasonSystem.update_player_habits(ranked_profile, metrics)
+	save_ranked_profile()
+
+func record_season_grudge(bot_char_id: String, delta: float) -> void:
+	LeagueSeasonSystem.record_season_grudge(ranked_profile, bot_char_id, delta)
+
 func set_bot_difficulty(diff_id: String) -> void:
 	if BOT_DIFFICULTIES.has(diff_id):
 		bot_difficulty = diff_id
@@ -3066,20 +3086,40 @@ func get_turn_duration() -> float:
 
 func get_league_info(trophies: int = -1) -> Dictionary:
 	LeagueSeasonSystem.ensure_season_fields(ranked_profile)
-	var tier: Dictionary
+	var out: Dictionary
 	if trophies >= 0:
-		tier = LeagueSeasonSystem.LEAGUE_TIERS[0]
+		var tier: Dictionary = LeagueSeasonSystem.LEAGUE_TIERS[0]
 		for lg in LeagueSeasonSystem.LEAGUE_TIERS:
 			if trophies >= int(lg["min_trophies"]):
 				tier = lg
+		out = tier.duplicate(true)
+		out["display_name"] = str(tier["name"])
+		out["division"] = 10
+		out["ascension_star"] = 0
+		out["global_step"] = int(tier["index"]) * LeagueSeasonSystem.DIVISIONS_PER_TIER
 	else:
-		tier = LeagueSeasonSystem.get_tier(int(ranked_profile.get("league_index", 0)))
-	var out := tier.duplicate(true)
-	out["min"] = int(tier["min_trophies"])
-	out["next"] = int(tier["next_trophies"])
+		var step := int(ranked_profile.get("global_step", 0))
+		var info := LeagueSeasonSystem.describe_step(step)
+		var tier: Dictionary = info["tier"]
+		out = tier.duplicate(true)
+		out["display_name"] = str(info["display_name"])
+		out["short_name"] = str(info["short_name"])
+		out["division"] = int(info["division"])
+		out["ascension_star"] = int(info["ascension_star"])
+		out["global_step"] = step
+	out["min"] = int(out.get("min_trophies", 0))
+	out["next"] = int(out.get("next_trophies", 99999))
 	return out
 
-func record_ranked_result(human_won: bool, human_rank: int, total_players: int = 4, abandoned: bool = false, broke_coalition: bool = false) -> Dictionary:
+func record_ranked_result(
+	human_won: bool,
+	human_rank: int,
+	total_players: int = 4,
+	abandoned: bool = false,
+	broke_coalition: bool = false,
+	defeated_boss: bool = false,
+	nemesis_rank: int = -1
+) -> Dictionary:
 	var eff_rank := 1 if (human_won and not abandoned) else human_rank
 	var res := LeagueSeasonSystem.apply_race_to_season(
 		ranked_profile,
@@ -3087,33 +3127,59 @@ func record_ranked_result(human_won: bool, human_rank: int, total_players: int =
 		eff_rank,
 		total_players,
 		abandoned,
-		broke_coalition
+		broke_coalition,
+		defeated_boss,
+		nemesis_rank
 	)
 	var outcome := str(res.get("season_outcome", "in_progress"))
-	if outcome == "promoted":
-		var nlg: Dictionary = res["new_league"]
+	var nlg: Dictionary = res.get("new_league", {})
+	var ndisp := str(nlg.get("display_name", nlg.get("name", "Bronze")))
+	if outcome == "blitz_promoted":
 		push_notification(
-			"🏆 PROMOTION : Ligue %s !" % str(nlg["name"]),
+			"⚡ BLITZ +%d DIVISIONS : %s !" % [int(res.get("steps_jumped", 3)), ndisp],
+			"Tournée légendaire (%d pts) ! +%d Coins & +%d XP !" % [int(res["season_points_after_race"]), int(res["season_coins_bonus"]), int(res["season_xp_bonus"])],
+			"open_play"
+		)
+	elif outcome == "super_promoted":
+		push_notification(
+			"⭐ SUPER-SAUT +%d DIVISIONS : %s !" % [int(res.get("steps_jumped", 2)), ndisp],
+			"Domination sur 10 courses (%d pts) ! +%d Coins & +%d XP !" % [int(res["season_points_after_race"]), int(res["season_coins_bonus"]), int(res["season_xp_bonus"])],
+			"open_play"
+		)
+	elif outcome == "promoted":
+		push_notification(
+			"🏆 PROMOTION : %s !" % ndisp,
 			"Tournée 10/10 réussie (%d/%d pts) ! +%d Coins & +%d XP !" % [int(res["season_points_after_race"]), int(res["promote_pts"]), int(res["season_coins_bonus"]), int(res["season_xp_bonus"])],
 			"open_play"
 		)
 	elif outcome == "crown_defended":
 		push_notification(
-			"⚡ COURONNE LÉGENDE #%d !" % int(res["legend_crowns"]),
-			"Domination totale en Ligue Légende MAWA ! +%d Coins & +%d XP !" % [int(res["season_coins_bonus"]), int(res["season_xp_bonus"])],
+			"✨ ASCENSION %s (Couronne #%d) !" % [ndisp, int(res["legend_crowns"])],
+			"Nouveau sommet cosmique atteint ! +%d Coins & +%d XP !" % [int(res["season_coins_bonus"]), int(res["season_xp_bonus"])],
+			"open_play"
+		)
+	elif outcome == "shield_saved":
+		push_notification(
+			"🛡 BOUCLIER D'ARRIVÉE ACTIVÉ (%s)" % ndisp,
+			"Ton bouclier t'évite la relégation ! -%d XP et nouvelle tournée 0/10." % int(res["season_xp_penalty"]),
 			"open_play"
 		)
 	elif outcome == "relegated":
-		var nlg2: Dictionary = res["new_league"]
 		push_notification(
-			"🔻 RELÉGATION : Ligue %s" % str(nlg2["name"]),
-			"Seuil de maintien manqué (%d/%d pts). -%d XP et nouvelle tournée de 10 courses." % [int(res["season_points_after_race"]), int(res["stay_pts"]), int(res["season_xp_penalty"])],
+			"🔻 RELÉGATION : %s" % ndisp,
+			"Seuil de maintien manqué (%d/%d pts). -%d XP et nouvelle tournée 0/10." % [int(res["season_points_after_race"]), int(res["stay_pts"]), int(res["season_xp_penalty"])],
 			"open_play"
 		)
 	elif outcome == "failed_stay":
 		push_notification(
 			"⚠ Montée manquée — Nouvelle tournée 0/10",
 			"Score final : %d/%d pts. -%d XP & -%d Trophées. Retente ta chance !" % [int(res["season_points_after_race"]), int(res["promote_pts"]), int(res["season_xp_penalty"]), absi(int(res["delta"]))],
+			"open_play"
+		)
+	if bool(res.get("nemesis_bounty_won", false)):
+		push_notification(
+			"☠️ PRIME NÉMÉSIS REMPORTÉE !",
+			"Tu as écrasé ton Rival Némésis sur la tournée ! +200 Coins, +150 XP & +3 pts bonus !",
 			"open_play"
 		)
 	save_ranked_profile()

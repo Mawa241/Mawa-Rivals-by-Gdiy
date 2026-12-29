@@ -227,49 +227,91 @@ func _test_https_universal_invite_links_and_qr() -> void:
 	_assert(bool(parsed_lan.get("ok", false)) and str(parsed_lan.get("mode", "")) == "lan" and str(parsed_lan.get("code", "")) == "AB12" and int(parsed_lan.get("lan_port", 0)) == 24565, "HTTPS LAN invite URL parses host, port and room code cleanly")
 
 func _test_league_season_10_races_and_grandmaster_diplomacy() -> void:
-	# 1. 10-race promotion in Bronze (promote_pts = 42): 5 wins (50 pts) + 5 4th places -> PROMOTED to Argent!
-	var rp: Dictionary = {"league_index": 0, "season_races": 0, "season_points": 0, "trophies": 120, "season_number": 1}
+	# 1. Infinite Procedural Ladder: 12 Tiers x 10 Divisions (10 -> 1) + Procedural Ascension ★1..★∞!
+	var d0 := LeagueSeasonSystem.describe_step(0)
+	var d9 := LeagueSeasonSystem.describe_step(9)
+	var d10 := LeagueSeasonSystem.describe_step(10)
+	var d119 := LeagueSeasonSystem.describe_step(119)
+	var d120 := LeagueSeasonSystem.describe_step(120)
+	var d250 := LeagueSeasonSystem.describe_step(250)
+	_assert(str(d0["display_name"]) == "Bronze 10" and int(d0["division"]) == 10, "Step 0 maps to Bronze 10")
+	_assert(str(d9["display_name"]) == "Bronze 1" and bool(d9["is_boss_gate"]), "Step 9 maps to Bronze 1 (Boss Gate)")
+	_assert(str(d10["display_name"]) == "Argent 10" and int(d10["division"]) == 10, "Step 10 maps to Argent 10")
+	_assert(str(d119["display_name"]) == "GOD 1" and bool(d119["is_boss_gate"]), "Step 119 maps to GOD 1 (Final Pre-Infinite Boss Gate)")
+	_assert(bool(d120["is_infinite"]) and int(d120["ascension_star"]) == 1, "Step 120 enters Infinite Procedural Ascension ★1")
+	_assert(bool(d250["is_infinite"]) and int(d250["ascension_star"]) == 131 and int(d250["promote_pts"]) <= 84, "Procedural Ascension ★131 scales smoothly with achievable threshold")
+
+	# 2. 10-race promotion (+1), Super-Saut (+2) & Blitz (+3) + Arrival Shield!
+	var rp: Dictionary = {"global_step": 0, "season_races": 0, "season_points": 0, "trophies": 120, "season_number": 1}
 	var pp: Dictionary = {"xp": 500, "mawa_coins": 200}
 	var last_r: Dictionary = {}
 	for i in range(10):
-		last_r = LeagueSeasonSystem.apply_race_to_season(rp, pp, 1 if i < 5 else 4, 4, false, false)
-	_assert(bool(last_r.get("season_completed", false)) and str(last_r.get("season_outcome", "")) == "promoted", "10-race Bronze tour with 50/42 pts triggers PROMOTION to Argent")
-	_assert(int(rp["league_index"]) == 1 and int(rp["season_races"]) == 0 and int(rp["season_points"]) == 0, "Promotion advances league_index to 1 and resets 0/10 counter")
+		last_r = LeagueSeasonSystem.apply_race_to_season(rp, pp, 1 if i < 5 else 4, 4, false, false) # 50 pts >= 40 promote
+	_assert(bool(last_r.get("season_completed", false)) and str(last_r.get("season_outcome", "")) == "promoted", "10-race Bronze 10 tour with 50/40 pts triggers PROMOTION (+1 -> Bronze 9)")
+	_assert(int(rp["global_step"]) == 1 and int(rp["division"]) == 9 and int(rp["season_races"]) == 0, "Promotion advances global_step to 1 (Bronze 9) and resets 0/10 counter")
 	_assert(int(pp["mawa_coins"]) > 200 and int(pp["xp"]) > 500, "Promotion awards bonus Coins and XP")
 
-	# 2. Failed promotion (stay_pts = 24, promote_pts = 50 in Argent): 30 pts -> stays in Argent, resets 0/10, loses XP!
-	var xp_before_fail := int(pp["xp"])
+	# Super-Saut (+2) & Blitz (+3): 10 straight wins (100 pts) jumps +3 divisions!
 	for i in range(10):
-		last_r = LeagueSeasonSystem.apply_race_to_season(rp, pp, 3, 4, false, false) # 10 * 3 = 30 pts
-	_assert(str(last_r.get("season_outcome", "")) == "failed_stay" and int(rp["league_index"]) == 1, "Argent tour with 30/50 pts fails promotion cleanly without relegation")
-	_assert(int(rp["season_races"]) == 0 and int(rp["season_points"]) == 0 and int(pp["xp"]) < xp_before_fail, "Failed tour resets 0/10 counter and deducts XP penalty")
+		last_r = LeagueSeasonSystem.apply_race_to_season(rp, pp, 1, 4, false, false)
+	_assert(str(last_r.get("season_outcome", "")) == "blitz_promoted" and int(last_r.get("steps_jumped", 0)) == 3 and int(rp["global_step"]) == 4, "10-win Blitz tour jumps +3 divisions cleanly (Bronze 9 -> Bronze 6)")
 
-	# 3. Relegation (< 24 pts in Argent): 10 4th places (0 pts) -> RELEGATED back to Bronze & heavy XP loss!
+	# Early Lock-In ("Valider la Montée (+1) maintenant" after 6 wins = 60/42 pts)
+	for i in range(6):
+		LeagueSeasonSystem.apply_race_to_season(rp, pp, 1, 4, false, false)
+	_assert(LeagueSeasonSystem.can_lock_promotion_early(rp), "Player who hits promote threshold at Race 6/10 can lock in promotion early")
+	var lock_res := LeagueSeasonSystem.lock_promotion_early(rp, pp)
+	_assert(bool(lock_res.get("ok", false)) and int(rp["global_step"]) == 5 and int(rp["season_races"]) == 0, "Early lock-in promotes +1 division and resets 0/10 tour cleanly")
+
+	# 3. Arrival Shield absorbs first relegation in Argent 10 (step 10), then second fail relegates to Bronze 1 (step 9)!
+	rp = {"global_step": 10, "arrival_shield": true, "season_races": 0, "season_points": 0, "trophies": 400, "season_number": 4}
+	var xp_before_sh := int(pp["xp"])
+	for i in range(10):
+		last_r = LeagueSeasonSystem.apply_race_to_season(rp, pp, 4, 4, false, false)
+	_assert(str(last_r.get("season_outcome", "")) == "shield_saved" and int(rp["global_step"]) == 10 and not bool(rp["arrival_shield"]), "Arrival Shield absorbs first relegation in Argent 10 and consumes shield")
+	_assert(int(pp["xp"]) < xp_before_sh, "Shielded failed tour still deducts XP penalty")
 	var xp_before_rel := int(pp["xp"])
 	for i in range(10):
 		last_r = LeagueSeasonSystem.apply_race_to_season(rp, pp, 4, 4, false, false)
-	_assert(str(last_r.get("season_outcome", "")) == "relegated" and int(rp["league_index"]) == 0, "Argent tour below 24 pts triggers RELEGATION back to Bronze")
-	_assert(int(pp["xp"]) < xp_before_rel, "Relegation applies XP penalty")
+	_assert(str(last_r.get("season_outcome", "")) == "relegated" and int(rp["global_step"]) == 9, "Second failed tour below stay_pts relegates Argent 10 -> Bronze 1")
+	_assert(int(pp["xp"]) < xp_before_rel, "Relegation applies heavy XP penalty")
 
-	# 4. Grandmaster Diplomacy: Archetypes, Coalitions, Friendly-Fire Disputes & Depth-3 BotAI!
+	# 4. Procedural Mutators & Turn-10 Midgame Cataclysm!
+	var mut_bronze := MatchMutatorDirector.roll_mutators_for_match(0, 0, 1, 1, "auto_league")
+	var mut_or := MatchMutatorDirector.roll_mutators_for_match(2, 20, 1, 1, "auto_league")
+	var mut_myth := MatchMutatorDirector.roll_mutators_for_match(10, 100, 1, 1, "auto_league")
+	var mut_asc := MatchMutatorDirector.roll_mutators_for_match(14, 122, 2, 3, "auto_league")
+	_assert(mut_bronze.is_empty() and mut_or.size() == 1 and mut_myth.size() == 2 and mut_asc.size() == 3, "Mutators scale cleanly from 0 (Bronze) -> 1 (Or) -> 2 (Mythique) -> 3 (Ascension ★3)")
+	var conflict_found := MatchMutatorDirector.has_mutator(mut_asc, "wall_scarcity") and MatchMutatorDirector.has_mutator(mut_asc, "fortress_walls")
+	_assert(not conflict_found, "Conflicting mutators (wall_scarcity + fortress_walls) never co-exist")
+
+	# 5. Rival Némésis Bounty & Boss Guardian Gate + Grandmaster Diplomacy & Adaptive Player Habit Profiling!
 	var logic := BoardLogic.new()
 	var slots := _make_slots(4)
 	slots[0]["is_bot"] = false
 	for si in range(1, 4):
 		slots[si]["is_bot"] = true
 	logic.setup_game(slots, 5, true, "ciel_eternel", false, 777, false)
+	logic.apply_mutators(mut_myth)
+	logic.turn_counter = 10
+	var cata := logic.trigger_midgame_cataclysm()
+	_assert(bool(cata.get("triggered", false)), "Turn-10 Midgame Cataclysm fires symmetrically in Mythique+")
+
 	var dip := BotDiplomacyDirector.new()
-	var tp := LeagueSeasonSystem.roll_match_table_profile({"league_index": 5, "trophies": 1900, "win_streak": 3}, "auto_league")
+	var high_rp: Dictionary = {"global_step": 109, "season_races": 9, "season_points": 70, "trophies": 5500, "win_streak": 3, "season_grudges": {"rouge": 4.5}}
+	LeagueSeasonSystem.update_player_habits(high_rp, {"center_rush": 0.9, "gift_greed": 0.9, "early_wall": 0.2, "weapon_aggr": 0.8, "right_flank_bias": 0.8})
+	var tp := LeagueSeasonSystem.roll_match_table_profile(high_rp, "auto_league")
+	_assert(bool(tp.get("is_boss_match", false)) and not (tp.get("boss_guardian", {}) as Dictionary).is_empty(), "Division 1 Race 10 triggers League Boss Guardian match")
 	tp["coalition_chance"] = 1.0
 	dip.setup_match(logic.players, tp, false)
-	_assert(dip.bot_profiles.size() == 3, "BotDiplomacyDirector assigns distinct archetype profiles to all 3 bots")
-	# Move human close to finish -> triggers live Coalition against human!
-	logic.players[0]["pos"] = Vector2i(4, 5)
+	_assert(dip.bot_profiles.size() == 3 and dip.boss_slot_id == 1, "BotDiplomacyDirector designates Boss Guardian + Hybrid Archetypes in Mythique")
+	# Move human close to finish -> triggers live Coalition / 3v1 Royal Hunt against human!
+	logic.players[0]["pos"] = Vector2i(4, 6)
 	dip.coalition_cooldown_turns = 0
 	dip.on_turn_tick(logic, 1)
-	_assert(dip.coalition_active and dip.coalition_target == 0 and dip.coalition_members.size() == 2, "Bots dynamically form a 2-bot Coalition against the leading human")
+	_assert(dip.coalition_active and dip.coalition_target == 0 and dip.coalition_members.size() >= 2, "Bots dynamically form a 2v1 Coalition or 3v1 Chasse Royale against leading human")
 	var drama1 := dip.pop_drama_events()
-	_assert(not drama1.is_empty() and str(drama1[0]["kind"]) == "coalition_formed", "Coalition emits contextual formation banter")
+	_assert(not drama1.is_empty(), "Boss/Coalition/Royal Hunt emits contextual drama banter")
 	# Friendly fire inside coalition triggers live dispute & breakup!
 	var m0 := dip.coalition_members[0]
 	var m1 := dip.coalition_members[1]
@@ -277,23 +319,24 @@ func _test_league_season_10_races_and_grandmaster_diplomacy() -> void:
 	_assert(not dip.coalition_active, "Friendly fire inside a coalition breaks the pact immediately")
 	var drama2 := dip.pop_drama_events()
 	_assert(not drama2.is_empty() and str(drama2[0]["kind"]) == "coalition_dispute", "Broken coalition emits hilarious dispute dialogue between bots")
-	# Grandmaster Depth-3 BotAI chooses a valid action with diplomacy active & stays fast for 60 FPS
+	# Adaptive Depth-3 Grandmaster BotAI stays blazing fast (< 25 ms/turn) even with Habits + Power Anticipation + Hybrids!
 	var t0_us := Time.get_ticks_usec()
 	var act: Dictionary = {}
 	for turn_i in range(12):
 		var bid := 1 + (turn_i % 3)
 		act = BotAI.choose_action(logic, bid, "", dip)
 	var avg_ms := float(Time.get_ticks_usec() - t0_us) / 12000.0
-	_assert(str(act.get("type", "")) in ["move", "wall", "power", "retrieve_wall"], "Grandmaster Depth-3 BotAI returns valid action under diplomacy (avg=%.2f ms/turn)" % avg_ms)
-	_assert(avg_ms < 25.0, "Grandmaster Depth-3 BotAI turn latency stays well within 60 FPS budget (%.2f ms < 25 ms)" % avg_ms)
+	_assert(str(act.get("type", "")) in ["move", "wall", "power", "retrieve_wall"], "Adaptive Depth-3 BotAI returns valid action (avg=%.2f ms/turn)" % avg_ms)
+	_assert(avg_ms < 25.0, "Adaptive Depth-3 BotAI turn latency stays well within 60 FPS budget (%.2f ms < 25 ms)" % avg_ms)
 
-	# 5. ProgressionSecurity V2 League anti-tamper seal catches forged season_points!
+	# 6. ProgressionSecurity V3 anti-tamper seal catches forged global_step & season_points!
 	var sec_p: Dictionary = {"mawa_coins": 500, "xp": 300}
-	var sec_r: Dictionary = {"trophies": 400, "wins": 5, "matches": 8, "league_index": 2, "season_races": 2, "season_points": 20, "legend_crowns": 0}
+	var sec_r: Dictionary = {"trophies": 400, "wins": 5, "matches": 8, "global_step": 4, "league_index": 0, "season_races": 2, "season_points": 20, "legend_crowns": 0}
 	ProgressionSecurity.sign_profile(sec_p, sec_r)
 	sec_r["season_points"] = 999
+	sec_r["global_step"] = 119
 	var ver := ProgressionSecurity.verify_and_sanitize(sec_p, sec_r)
-	_assert(bool(ver.get("tampered", false)) and int(sec_r["season_points"]) <= 24, "ProgressionSecurity V2 detects forged season_points and clamps strictly to max legal 24")
+	_assert(bool(ver.get("tampered", false)) and int(sec_r["season_points"]) <= 30 and int(sec_r["global_step"]) <= 7, "ProgressionSecurity V3 detects forged global_step & season_points and clamps strictly")
 
 func _test_true_pause_freezes_timers_and_audio() -> void:
 	# 1. Static regression guard: GameArena.gd must NEVER call raw get_tree().create_timer() outside _gameplay_timer()

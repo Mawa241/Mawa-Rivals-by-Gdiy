@@ -41,6 +41,11 @@ var wall_placed_turn: Dictionary = {} # wall_tag -> turn_counter
 var turn_counter: int = 0
 var _stagnant_turns: int = 0
 var _best_min_dist: int = 99
+var wall_erosion_turns: int = 18
+var stealth_bonus_turns: int = 0
+var cursed_gifts_enabled: bool = false
+var midgame_cataclysm_enabled: bool = false
+var midgame_cataclysm_fired: bool = false
 var _bfs_seen: PackedInt32Array = PackedInt32Array()
 var _bfs_dist: PackedInt32Array = PackedInt32Array()
 var _bfs_queue: PackedInt32Array = PackedInt32Array()
@@ -74,6 +79,11 @@ func setup_game(
 	turn_counter = 0
 	_stagnant_turns = 0
 	_best_min_dist = 99
+	wall_erosion_turns = 18
+	stealth_bonus_turns = 0
+	cursed_gifts_enabled = false
+	midgame_cataclysm_enabled = false
+	midgame_cataclysm_fired = false
 	players.clear()
 	finish_order.clear()
 	gifts.clear()
@@ -336,11 +346,12 @@ func tick_board_lifespans() -> Dictionary:
 			oldest_key = k
 			oldest_horiz = false
 
+	var min_walls_erode := 4 if wall_erosion_turns <= 12 else 10
 	var should_erode := (
 		not oldest_tag.is_empty()
 		and (
 			(_stagnant_turns >= 6 and classic_wall_count >= 6)
-			or (classic_wall_count >= 10 and (turn_counter - oldest_turn) >= 18)
+			or (classic_wall_count >= min_walls_erode and (turn_counter - oldest_turn) >= wall_erosion_turns)
 		)
 	)
 	if should_erode:
@@ -353,6 +364,84 @@ func tick_board_lifespans() -> Dictionary:
 		"expired_turrets": expired_turrets,
 		"eroded_walls": eroded_walls,
 	}
+
+func apply_mutators(mutators: Array) -> void:
+	wall_erosion_turns = 18
+	stealth_bonus_turns = 0
+	cursed_gifts_enabled = false
+	midgame_cataclysm_enabled = false
+	midgame_cataclysm_fired = false
+	if mutators.is_empty():
+		return
+	if MatchMutatorDirector.has_mutator(mutators, "rapid_erosion"):
+		wall_erosion_turns = 10
+	if MatchMutatorDirector.has_mutator(mutators, "eternal_eclipse"):
+		stealth_bonus_turns = 1
+	if MatchMutatorDirector.has_mutator(mutators, "cursed_gifts"):
+		cursed_gifts_enabled = true
+	if MatchMutatorDirector.has_mutator(mutators, "midgame_cataclysm"):
+		midgame_cataclysm_enabled = true
+	if MatchMutatorDirector.has_mutator(mutators, "gift_rain"):
+		for _i in range(4):
+			spawn_single_gift()
+
+func trigger_midgame_cataclysm() -> Dictionary:
+	if not midgame_cataclysm_enabled or midgame_cataclysm_fired or turn_counter < 10:
+		return {"triggered": false}
+	midgame_cataclysm_fired = true
+	var classic_walls: Array[Dictionary] = []
+	for k in h_walls:
+		var tg := make_wall_tag(k, true)
+		if not laser_walls.has(tg):
+			classic_walls.append({"key": k, "horizontal": true, "tag": tg})
+	for k in v_walls:
+		var tg := make_wall_tag(k, false)
+		if not laser_walls.has(tg):
+			classic_walls.append({"key": k, "horizontal": false, "tag": tg})
+
+	var roll := rng.randi_range(0, 2)
+	if roll == 0 and classic_walls.size() >= 2:
+		var shattered: Array[Dictionary] = []
+		for _n in range(mini(2, classic_walls.size())):
+			var pick_i := rng.randi_range(0, classic_walls.size() - 1)
+			var w: Dictionary = classic_walls[pick_i]
+			classic_walls.remove_at(pick_i)
+			remove_wall(w["key"], bool(w["horizontal"]))
+			shattered.append(w)
+		return {
+			"triggered": true,
+			"kind": "storm_shatter",
+			"title": "⚡ TEMPÊTE D'ARÈNE (TOUR 10) !",
+			"desc": "%d murs classiques volent en éclats !" % shattered.size(),
+			"shattered_walls": shattered,
+		}
+	elif roll == 1:
+		var center_cands: Array[Vector2i] = [Vector2i(4, 4), Vector2i(3, 4), Vector2i(5, 4), Vector2i(4, 3), Vector2i(4, 5)]
+		var spawned := Vector2i(-1, -1)
+		for cc in center_cands:
+			if not gifts.has(cc) and not traps.has(cc) and not turrets.has(cc) and not is_tile_occupied(cc):
+				gifts[cc] = ""
+				spawned = cc
+				break
+		if spawned == Vector2i(-1, -1):
+			spawned = spawn_single_gift()
+		return {
+			"triggered": true,
+			"kind": "legendary_vault",
+			"title": "🎁 COFFRE DU MILIEU (TOUR 10) !",
+			"desc": "Un cadeau bonus surgit au cœur de l'arène !",
+			"spawned_gift": spawned,
+		}
+	else:
+		for pl in players:
+			if not bool(pl.get("finished", false)):
+				pl["walls_left"] = int(pl.get("walls_left", 0)) + 1
+		return {
+			"triggered": true,
+			"kind": "tactical_surge",
+			"title": "🧱 SURCHARGE TACTIQUE (TOUR 10) !",
+			"desc": "Tous les joueurs en course reçoivent +1 Mur gratuit !",
+		}
 
 func tick_arena_modifiers() -> bool:
 	if not arena_modifiers_enabled or arena_specials.is_empty():
@@ -499,6 +588,19 @@ func spawn_initial_gifts(count: int) -> void:
 			break
 		gifts[c] = ""
 		added += 1
+
+func spawn_single_gift() -> Vector2i:
+	var candidates: Array[Vector2i] = []
+	for x in range(1, GRID_SIZE - 1):
+		for y in range(1, GRID_SIZE - 1):
+			var p := Vector2i(x, y)
+			if not is_tile_occupied(p) and not gifts.has(p) and not traps.has(p) and not turrets.has(p) and not arena_specials.has(p):
+				candidates.append(p)
+	if candidates.is_empty():
+		return Vector2i(-1, -1)
+	var chosen := candidates[rng.randi_range(0, candidates.size() - 1)]
+	gifts[chosen] = ""
+	return chosen
 
 func maybe_respawn_gift() -> Vector2i:
 	if gifts.size() >= 4:

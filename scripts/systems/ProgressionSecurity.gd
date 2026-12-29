@@ -9,15 +9,15 @@ class_name ProgressionSecurity
 # - SHA-256 signed profile seal + strict economy bounds clamping
 # ==============================================================================
 
-const SEAL_VERSION: int = 2
+const SEAL_VERSION: int = 3
 const SEAL_SALT: String = "MAWA_RIVALS_LEDGER_SEAL_V12_2026"
 const MAX_COINS: int = 999999
 const MAX_XP: int = 999999
-const MAX_TROPHIES: int = 50000
+const MAX_TROPHIES: int = 999999
 const MAX_LEDGER_KEYS: int = 256
-const MAX_LEAGUE_INDEX: int = 7
+const MAX_GLOBAL_STEP: int = 99999
 const MAX_SEASON_RACES: int = 10
-const MAX_SEASON_POINTS: int = 120
+const MAX_SEASON_POINTS: int = 135
 
 # Cold, structured 7-day consecutive login ladder (1 claim per UTC day)
 const DAILY_STREAK_REWARDS: Array[Dictionary] = [
@@ -176,7 +176,7 @@ static func compute_seal(profile: Dictionary, ranked: Dictionary) -> String:
 		owned_sorted.append(str(it))
 	owned_sorted.sort()
 	var ledger: Dictionary = profile.get("claimed_reward_keys", {}) if profile.get("claimed_reward_keys") is Dictionary else {}
-	var payload := "%d|%s|%d|%d|%d|%d|%s|%d|%s|%s|%d|%d|%d|%d|%d|%s" % [
+	var payload := "%d|%s|%d|%d|%d|%d|%s|%d|%s|%s|%d|%d|%d|%d|%d|%d|%s" % [
 		SEAL_VERSION,
 		SEAL_SALT,
 		int(profile.get("mawa_coins", 0)),
@@ -188,6 +188,7 @@ static func compute_seal(profile: Dictionary, ranked: Dictionary) -> String:
 		str(profile.get("daily_streak_last_date", "")),
 		str(profile.get("last_seen_utc_day", "")),
 		ledger.size(),
+		int(ranked.get("global_step", 0)),
 		int(ranked.get("league_index", 0)),
 		int(ranked.get("season_races", 0)),
 		int(ranked.get("season_points", 0)),
@@ -199,14 +200,16 @@ static func compute_seal(profile: Dictionary, ranked: Dictionary) -> String:
 static func _clamp_league_fields(ranked: Dictionary) -> void:
 	ranked["trophies"] = clampi(int(ranked.get("trophies", 120)), 0, MAX_TROPHIES)
 	ranked["wins"] = maxi(0, int(ranked.get("wins", 0)))
+	if ranked.has("global_step"):
+		ranked["global_step"] = clampi(int(ranked.get("global_step", 0)), 0, MAX_GLOBAL_STEP)
 	if ranked.has("league_index"):
-		ranked["league_index"] = clampi(int(ranked.get("league_index", 0)), 0, MAX_LEAGUE_INDEX)
+		ranked["league_index"] = clampi(int(ranked.get("league_index", 0)), 0, MAX_GLOBAL_STEP)
 	if ranked.has("season_races"):
 		ranked["season_races"] = clampi(int(ranked.get("season_races", 0)), 0, MAX_SEASON_RACES)
 	if ranked.has("season_points"):
 		ranked["season_points"] = clampi(int(ranked.get("season_points", 0)), 0, MAX_SEASON_POINTS)
 	if ranked.has("legend_crowns"):
-		ranked["legend_crowns"] = clampi(int(ranked.get("legend_crowns", 0)), 0, 999)
+		ranked["legend_crowns"] = clampi(int(ranked.get("legend_crowns", 0)), 0, 9999)
 
 static func sign_profile(profile: Dictionary, ranked: Dictionary) -> void:
 	ensure_security_state(profile)
@@ -234,9 +237,13 @@ static func verify_and_sanitize(profile: Dictionary, ranked: Dictionary) -> Dict
 		if int(profile.get("xp", 0)) > max_legit_xp:
 			profile["xp"] = max_legit_xp
 		var races_n := clampi(int(ranked.get("season_races", 0)), 0, MAX_SEASON_RACES)
-		var max_legit_pts := races_n * 12
+		var max_legit_pts := races_n * 15
 		if int(ranked.get("season_points", 0)) > max_legit_pts:
 			ranked["season_points"] = max_legit_pts
+		# Block forged global_step jumps exceeding mathematical Blitz (+3 per 6+ matches)
+		var max_legit_step := 3 + int(matches_n / 2)
+		if int(ranked.get("global_step", 0)) > max_legit_step:
+			ranked["global_step"] = max_legit_step
 		sign_profile(profile, ranked)
 		return {"ok": false, "migrated": false, "tampered": true}
 	return {"ok": true, "migrated": false, "tampered": false}

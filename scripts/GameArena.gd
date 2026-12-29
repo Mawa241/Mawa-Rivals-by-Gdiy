@@ -38,6 +38,9 @@ var _active_arena: Dictionary = {}
 var logic: BoardLogic = BoardLogic.new()
 var diplomacy: BotDiplomacyDirector = BotDiplomacyDirector.new()
 var _match_table_profile: Dictionary = {}
+var _active_mutators: Array[Dictionary] = []
+var _match_turn_duration: float = GameState.TURN_DURATION
+var _human_habits_live: Dictionary = {"moves": 0, "center": 0, "right": 0, "gifts": 0, "early_walls": 0, "weapons": 0}
 var current_player_id: int = 0
 var turn_timer: float = GameState.TURN_DURATION
 var last_tick_sec: int = 12
@@ -1703,9 +1706,38 @@ func _start_match() -> void:
 	var match_seed := OnlineMultiplayer.get_match_rng_seed() if is_online else 0
 	var is_2v2 := GameState.team_mode_2v2 and slots.size() >= 4
 	var t_mode := GameState.team_mode if slots.size() >= 4 else "ffa"
-	logic.setup_game(slots, walls_per_player, GameState.powers_enabled, aid_active, mods_on, match_seed, is_2v2, t_mode)
+
 	_match_table_profile = GameState.roll_match_table_profile()
+	_active_mutators.clear()
+	_match_turn_duration = GameState.get_turn_duration()
+	var apply_league_twists := (not is_online) and (not GameState.tutorial_match_active) and (not is_2v2) and (GameState.game_mode in ["ranked", "local", "solo"])
+	if apply_league_twists:
+		var raw_muts: Array = _match_table_profile.get("mutators", [])
+		for rm in raw_muts:
+			if rm is Dictionary:
+				_active_mutators.append(rm)
+		if GameState.salon_walls_override <= 0:
+			walls_per_player = MatchMutatorDirector.compute_starting_walls(walls_per_player, _active_mutators)
+		var base_t := float(_match_table_profile.get("turn_time", GameState.get_turn_duration()))
+		_match_turn_duration = MatchMutatorDirector.compute_turn_duration(base_t, int(_match_table_profile.get("league_index", 0)), _active_mutators)
+		var boss_g: Dictionary = _match_table_profile.get("boss_guardian", {}) if bool(_match_table_profile.get("is_boss_match", false)) else {}
+		var nem_g: Dictionary = _match_table_profile.get("nemesis", {}) if bool(_match_table_profile.get("include_nemesis", false)) else {}
+		if not boss_g.is_empty() and slots.size() >= 2 and bool(slots[1].get("is_bot", false)):
+			var bname := str(boss_g.get("name", "Gardien"))
+			slots[1]["name"] = "👑 %s" % bname
+			slots[1]["display_name"] = "👑 %s" % bname
+		elif not nem_g.is_empty() and slots.size() >= 2 and bool(slots[1].get("is_bot", false)):
+			var nname := str(nem_g.get("name", "Némésis"))
+			slots[1]["name"] = "☠️ %s" % nname
+			slots[1]["display_name"] = "☠️ %s" % nname
+
+	logic.setup_game(slots, walls_per_player, GameState.powers_enabled, aid_active, mods_on, match_seed, is_2v2, t_mode)
+	if not _active_mutators.is_empty():
+		logic.apply_mutators(_active_mutators)
+		if MatchMutatorDirector.has_mutator(_active_mutators, "eternal_eclipse"):
+			TimeOfDaySystem.set_phase_01(TimeOfDaySystem.PHASE_NIGHT)
 	diplomacy.setup_match(logic.players, _match_table_profile, is_2v2)
+	_human_habits_live = {"moves": 0, "center": 0, "right": 0, "gifts": 0, "early_walls": 0, "weapons": 0}
 	_remote_action_queue.clear()
 	_executing_remote = false
 	_update_online_badge()
@@ -2091,16 +2123,21 @@ func _begin_turn(player_id: int) -> void:
 		_dispatch_diplomacy_drama()
 	if total_turns == 1 and not GameState.tutorial_match_active and not _match_table_profile.is_empty():
 		var snap := GameState.get_league_season_snapshot()
-		var mood_txt := "%s %s" % [str(_match_table_profile.get("mood_icon", "⚖")), str(_match_table_profile.get("mood_label", "Table Équilibrée"))]
-		_show_action_hint(
-			"%s Ligue %s • Course %d/%d (%d/%d pts) • %s" % [
-				str(snap["icon"]), str(snap["name"]),
-				int(snap["races_played"]) + 1, int(snap["races_total"]),
-				int(snap["points"]), int(snap["promote_pts"]), mood_txt
-			],
-			snap["color"]
-		)
-	turn_timer = GameState.get_turn_duration()
+		var mut_str := MatchMutatorDirector.format_mutator_strip(_active_mutators)
+		var extra_tag := (" • " + mut_str) if not mut_str.is_empty() else (" • %s %s" % [str(_match_table_profile.get("mood_icon", "⚖")), str(_match_table_profile.get("mood_label", "Table Équilibrée"))])
+		if bool(_match_table_profile.get("is_boss_match", false)):
+			var bn := str((_match_table_profile.get("boss_guardian", {}) as Dictionary).get("name", "Gardien"))
+			_show_action_hint("⚔️ MATCH DE BOSS (%s) • %s • Course 10/10%s" % [bn, str(snap["display_name"]), extra_tag], Color(1.0, 0.84, 0.24))
+		else:
+			_show_action_hint(
+				"%s %s • Course %d/%d (%d/%d pts)%s" % [
+					str(snap["icon"]), str(snap["display_name"]),
+					int(snap["races_played"]) + 1, int(snap["races_total"]),
+					int(snap["points"]), int(snap["promote_pts"]), extra_tag
+				],
+				snap["color"]
+			)
+	turn_timer = _match_turn_duration
 	if timer_bar != null:
 		timer_bar.max_value = turn_timer
 	last_tick_sec = int(ceilf(turn_timer))
@@ -2152,6 +2189,28 @@ func _begin_turn(player_id: int) -> void:
 	if not eroded.is_empty():
 		AudioManager.play_sfx("hammer", 0.06, 0.60)
 		dialogue_director.propose_event("wall_eroded", -1, -1, logic.players, _build_banter_context())
+
+	# Procedural Turn-10 Midgame Cataclysm (Diamant/Mythique/GOD/Ascension!)
+	var cata := logic.trigger_midgame_cataclysm()
+	if bool(cata.get("triggered", false)):
+		AudioManager.play_sfx("dynamite", 0.08, 0.72)
+		_trigger_camera_shake(0.18, 0.26)
+		var ckind := str(cata.get("kind", ""))
+		if ckind == "storm_shatter":
+			for sw in (cata.get("shattered_walls", []) as Array):
+				var stag := str(sw["tag"])
+				if wall_nodes.has(stag):
+					var swn: Node3D = wall_nodes[stag]
+					wall_nodes.erase(stag)
+					_spawn_wall_shatter_vfx(wall_to_world(sw["key"].x, sw["key"].y), Color(1.0, 0.86, 0.24))
+					if is_instance_valid(swn):
+						swn.queue_free()
+		elif ckind == "legendary_vault":
+			_sync_gift_visuals()
+			var sg_pos: Vector2i = cata.get("spawned_gift", Vector2i(4, 4))
+			if sg_pos != Vector2i(-1, -1):
+				_spawn_burst_vfx(grid_to_world(sg_pos), Color(1.0, 0.88, 0.24))
+		_show_action_hint("%s %s" % [str(cata.get("title", "⚡ CATACLYSME !")), str(cata.get("desc", ""))], Color(1.0, 0.86, 0.24))
 
 	if GameState.tutorial_match_active and current_player_id == 0:
 		turn_timer = 99.0
@@ -3620,6 +3679,11 @@ func _trigger_rivalry_exchange(
 	if hostile_event and diplomacy != null and target_id >= 0 and actor_id >= 0 and actor_id != target_id:
 		var g_amt := 3.2 if event_key in ["trap_hit_blackhole", "swap_used", "dynamite_hit", "pistol_hit"] else (2.4 if event_key in ["snowball_hit", "turret_hit", "trap_hit_banana"] else 1.5)
 		diplomacy.add_grudge(target_id, actor_id, g_amt, logic.players)
+		if actor_id == 0 and not bool(logic.players[0].get("is_bot", true)):
+			if event_key in ["pistol_hit", "snowball_hit", "dynamite_hit", "swap_used"]:
+				_human_habits_live["weapons"] = int(_human_habits_live.get("weapons", 0)) + 1
+			if bool(logic.players[target_id].get("is_bot", false)):
+				GameState.record_season_grudge(str(logic.players[target_id].get("char_id", "")), g_amt * 0.65)
 		_dispatch_diplomacy_drama()
 	var effective_key := event_key
 	if hostile_event and target_id >= 0 and target_id != actor_id:
@@ -3755,6 +3819,13 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 		if bool(fin_pl.get("finished", false)) and pawn_nodes.has(fpid):
 			pawn_nodes[fpid].spectate_watch_point(move_focus_world)
 
+	if not bool(pl.get("is_bot", true)) and player_id == 0:
+		_human_habits_live["moves"] = int(_human_habits_live.get("moves", 0)) + 1
+		if final_target.x >= 3 and final_target.x <= 5:
+			_human_habits_live["center"] = int(_human_habits_live.get("center", 0)) + 1
+		if final_target.x >= 5:
+			_human_habits_live["right"] = int(_human_habits_live.get("right", 0)) + 1
+
 	# 1A. Collect Mystery / Revealed Gift on landed tile FIRST (so a hidden trap planted UNDER the gift
 	#     is dramatically exposed and immediately springs on the greedy rival!)
 	var had_baited_gift := false
@@ -3770,10 +3841,28 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 		else:
 			pl["powers"][0] = new_power
 		if player_id == 0:
+			_human_habits_live["gifts"] = int(_human_habits_live.get("gifts", 0)) + 1
 			GameState.record_stat("gifts_collected", 1)
 			_track_human_mission("gift_collected", 1)
 		AudioManager.play_sfx("gift")
 		_spawn_burst_vfx(grid_to_world(final_target), pinfo.get("color", Color(1.0, 0.84, 0.16)))
+		# Cursed Gifts Mutator (Platine+): 35% surprise (Cursed Knockback OR Double-Power Jackpot!)
+		if logic.cursed_gifts_enabled and not had_baited_gift and logic.rng.randf() < 0.35:
+			if logic.rng.randf() < 0.50 and not logic.is_goal_tile(player_id, final_target):
+				var curse_pos := logic.compute_pushback_tiles(player_id, 2)
+				if curse_pos != final_target:
+					pl["pos"] = curse_pos
+					AudioManager.play_sfx("dynamite", 0.08, 0.72)
+					_spawn_burst_vfx(grid_to_world(final_target), Color(1.0, 0.28, 0.42))
+					_show_toast("💣 CADEAU MAUDIT ! %s recule de 2 cases !" % str(pl["display_name"]), Color(1.0, 0.34, 0.44))
+					if pawn_nodes.has(player_id):
+						await pawn_nodes[player_id].animate_move_to(grid_to_world_seated(curse_pos))
+					final_target = curse_pos
+			else:
+				var bonus_pw := logic.pick_random_power_id(GameState.POWER_KEYS)
+				if pl["powers"].size() < GameState.MAX_POWERS_HELD:
+					pl["powers"].append(bonus_pw)
+				_show_toast("✨ JACKPOT MAUDIT ! Double pouvoir pour %s !" % str(pl["display_name"]), Color(1.0, 0.88, 0.24))
 		if not had_baited_gift and not hidden_from_viewer:
 			dialogue_director.propose_event("gift_grabbed", player_id, -1, logic.players, _build_banter_context())
 
@@ -3980,8 +4069,12 @@ func _execute_wall_placement(player_id: int, wx: int, wy: int, horizontal: bool)
 		if delta > worst_delta:
 			worst_delta = delta
 			blocked_id = oid
+	if player_id == 0 and not bool(logic.players[0].get("is_bot", true)) and total_turns <= 12:
+		_human_habits_live["early_walls"] = int(_human_habits_live.get("early_walls", 0)) + 1
 	if blocked_id >= 0:
 		diplomacy.add_grudge(blocked_id, player_id, clampf(float(worst_delta) * 0.9, 1.2, 4.5), logic.players)
+		if player_id == 0 and not bool(logic.players[0].get("is_bot", true)) and bool(logic.players[blocked_id].get("is_bot", false)) and worst_delta >= 2:
+			GameState.record_season_grudge(str(logic.players[blocked_id].get("char_id", "")), clampf(float(worst_delta) * 0.55, 1.0, 3.0))
 		diplomacy.record_target_blocked_by_coalition(player_id, blocked_id, worst_delta)
 		_dispatch_diplomacy_drama()
 		if player_id == 0 and worst_delta >= 2:
@@ -4022,7 +4115,7 @@ func _execute_wall_retrieve(player_id: int, wall_dict: Dictionary) -> void:
 func _execute_power_ninja(player_id: int, power_index: int) -> void:
 	var pl := logic.players[player_id]
 	pl["powers"].remove_at(power_index)
-	pl["stealth_turns"] = GameState.NINJA_DURATION_TURNS
+	pl["stealth_turns"] = GameState.NINJA_DURATION_TURNS + logic.stealth_bonus_turns
 	pl["stealth_last_known_pos"] = pl["pos"]
 	pl["powers_used"] += 1
 	total_powers_used += 1
@@ -5143,7 +5236,24 @@ func _trigger_match_end() -> void:
 	)
 	if counts_for_league:
 		var broke_coal := diplomacy.human_was_coalition_target and (human_won or diplomacy.human_broke_coalition)
-		ranked_res = GameState.record_ranked_result(human_won, human_rank, total_p, false, broke_coal)
+		var def_boss := (diplomacy.boss_slot_id >= 0 and human_won)
+		var nem_rank := -1
+		if diplomacy.nemesis_slot_id >= 0:
+			for rk_i in range(rankings.size()):
+				if int(rankings[rk_i].get("id", -1)) == diplomacy.nemesis_slot_id:
+					nem_rank = rk_i + 1
+					break
+		ranked_res = GameState.record_ranked_result(human_won, human_rank, total_p, false, broke_coal, def_boss, nem_rank)
+		# Update 5-axis Player Habit Profiler for adaptive Obsidienne+ AI!
+		var mv_n := maxi(1, int(_human_habits_live.get("moves", 0)))
+		var w_tot := maxi(1, h_walls)
+		GameState.update_player_match_habits({
+			"center_rush": float(_human_habits_live.get("center", 0)) / float(mv_n),
+			"gift_greed": clampf(float(_human_habits_live.get("gifts", 0)) / 3.0, 0.0, 1.0),
+			"early_wall": float(_human_habits_live.get("early_walls", 0)) / float(w_tot),
+			"weapon_aggr": clampf(float(_human_habits_live.get("weapons", 0)) / 2.5, 0.0, 1.0),
+			"right_flank_bias": float(_human_habits_live.get("right", 0)) / float(mv_n),
+		})
 
 	var key_msg := last_key_moment
 	if key_msg.is_empty():
@@ -5205,6 +5315,9 @@ func _trigger_match_end() -> void:
 		"rankings": rankings,
 		"game_mode": GameState.game_mode,
 		"ranked_result": ranked_res,
+		"mutators": _active_mutators.duplicate(true),
+		"is_boss_match": bool(_match_table_profile.get("is_boss_match", false)),
+		"boss_name": str((_match_table_profile.get("boss_guardian", {}) as Dictionary).get("name", "")),
 		"key_moment": key_msg,
 		"key_actor_char_id": key_cid,
 		"key_actor_name": key_actor,
@@ -7052,8 +7165,8 @@ func _update_hud() -> void:
 					player_status_labels[i].text = "💨 (%d)" % st_turns
 					player_status_labels[i].add_theme_color_override("font_color", Color(0.80, 0.68, 0.98))
 				elif bool(pl.get("is_bot", false)) and diplomacy != null and diplomacy.is_in_coalition(i):
-					player_status_labels[i].text = "🤝 PACTE"
-					player_status_labels[i].add_theme_color_override("font_color", Color(1.0, 0.42, 0.78))
+					player_status_labels[i].text = "👑 3v1 CHASSE" if diplomacy.coalition_is_royal_hunt else "🤝 PACTE"
+					player_status_labels[i].add_theme_color_override("font_color", Color(1.0, 0.82, 0.24) if diplomacy.coalition_is_royal_hunt else Color(1.0, 0.42, 0.78))
 				elif bool(pl.get("is_bot", false)) and diplomacy != null and bool(diplomacy.get_bot_profile(i).get("revealed", false)):
 					var bp := diplomacy.get_bot_profile(i)
 					player_status_labels[i].text = "%s %s" % [str(bp.get("icon", "")), str(bp.get("label", ""))]
@@ -8160,6 +8273,21 @@ func _dispatch_diplomacy_drama() -> void:
 		var p_name := str(logic.players[p_id].get("name", "Bot")) if (p_id >= 0 and p_id < logic.players.size()) else "Bot"
 		var t_name := str(logic.players[t_id].get("name", "Leader")) if (t_id >= 0 and t_id < logic.players.size()) else "Leader"
 		match kind:
+			"boss_intro":
+				AudioManager.play_sfx("victory", 0.06, 0.72)
+				_show_action_hint(str(ev.get("title", "⚔️ GARDIEN DE LIGUE !")), Color(1.0, 0.86, 0.24))
+				if a_id >= 0:
+					dialogue_director.propose_direct_line(a_id, l1, "smug", "Gardien Boss", Color(1.0, 0.84, 0.22), DialogueDirector.Priority.P1_CRITICAL, logic.players, true)
+			"royal_hunt":
+				AudioManager.play_sfx("panic", 0.06, 0.82)
+				_show_action_hint(str(ev.get("title", "👑 CHASSE ROYALE 3v1 !")), Color(1.0, 0.26, 0.42))
+				if a_id >= 0:
+					dialogue_director.propose_direct_line(a_id, l1, "angry", "Chasse 3v1", Color(1.0, 0.24, 0.42), DialogueDirector.Priority.P1_CRITICAL, logic.players, true)
+				if p_id >= 0:
+					dialogue_director.propose_direct_line(p_id, l2, "smug", "Meute", Color(1.0, 0.64, 0.18), DialogueDirector.Priority.P1_CRITICAL, logic.players, true)
+			"grudge_recall":
+				if a_id >= 0:
+					dialogue_director.propose_direct_line(a_id, l1, "angry", "Rancune", Color(1.0, 0.34, 0.24), DialogueDirector.Priority.P1_CRITICAL, logic.players, true)
 			"coalition_formed":
 				AudioManager.play_team_order()
 				_show_action_hint("🤝 COALITION ! %s & %s s'allient contre %s !" % [a_name, p_name, t_name], Color(1.0, 0.36, 0.72))

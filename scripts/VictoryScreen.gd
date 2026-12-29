@@ -275,52 +275,79 @@ func _build_ui() -> void:
 		var r_num_s: int = int(ranked_res.get("race_number", 1))
 		var r_tot_s: int = int(ranked_res.get("races_total", 10))
 		var s_pts: int = int(ranked_res.get("season_points_after_race", r_pts))
-		var p_tgt: int = int(ranked_res.get("promote_pts", 42))
+		var p_tgt: int = int(ranked_res.get("promote_pts", 40))
 		var old_lg: Dictionary = ranked_res.get("old_league", GameState.get_league_info())
 		tr_title = "+%d pts Ligue" % r_pts
-		tr_sub = "%s %s • C%d/%d (%d/%d pts)" % [str(old_lg.get("icon", "🏆")), str(old_lg.get("name", "Bronze")), r_num_s, r_tot_s, s_pts, p_tgt]
+		tr_sub = "%s %s • C%d/%d (%d/%d pts)" % [str(old_lg.get("icon", "🏆")), str(old_lg.get("display_name", old_lg.get("name", "Bronze 10"))), r_num_s, r_tot_s, s_pts, p_tgt]
 	elif not m_res.is_empty():
 		tr_title = "+%d Maîtrise" % int(m_res.get("gained", 60))
 		tr_sub = "%s • %s" % [str(m_res.get("tier_name", "Recrue")), str(m_res.get("title", ""))]
 	cards_row.add_child(_make_reward_card("res://assets/ui/aaa/ico_aaa_laurel_trophy.png", tr_title, tr_sub))
 
-	# 10-Race League Season Banner (Promotion / Relegation / Failed Tour / Live Tour Progress!)
+	# 10-Race Infinite Ascent Banner (Blitz +3 / Super-Saut +2 / Promotion +1 / Shield / Relegation / Live Progress!)
 	if has_league_season:
 		var outcome: String = str(ranked_res.get("season_outcome", "in_progress"))
 		var new_lg2: Dictionary = ranked_res.get("new_league", GameState.get_league_info())
+		var ndisp2: String = str(new_lg2.get("display_name", new_lg2.get("name", "Bronze 10")))
 		var s_pts2: int = int(ranked_res.get("season_points_after_race", 0))
-		var p_tgt2: int = int(ranked_res.get("promote_pts", 42))
+		var p_tgt2: int = int(ranked_res.get("promote_pts", 40))
 		var stay_tgt2: int = int(ranked_res.get("stay_pts", 0))
+		var super_tgt2: int = int(ranked_res.get("super_jump_pts", p_tgt2 + 18))
 		var r_num2: int = int(ranked_res.get("race_number", 1))
 		var bonus_lbl2: String = str(ranked_res.get("race_bonus_label", ""))
+		var nem_won: bool = bool(ranked_res.get("nemesis_bounty_won", false))
+		var nem_tag := " • ☠️ PRIME NÉMÉSIS !" if nem_won else ""
 
 		var l_bg := Color(0.11, 0.08, 0.30, 0.94)
 		var l_border := Color(0.45, 0.68, 1.0, 0.85)
 		var l_col := Color(0.92, 0.96, 1.0)
 		var l_msg := ""
 		match outcome:
+			"blitz_promoted":
+				l_bg = Color(0.24, 0.12, 0.42, 0.98)
+				l_border = UITheme.COL_BORDER_GOLD
+				l_col = Color(1.0, 0.94, 0.40)
+				l_msg = "⚡ BLITZ +%d DIVISIONS ! %s %s (%d pts) • +%d Coins • +%d XP !%s" % [
+					int(ranked_res.get("steps_jumped", 3)), str(new_lg2.get("icon", "⚡")), ndisp2,
+					s_pts2, int(ranked_res.get("season_coins_bonus", 0)), int(ranked_res.get("season_xp_bonus", 0)), nem_tag
+				]
+			"super_promoted":
+				l_bg = Color(0.10, 0.38, 0.28, 0.98)
+				l_border = UITheme.COL_BORDER_GOLD
+				l_col = Color(1.0, 0.94, 0.42)
+				l_msg = "⭐ SUPER-SAUT +%d DIVISIONS ! %s %s (%d pts) • +%d Coins • +%d XP !%s" % [
+					int(ranked_res.get("steps_jumped", 2)), str(new_lg2.get("icon", "⭐")), ndisp2,
+					s_pts2, int(ranked_res.get("season_coins_bonus", 0)), int(ranked_res.get("season_xp_bonus", 0)), nem_tag
+				]
 			"promoted":
 				l_bg = Color(0.10, 0.38, 0.22, 0.97)
 				l_border = UITheme.COL_BORDER_GOLD
 				l_col = Color(1.0, 0.94, 0.42)
-				l_msg = "🏆 PROMOTION ! %s Ligue %s débloquée (%d/%d pts) • +%d Coins • +%d XP !" % [
-					str(new_lg2.get("icon", "🏆")), str(new_lg2.get("name", "")),
-					s_pts2, p_tgt2, int(ranked_res.get("season_coins_bonus", 0)), int(ranked_res.get("season_xp_bonus", 0))
+				l_msg = "🏆 PROMOTION ! %s %s débloqué (%d/%d pts) • +%d Coins • +%d XP !%s" % [
+					str(new_lg2.get("icon", "🏆")), ndisp2,
+					s_pts2, p_tgt2, int(ranked_res.get("season_coins_bonus", 0)), int(ranked_res.get("season_xp_bonus", 0)), nem_tag
 				]
 			"crown_defended":
 				l_bg = Color(0.28, 0.16, 0.06, 0.97)
 				l_border = UITheme.COL_BORDER_GOLD
 				l_col = Color(1.0, 0.92, 0.36)
-				l_msg = "⚡ COURONNE LÉGENDE #%d ! (%d/%d pts) • +%d Coins • +%d XP !" % [
-					int(ranked_res.get("legend_crowns", 1)), s_pts2, p_tgt2,
-					int(ranked_res.get("season_coins_bonus", 0)), int(ranked_res.get("season_xp_bonus", 0))
+				l_msg = "✨ ASCENSION %s (Couronne #%d) ! (%d/%d pts) • +%d Coins • +%d XP !%s" % [
+					ndisp2, int(ranked_res.get("legend_crowns", 1)), s_pts2, p_tgt2,
+					int(ranked_res.get("season_coins_bonus", 0)), int(ranked_res.get("season_xp_bonus", 0)), nem_tag
+				]
+			"shield_saved":
+				l_bg = Color(0.12, 0.24, 0.42, 0.97)
+				l_border = Color(0.42, 0.86, 1.0)
+				l_col = Color(0.84, 0.96, 1.0)
+				l_msg = "🛡 BOUCLIER D'ARRIVÉE ! Relégation évitée en %s (%d/%d pts) • -%d XP • Compteur 0/10" % [
+					ndisp2, s_pts2, stay_tgt2, int(ranked_res.get("season_xp_penalty", 0))
 				]
 			"relegated":
 				l_bg = Color(0.38, 0.08, 0.12, 0.97)
 				l_border = Color(1.0, 0.34, 0.34)
 				l_col = Color(1.0, 0.82, 0.82)
-				l_msg = "🔻 RELÉGATION en Ligue %s (%d/%d pts maintien) • -%d XP • Compteur remis à 0/10" % [
-					str(new_lg2.get("name", "Bronze")), s_pts2, stay_tgt2, int(ranked_res.get("season_xp_penalty", 0))
+				l_msg = "🔻 RELÉGATION → %s %s (%d/%d pts maintien) • -%d XP • Compteur 0/10" % [
+					str(new_lg2.get("icon", "🔻")), ndisp2, s_pts2, stay_tgt2, int(ranked_res.get("season_xp_penalty", 0))
 				]
 			"failed_stay":
 				l_bg = Color(0.34, 0.18, 0.08, 0.97)
@@ -332,12 +359,13 @@ func _build_ui() -> void:
 			_:
 				var left_r := 10 - r_num2
 				var need_p := maxi(0, p_tgt2 - s_pts2)
-				var stay_str := (" • Maintien : %d pts" % stay_tgt2) if stay_tgt2 > 0 else ""
+				var need_super := maxi(0, super_tgt2 - s_pts2)
+				var stay_str := (" • Maintien %d" % stay_tgt2) if stay_tgt2 > 0 else ""
 				var extra_b := (" • 🌟 %s" % bonus_lbl2) if not bonus_lbl2.is_empty() else ""
 				if need_p == 0:
 					l_bg = Color(0.10, 0.32, 0.22, 0.94)
 					l_border = Color(0.38, 0.96, 0.62)
-					l_msg = "✓ MONTÉE ASSURÉE (%d/%d pts) • %d course(s) restante(s)%s" % [s_pts2, p_tgt2, left_r, extra_b]
+					l_msg = "✓ MONTÉE ASSURÉE (%d/%d pts) • Encore %d pts pour Super-Saut (+2) en %d course(s)%s" % [s_pts2, p_tgt2, need_super, left_r, extra_b]
 				else:
 					l_msg = "Tournée %d/10 : %d/%d pts (encore %d pts en %d courses)%s%s" % [r_num2, s_pts2, p_tgt2, need_p, left_r, stay_str, extra_b]
 
@@ -350,6 +378,34 @@ func _build_ui() -> void:
 		ll.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		UITheme.apply_label_style(ll, 13, l_col, true, 2)
 		lp.add_child(ll)
+
+		# Compact 10-race visual progress dots (live feedback after every race!)
+		var cur_snap := GameState.get_league_season_snapshot()
+		var cur_hist: Array = cur_snap.get("history", [])
+		if not cur_hist.is_empty():
+			var dot_row := HBoxContainer.new()
+			dot_row.alignment = BoxContainer.ALIGNMENT_CENTER
+			dot_row.add_theme_constant_override("separation", 5)
+			rv.add_child(dot_row)
+			for di in range(LeagueSeasonSystem.RACES_PER_SEASON):
+				var dp := PanelContainer.new()
+				dp.custom_minimum_size = Vector2(44, 22)
+				var dbg := Color(0.10, 0.08, 0.24, 0.85)
+				var dbd := Color(0.30, 0.34, 0.56, 0.65)
+				var dtxt := "C%d" % (di + 1)
+				if di < cur_hist.size():
+					var rec: Dictionary = cur_hist[di]
+					var rk := int(rec.get("rank", 4))
+					dtxt = "+%d" % int(rec.get("pts", 0))
+					dbg = Color(0.10, 0.42, 0.22, 0.96) if rk == 1 else (Color(0.12, 0.28, 0.54, 0.96) if rk == 2 else (Color(0.40, 0.24, 0.08, 0.96) if rk == 3 else Color(0.40, 0.10, 0.14, 0.96)))
+					dbd = Color(0.38, 0.96, 0.58) if rk == 1 else (Color(0.42, 0.82, 1.0) if rk == 2 else (Color(1.0, 0.68, 0.22) if rk == 3 else Color(1.0, 0.34, 0.34)))
+				dp.add_theme_stylebox_override("panel", UITheme.make_panel_style(dbg, dbd, 6, 1, 2, 1, 1))
+				var dl := Label.new()
+				dl.text = dtxt
+				dl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				UITheme.apply_label_style(dl, 10, Color.WHITE, true, 1)
+				dp.add_child(dl)
+				dot_row.add_child(dp)
 
 	# Compact Active Missions Progress Strip (retention loop!)
 	var missions := GameState.get_active_missions()
