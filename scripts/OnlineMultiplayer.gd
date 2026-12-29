@@ -197,9 +197,11 @@ func _parse_startup_cmdline_invite() -> void:
 	all_args.append_array(OS.get_cmdline_args())
 	for arg in all_args:
 		var a := str(arg).strip_edges().trim_prefix("\"").trim_suffix("\"")
-		if a.to_lower().begins_with("mawarivals://"):
-			pending_startup_invite = a
-			return
+		var low := a.to_lower()
+		if low.begins_with("https://") or low.begins_with("http://") or low.begins_with("mawarivals://"):
+			if "room=" in low or "code=" in low or "join=" in low:
+				pending_startup_invite = a
+				return
 		if a.begins_with("--join="):
 			pending_startup_invite = a.substr(7).strip_edges().trim_prefix("\"").trim_suffix("\"")
 			return

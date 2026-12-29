@@ -27,6 +27,7 @@ func _run_all() -> void:
 	_test_v28_powers_and_zero_deadlock()
 	_test_stealth_masking_and_secret_key_guard()
 	_test_responsive_16_9_cross_device_framing()
+	_test_https_universal_invite_links_and_qr()
 	await _test_true_pause_freezes_timers_and_audio()
 
 	print("----------------------------------------------------------------------")
@@ -204,6 +205,25 @@ func _test_responsive_16_9_cross_device_framing() -> void:
 	var f_4_3 := ArenaInputController.compute_16_9_arena_framing(Vector2(1024, 768))
 	_assert(float(f_4_3["fov"]) > 48.0, "4:3 tablet expands vertical FOV so East/West borders never clip")
 	_assert((f_4_3["aspect_uv_scale"] as Vector2).y > 1.30, "4:3 tablet scales backdrop UV.y in lockstep with expanded FOV")
+
+func _test_https_universal_invite_links_and_qr() -> void:
+	var web_uri := QRCodeGenerator.build_invite_uri("k7ma")
+	_assert(web_uri.begins_with("https://"), "Invite URI uses standard browser-native https:// scheme (%s)" % web_uri)
+	_assert(not ("mawarivals://" in web_uri), "Invite URI never uses custom mawarivals:// scheme")
+	_assert("?room=K7MA" in web_uri, "Invite URI carries standard ?room=CODE query param")
+
+	# Full ISO QR encode -> image -> decode -> parse round-trip with real HTTPS URL!
+	var qr_img := QRCodeGenerator.make_qr_image(web_uri, 320, 4)
+	var dec := QRCodeGenerator.decode_qr_image(qr_img)
+	_assert(bool(dec.get("ok", false)) and str(dec.get("payload", "")) == web_uri, "HTTPS invite URL round-trips cleanly through ISO QR encode/decode")
+	var parsed := QRCodeGenerator.parse_invite_payload(str(dec.get("payload", "")))
+	_assert(bool(parsed.get("ok", false)) and str(parsed.get("mode", "")) == "supabase" and str(parsed.get("code", "")) == "K7MA", "HTTPS invite URL parses into online room K7MA")
+
+	# LAN fallback URL also uses browser-safe https:// with &lan=IP:PORT
+	var lan_uri := QRCodeGenerator.build_invite_uri("ab12", "192.168.1.42", 24565)
+	_assert(lan_uri.begins_with("https://") and "?room=AB12&lan=192.168.1.42:24565" in lan_uri, "LAN invite URL uses browser-safe https:// format")
+	var parsed_lan := QRCodeGenerator.parse_invite_payload(lan_uri)
+	_assert(bool(parsed_lan.get("ok", false)) and str(parsed_lan.get("mode", "")) == "lan" and str(parsed_lan.get("code", "")) == "AB12" and int(parsed_lan.get("lan_port", 0)) == 24565, "HTTPS LAN invite URL parses host, port and room code cleanly")
 
 func _test_true_pause_freezes_timers_and_audio() -> void:
 	# 1. Static regression guard: GameArena.gd must NEVER call raw get_tree().create_timer() outside _gameplay_timer()

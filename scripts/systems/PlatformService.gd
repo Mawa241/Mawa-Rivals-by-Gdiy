@@ -221,21 +221,32 @@ func extract_web_url_invite_code() -> String:
 	var win = JavaScriptBridge.get_interface("window")
 	if win == null or win.location == null:
 		return ""
+	var found_invite := ""
 	var search_str := str(win.location.search)
 	if not search_str.is_empty():
 		var params = JavaScriptBridge.create_object("URLSearchParams", search_str)
 		if params != null:
+			var code := ""
 			for key in ["room", "join", "code"]:
 				if bool(params.has(key)):
 					var val := str(params.get(key)).strip_edges().to_upper()
 					if val.length() >= 4:
-						return val
-	var hash_str := str(win.location.hash).trim_prefix("#")
-	if hash_str.begins_with("room=") or hash_str.begins_with("join="):
-		var eq := hash_str.find("=")
-		if eq > 0:
-			return hash_str.substr(eq + 1).strip_edges().to_upper()
-	return ""
+						code = val
+						break
+			if not code.is_empty():
+				var lan_val := str(params.get("lan")).strip_edges() if bool(params.has("lan")) else ""
+				found_invite = ("%s@%s" % [code, lan_val]) if not lan_val.is_empty() else code
+	if found_invite.is_empty():
+		var hash_str := str(win.location.hash).trim_prefix("#")
+		if hash_str.begins_with("room=") or hash_str.begins_with("join=") or hash_str.begins_with("code="):
+			var eq := hash_str.find("=")
+			if eq > 0:
+				found_invite = hash_str.substr(eq + 1).strip_edges().to_upper()
+	# Clean ?room=... from browser bar after capture so a refresh does not rejoin an expired salon
+	if not found_invite.is_empty() and win.history != null:
+		var clean_path := str(win.location.pathname)
+		win.history.replaceState(null, "", clean_path)
+	return found_invite
 
 func _forward_web_invite_if_present() -> void:
 	var web_code := extract_web_url_invite_code()

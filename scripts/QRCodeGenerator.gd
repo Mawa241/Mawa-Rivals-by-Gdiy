@@ -285,7 +285,7 @@ static func _compute_penalty(matrix: Array) -> int:
 static func encode_matrix(payload: String) -> Dictionary:
 	var text := payload.strip_edges()
 	if text.is_empty():
-		text = "mawarivals://join?code=MAWA"
+		text = build_invite_uri("MAWA")
 	var byte_len := text.to_utf8_buffer().size()
 	var version := _choose_version(byte_len)
 	var spec: Dictionary = VERSION_SPECS[version]
@@ -607,18 +607,72 @@ static func _decode_matrix_version(mat: Array, version: int) -> Dictionary:
 	return {"ok": true, "payload": out_bytes.get_string_from_utf8(), "version": version, "mask": matched_mask}
 
 # ==============================================================================
-# INVITE URI & ROOM CODE PARSER (ONLINE SUPABASE + DIRECT LAN + DEEP-LINKS)
+# UNIVERSAL HTTPS WEB/PWA INVITE URL & ROOM CODE PARSER
+# Always generates browser-native `https://.../?room=CODE` links (NEVER custom
+# `mawarivals://` schemes that browsers block with ERR_UNKNOWN_URL_SCHEME!).
+# Compatible with iOS Safari, Android Chrome, Desktop browsers, PWA & App Links.
 # ==============================================================================
+
+const DEFAULT_PUBLIC_WEB_URL: String = "https://mawa241.github.io/Mawa-Rivals-by-Gdiy/"
+static var _cached_public_web_url: String = ""
+
+static func _normalize_web_base_url(raw: String) -> String:
+	var u := raw.strip_edges()
+	if u.is_empty():
+		return ""
+	var low := u.to_lower()
+	if not low.begins_with("https://") and not low.begins_with("http://localhost") and not low.begins_with("http://127.0.0.1"):
+		return ""
+	var q_pos := u.find("?")
+	if q_pos >= 0:
+		u = u.left(q_pos)
+	var h_pos := u.find("#")
+	if h_pos >= 0:
+		u = u.left(h_pos)
+	if u.ends_with("/index.html"):
+		u = u.left(u.length() - 10)
+	if not u.ends_with("/"):
+		u += "/"
+	return u
+
+static func get_public_web_base_url() -> String:
+	# 1. On Web / PWA, always use the live browser URL so links match the exact deployed host!
+	if OS.has_feature("web") and Engine.has_singleton("JavaScriptBridge"):
+		var win: Variant = JavaScriptBridge.get_interface("window")
+		if win != null and win.location != null:
+			var live_u := _normalize_web_base_url(str(win.location.origin) + str(win.location.pathname))
+			if not live_u.is_empty():
+				return live_u
+	if not _cached_public_web_url.is_empty():
+		return _cached_public_web_url
+	# 2. Optional admin/build override in config/supabase_config.json ("web_url") or OS env MAWA_WEB_URL
+	if FileAccess.file_exists("res://config/supabase_config.json"):
+		var f := FileAccess.open("res://config/supabase_config.json", FileAccess.READ)
+		if f != null:
+			var parsed: Variant = JSON.parse_string(f.get_as_text())
+			f.close()
+			if parsed is Dictionary:
+				var cfg_u := _normalize_web_base_url(str((parsed as Dictionary).get("web_url", "")))
+				if not cfg_u.is_empty():
+					_cached_public_web_url = cfg_u
+					return _cached_public_web_url
+	var env_u := _normalize_web_base_url(OS.get_environment("MAWA_WEB_URL"))
+	if not env_u.is_empty():
+		_cached_public_web_url = env_u
+		return _cached_public_web_url
+	_cached_public_web_url = DEFAULT_PUBLIC_WEB_URL
+	return _cached_public_web_url
 
 static func build_invite_uri(room_code: String, lan_host: String = "", lan_port: int = 0) -> String:
 	var clean_code := room_code.strip_edges().to_upper()
+	var base := get_public_web_base_url()
 	if not lan_host.is_empty() and lan_port > 0:
-		return "mawarivals://join?code=%s&lan=%s:%d" % [clean_code, lan_host, lan_port]
-	return "mawarivals://join?code=%s" % clean_code
+		return "%s?room=%s&lan=%s:%d" % [base, clean_code, lan_host, lan_port]
+	return "%s?room=%s" % [base, clean_code]
 
 static func build_share_message(room_code: String, host_pseudo: String, mode_label: String, invite_uri: String) -> String:
 	var clean_code := room_code.strip_edges().to_upper()
-	return "Rejoins ma partie MAWA RIVALS ! (%s - Hote: %s)\nCode du salon : %s\nLien direct : %s" % [
+	return "Rejoins ma partie MAWA RIVALS ! (%s - Hôte: %s)\nCode du salon : %s\nJouer directement : %s" % [
 		mode_label, host_pseudo, clean_code, invite_uri
 	]
 
@@ -648,12 +702,12 @@ static func parse_invite_payload(raw_input: String) -> Dictionary:
 	if txt.is_empty():
 		return {"ok": false, "error": "Entre un code de salon ou colle un lien d'invitation."}
 
-	# 1. Extract URI if pasted alone or inside a multi-line WhatsApp/Discord message!
-	var uri_idx := txt.find("mawarivals://")
-	if uri_idx < 0:
-		uri_idx = txt.find("https://")
+	# 1. Extract universal HTTPS/HTTP URL (or legacy deep-link) if pasted alone or inside a message!
+	var uri_idx := txt.find("https://")
 	if uri_idx < 0:
 		uri_idx = txt.find("http://")
+	if uri_idx < 0:
+		uri_idx = txt.find("mawarivals://")
 	if uri_idx >= 0:
 		var uri_str := _extract_token_until_whitespace(txt, uri_idx)
 		var q_idx := uri_str.find("?")
@@ -728,7 +782,7 @@ static func parse_invite_payload(raw_input: String) -> Dictionary:
 			if cand != "DU" and cand != "SALON":
 				return {"ok": true, "mode": "supabase", "code": cand, "lan_host": "", "lan_port": 0}
 
-	return {"ok": false, "error": "Format invalide. Entre un code (ex: K7MA), un lien mawarivals:// ou CODE@IP:PORT."}
+	return {"ok": false, "error": "Format invalide. Entre un code (ex: K7MA), un lien https://.../?room=K7MA ou CODE@IP:PORT."}
 
 static func _split_host_port(raw: String) -> Dictionary:
 	var s := raw.strip_edges()

@@ -12,6 +12,11 @@ concurrency:
   group: build-targets-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
 env:
   GODOT_VERSION: "4.5.2"
 
@@ -76,10 +81,11 @@ jobs:
           unzip -q /tmp/templates.tpz -d /tmp/templates-extracted
           mv /tmp/templates-extracted/templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
 
-      - name: Inject optional public Supabase config (strictly blocking secret keys)
+      - name: Inject optional public Supabase & Web URL config (strictly blocking secret keys)
         env:
           PUB_URL: ${{ vars.MAWA_SUPABASE_URL }}
           PUB_KEY: ${{ vars.MAWA_SUPABASE_PUBLISHABLE_KEY }}
+          WEB_URL: ${{ vars.MAWA_WEB_URL }}
         run: |
           if [ -n "$PUB_URL" ] && [ -n "$PUB_KEY" ]; then
             case "$PUB_KEY" in
@@ -89,7 +95,7 @@ jobs:
                 ;;
             esac
             mkdir -p config
-            printf '{\n  "url": "%s",\n  "publishable_key": "%s"\n}\n' "$PUB_URL" "$PUB_KEY" > config/supabase_config.json
+            printf '{\n  "url": "%s",\n  "publishable_key": "%s",\n  "web_url": "%s"\n}\n' "$PUB_URL" "$PUB_KEY" "${WEB_URL:-https://mawa241.github.io/Mawa-Rivals-by-Gdiy/}" > config/supabase_config.json
           fi
 
       - name: Import project resources
@@ -133,3 +139,31 @@ jobs:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.output_dir }}/
           retention-days: 14
+
+  deploy-web-pages:
+    name: Deploy Web PWA to GitHub Pages (HTTPS)
+    needs: build-cross-platform
+    if: always() && github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Download built Web PWA bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: mawa-rivals-web-pwa
+          path: pages_dist
+
+      - name: Setup GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: pages_dist
+
+      - name: Deploy HTTPS PWA to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

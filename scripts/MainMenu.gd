@@ -2061,7 +2061,7 @@ func _build_join_salon_view() -> Control:
 	vbox.add_child(UITheme.make_banner_header("REJOINDRE UN", "SALON", 30))
 
 	var sub_lbl := Label.new()
-	sub_lbl.text = "Entre le code du salon, colle un lien d'invitation (mawarivals:// ou CODE@IP:PORT) ou importe un QR Code !"
+	sub_lbl.text = "Entre le code du salon, colle un lien https://.../?room=CODE (ou CODE@IP:PORT) ou importe un QR Code !"
 	sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	UITheme.apply_label_style(sub_lbl, 15, Color(0.90, 0.92, 1.0), false, 2)
 	vbox.add_child(sub_lbl)
@@ -2173,7 +2173,7 @@ func _build_join_salon_view() -> Control:
 	UITheme.apply_label_style(qhdr, 23, Color(1.0, 0.90, 0.30), true, 3)
 	qv.add_child(qhdr)
 
-	qv.add_child(UITheme.make_qr_code_widget("mawarivals://join?code=MAWA", 106))
+	qv.add_child(UITheme.make_qr_code_widget(QRCodeGenerator.build_invite_uri("MAWA"), 106))
 
 	var q_note := Label.new()
 	q_note.text = "Importe la capture PNG/JPG du QR Code envoyée par ton ami pour décoder et rejoindre automatiquement son salon !"
@@ -2518,7 +2518,7 @@ func _build_waiting_lobby_view() -> Control:
 	inv_left.add_child(_lobby_code_lbl)
 
 	_lobby_link_lbl = Label.new()
-	_lobby_link_lbl.text = "mawarivals://join?code=K7MA"
+	_lobby_link_lbl.text = QRCodeGenerator.build_invite_uri("K7MA")
 	_lobby_link_lbl.clip_text = true
 	_lobby_link_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	UITheme.apply_label_style(_lobby_link_lbl, 11, Color(0.74, 0.92, 1.0), false, 1)
@@ -2698,6 +2698,8 @@ func _refresh_waiting_lobby() -> void:
 		_lobby_conn_lbl.text = "🤖 Local"
 		UITheme.apply_label_style(_lobby_conn_lbl, 14, Color(0.84, 0.86, 1.0), true, 2)
 	_lobby_code_lbl.text = "Code : %s" % GameState.salon_room_code
+	if _lobby_link_lbl != null:
+		_lobby_link_lbl.text = QRCodeGenerator.build_invite_uri(GameState.salon_room_code)
 	if _lobby_start_btn != null:
 		_lobby_start_btn.disabled = false
 		_lobby_start_btn.text = "🏁  DÉMARRER LA PARTIE LOCALE"
