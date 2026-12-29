@@ -39,8 +39,13 @@ func transition_to(scene_path: String, fade_out_sec: float = 0.16, fade_in_sec: 
 	tw_in.tween_property(_curtain, "color:a", 1.0, fade_out_sec).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	await tw_in.finished
 
-	# Ensure scene tree is never left paused across a scene swap
+	# Ensure scene tree, time scale, audio & recorder are never left paused across a scene swap
+	Engine.time_scale = 1.0
 	get_tree().paused = false
+	if AudioManager != null and AudioManager.has_method("set_game_paused"):
+		AudioManager.set_game_paused(false)
+	if ReplayRecorder != null and ReplayRecorder.has_method("set_paused"):
+		ReplayRecorder.set_paused(false)
 	var err := get_tree().change_scene_to_file(scene_path)
 	if err != OK:
 		push_error("SceneTransition failed to load: %s (err=%d)" % [scene_path, err])

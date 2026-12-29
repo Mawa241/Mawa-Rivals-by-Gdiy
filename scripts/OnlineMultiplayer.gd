@@ -100,6 +100,7 @@ var _mm_busy: bool = false
 var pending_startup_invite: String = ""
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	_lan = LanRelayTransport.new()
 	_lan.name = "LanRelayTransport"
 	add_child(_lan)

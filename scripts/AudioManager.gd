@@ -49,6 +49,7 @@ var _sfx_cache: Dictionary = {}
 var _gibberish_cache: Dictionary = {}
 var _spatial_bus_name: String = "Master"
 var _reverb_effect: AudioEffectReverb = null
+var _game_paused: bool = false
 
 const MENU_BGM_PATH: String = "res://assets/audio/bgm_arena.ogg"
 const NIGHT_AMB_PATH: String = "res://assets/audio/ambience/amb_night_world.ogg"
@@ -438,7 +439,48 @@ func _start_bgm_deferred() -> void:
 		return
 	_try_play_bgm()
 
+func set_game_paused(paused: bool) -> void:
+	if _game_paused == paused:
+		return
+	_game_paused = paused
+	if _crossfade_tween != null and _crossfade_tween.is_valid():
+		if paused:
+			_crossfade_tween.pause()
+		else:
+			_crossfade_tween.play()
+	if _amb_tween != null and _amb_tween.is_valid():
+		if paused:
+			_amb_tween.pause()
+		else:
+			_amb_tween.play()
+	for bp in _bgm_players:
+		if bp != null and (bp.playing or bp.stream_paused):
+			bp.stream_paused = paused
+	for ap in _amb_players:
+		if ap != null and (ap.playing or ap.stream_paused):
+			ap.stream_paused = paused
+	if _night_amb_player != null and (_night_amb_player.playing or _night_amb_player.stream_paused):
+		_night_amb_player.stream_paused = paused
+	if _amb_4d_orbit_player != null and (_amb_4d_orbit_player.playing or _amb_4d_orbit_player.stream_paused):
+		_amb_4d_orbit_player.stream_paused = paused
+	for sp3 in _sfx_3d_pool:
+		if sp3 != null and (sp3.playing or sp3.stream_paused):
+			sp3.stream_paused = paused
+	for vp in _voice_players:
+		if vp != null and (vp.playing or vp.stream_paused):
+			vp.stream_paused = paused
+	for vp3 in _voice_3d_pool:
+		if vp3 != null and (vp3.playing or vp3.stream_paused):
+			vp3.stream_paused = paused
+	if not paused:
+		apply_audio_settings()
+
+func is_game_paused() -> bool:
+	return _game_paused
+
 func _process(delta: float) -> void:
+	if _game_paused:
+		return
 	# 1. Dynamic musical intensity & climax shift
 	if absf(_dynamic_intensity - _target_intensity) > 0.002:
 		_dynamic_intensity = lerpf(_dynamic_intensity, _target_intensity, clampf(delta * 2.2, 0.0, 1.0))
@@ -480,6 +522,8 @@ func _process(delta: float) -> void:
 				_night_amb_player.stop()
 
 func _input(event: InputEvent) -> void:
+	if _game_paused:
+		return
 	var ap := _get_active_bgm_player()
 	if ap == null:
 		return
@@ -662,34 +706,34 @@ func apply_audio_settings() -> void:
 	var m := _get_master_mul()
 	if m <= 0.01 or GameState.music_volume <= 0.01:
 		ap.volume_db = -80.0
-		if ap.playing:
+		if ap.playing or ap.stream_paused:
 			ap.stop()
 	else:
 		ap.volume_db = _get_target_bgm_db()
 		ap.pitch_scale = 1.0 + _dynamic_intensity * 0.045
-		if not ap.playing and _bgm_started:
+		if not _game_paused and not ap.playing and _bgm_started:
 			ap.play()
 
 	var amb := _get_active_amb_player()
 	if amb != null:
 		if m <= 0.01 or GameState.ambience_volume <= 0.01 or _current_amb_arena.is_empty():
 			amb.volume_db = -80.0
-			if amb.playing:
+			if amb.playing or amb.stream_paused:
 				amb.stop()
-			if _amb_4d_orbit_player != null and _amb_4d_orbit_player.playing:
+			if _amb_4d_orbit_player != null and (_amb_4d_orbit_player.playing or _amb_4d_orbit_player.stream_paused):
 				_amb_4d_orbit_player.stop()
 		else:
 			amb.volume_db = _get_target_amb_db()
-			if not amb.playing and amb.stream != null:
+			if not _game_paused and not amb.playing and amb.stream != null:
 				amb.play()
 			if _amb_4d_orbit_player != null and _amb_4d_orbit_player.stream != null:
 				_amb_4d_orbit_player.volume_db = _get_target_4d_amb_db()
-				if not _amb_4d_orbit_player.playing:
+				if not _game_paused and not _amb_4d_orbit_player.playing:
 					_amb_4d_orbit_player.play()
 	if _night_amb_player != null:
 		if m <= 0.01 or GameState.ambience_volume <= 0.01 or _current_amb_arena.is_empty() or _night_blend <= 0.03:
 			_night_amb_player.volume_db = -80.0
-			if _night_amb_player.playing:
+			if _night_amb_player.playing or _night_amb_player.stream_paused:
 				_night_amb_player.stop()
 		else:
 			_night_amb_player.volume_db = _get_target_night_amb_db()
@@ -723,6 +767,8 @@ func play_sfx_pitched(sfx_name: String, pitch_scale_val: float, volume_mult: flo
 	first.play()
 
 func play_sfx_3d(sfx_name: String, world_pos: Vector3, pitch_jitter: float = 0.06, volume_mult: float = 0.92) -> void:
+	if _game_paused:
+		return
 	var m := _get_master_mul()
 	if m <= 0.01 or GameState.sfx_volume <= 0.01 or _sfx_3d_pool.is_empty():
 		return
@@ -836,8 +882,11 @@ func play_gibberish(char_id: String, expr: String = "idle", world_pos: Vector3 =
 
 	var voice_gain := clampf(m * GameState.voice_volume * 0.42, 0.0001, 1.0)
 	if world_pos != Vector3.INF and not _voice_3d_pool.is_empty():
+		if _game_paused:
+			return
 		var vp3: AudioStreamPlayer3D = _voice_3d_pool[_voice_rr % _voice_3d_pool.size()]
 		_voice_rr += 1
+		vp3.stream_paused = false
 		vp3.global_position = world_pos
 		vp3.stream = clips[clip_idx]
 		vp3.volume_db = linear_to_db(clampf(voice_gain * 1.25, 0.0001, 1.2))
@@ -849,6 +898,7 @@ func play_gibberish(char_id: String, expr: String = "idle", world_pos: Vector3 =
 		return
 	var vp: AudioStreamPlayer = _voice_players[_voice_rr % _voice_players.size()]
 	_voice_rr += 1
+	vp.stream_paused = false
 	vp.stream = clips[clip_idx]
 	vp.volume_db = linear_to_db(voice_gain)
 	vp.pitch_scale = clampf(pitch, 0.72, 1.48)

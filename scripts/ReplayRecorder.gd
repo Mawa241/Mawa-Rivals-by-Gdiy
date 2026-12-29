@@ -124,8 +124,18 @@ func _find_ffmpeg_executable() -> String:
 			d.list_dir_end()
 	return ""
 
-func _process(delta: float) -> void:
+func set_paused(paused: bool) -> void:
 	if not is_recording:
+		return
+	if OS.has_feature("web") and _is_web_recording and _web_recorder != null:
+		var st := str(_web_recorder.state)
+		if paused and st == "recording":
+			_web_recorder.pause()
+		elif not paused and st == "paused":
+			_web_recorder.resume()
+
+func _process(delta: float) -> void:
+	if not is_recording or get_tree().paused:
 		return
 	recorded_duration += delta
 	if OS.has_feature("web") or DisplayServer.get_name() == "headless":

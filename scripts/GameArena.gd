@@ -173,7 +173,16 @@ var combo_label: Label
 var combo_tween: Tween
 var pause_panel: Control
 var pause_rules_panel: PanelContainer
+var _pause_status_lbl: Label
+var _pause_header_holder: Control
 var quit_confirm_panel: Control
+
+class _PauseInputCatcher extends Node:
+	var owner_arena: Node = null
+	func _unhandled_input(event: InputEvent) -> void:
+		if owner_arena != null and is_instance_valid(owner_arena) and event.is_action_pressed("pause_game"):
+			owner_arena.call("_toggle_pause")
+			get_viewport().set_input_as_handled()
 
 # In-World Speech Bubble & Independent Intelligent DialogueDirector
 var speech_bubble: SpeechBubble3D
@@ -229,6 +238,7 @@ var _pass_privacy_sub: Label
 var _pass_privacy_active: bool = false
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_PAUSABLE
 	PillowfortGamepad.clear_controls()
 	_active_arena = GameState.get_active_arena()
 	AudioManager.play_arena_bgm(str(_active_arena["id"]))
@@ -276,6 +286,12 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	Engine.time_scale = 1.0
+	if get_tree() != null:
+		get_tree().paused = false
+	if AudioManager != null and AudioManager.has_method("set_game_paused"):
+		AudioManager.set_game_paused(false)
+	if ReplayRecorder != null and ReplayRecorder.has_method("set_paused"):
+		ReplayRecorder.set_paused(false)
 	if GameState != null and GameState.settings_changed.is_connected(_on_runtime_settings_changed):
 		GameState.settings_changed.disconnect(_on_runtime_settings_changed)
 	if OnlineMultiplayer != null:
@@ -2150,12 +2166,12 @@ func _begin_turn(player_id: int) -> void:
 				stw.tween_property(p_shiver, "position:x", bx + 0.08, 0.06)
 				stw.tween_property(p_shiver, "position:x", bx - 0.08, 0.06)
 			stw.tween_property(p_shiver, "position:x", bx, 0.05)
-		await get_tree().create_timer(0.85).timeout
+		await _gameplay_timer(0.85).timeout
 		if not is_inside_tree():
 			return
 		_clear_frozen_ice_visual(current_player_id, true)
 		_update_hud()
-		await get_tree().create_timer(0.32).timeout
+		await _gameplay_timer(0.32).timeout
 		is_busy = false
 		if not match_over and is_inside_tree():
 			_advance_to_next_player()
@@ -2168,7 +2184,7 @@ func _begin_turn(player_id: int) -> void:
 		_show_toast("%s est étourdi par la Mitrailleuse et passe son tour !" % pl["display_name"], Color(1.0, 0.52, 0.22))
 		_spawn_emote_bubble(current_player_id, "Aïe, ma tête...", "dizzy")
 		pawn_nodes[current_player_id].set_expression("dizzy", 2.0)
-		await get_tree().create_timer(1.05).timeout
+		await _gameplay_timer(1.05).timeout
 		is_busy = false
 		if not match_over and is_inside_tree():
 			_advance_to_next_player()
@@ -2222,7 +2238,7 @@ func _run_bot_turn() -> void:
 	var think_min := float(pl.get("think_min", 0.65))
 	var think_max := float(pl.get("think_max", 1.05))
 	var think_delay := randf_range(think_min, think_max)
-	await get_tree().create_timer(think_delay).timeout
+	await _gameplay_timer(think_delay).timeout
 	if not is_inside_tree() or match_over:
 		return
 	var team_dir := _consume_team_directive_for_bot(current_player_id)
@@ -2357,11 +2373,16 @@ func _trigger_cam_focus(world_pos: Vector3, strength: float = 0.28, duration: fl
 	_cam_focus_duration = maxf(0.20, duration)
 	_cam_focus_timer = _cam_focus_duration
 
+func _gameplay_timer(duration_sec: float, ignore_time_scale: bool = false) -> SceneTreeTimer:
+	# Strictly pausable (process_always = false) so bots, turns, moves,
+	# weapon timers & hitstops freeze 100% solid whenever the game is paused!
+	return get_tree().create_timer(duration_sec, false, false, ignore_time_scale)
+
 func _trigger_hitstop(duration_sec: float = 0.042) -> void:
 	if not is_inside_tree() or DisplayServer.get_name() == "headless":
 		return
 	Engine.time_scale = 0.05
-	await get_tree().create_timer(duration_sec, true, false, true).timeout
+	await _gameplay_timer(duration_sec, true).timeout
 	if is_inside_tree():
 		Engine.time_scale = 1.0
 
@@ -2580,6 +2601,8 @@ func _apply_time_of_day_lighting() -> void:
 		dialogue_director.propose_event("night_falling", spk, -1, logic.players, _build_banter_context())
 
 func _process(delta: float) -> void:
+	if get_tree().paused:
+		return
 	anim_time += delta
 	_update_sky_backdrop_scale()
 
@@ -2814,11 +2837,7 @@ func _on_turn_timeout() -> void:
 # ==============================================================================
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("pause_game"):
-		_toggle_pause()
-		return
-
-	if match_over or get_tree().paused:
+	if match_over or get_tree().paused or _is_pause_overlay_open():
 		return
 
 	# === FREE INTERACTIVE CAMERA ZOOM & PAN (Works anytime during live play & bot turns!) ===
@@ -3645,7 +3664,7 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 				final_target = fallback_moves[0]
 			else:
 				final_target = old_pos
-		await get_tree().create_timer(0.24).timeout
+		await _gameplay_timer(0.24).timeout
 		if not is_inside_tree():
 			return
 
@@ -3665,7 +3684,7 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 		if pawn_nodes.has(player_id):
 			pawn_nodes[player_id].position = grid_to_world_seated(final_target)
 		_sync_tile_depressions()
-		await get_tree().create_timer(0.22).timeout
+		await _gameplay_timer(0.22).timeout
 		if not is_inside_tree():
 			return
 	else:
@@ -3884,7 +3903,7 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 		pl["stealth_turns"] = maxi(0, int(pl["stealth_turns"]) - 1)
 		if int(pl["stealth_turns"]) <= 0:
 			_reveal_stealth_pawn(player_id, false)
-			await get_tree().create_timer(0.32).timeout
+			await _gameplay_timer(0.32).timeout
 		else:
 			_sync_stealth_visibility()
 
@@ -3943,7 +3962,7 @@ func _execute_wall_placement(player_id: int, wx: int, wy: int, horizontal: bool)
 	if player_id == 0:
 		_advance_tutorial_if_step(2)
 
-	await get_tree().create_timer(0.28).timeout
+	await _gameplay_timer(0.28).timeout
 	ReplayRecorder.capture_beat()
 
 func _execute_wall_retrieve(player_id: int, wall_dict: Dictionary) -> void:
@@ -3966,7 +3985,7 @@ func _execute_wall_retrieve(player_id: int, wall_dict: Dictionary) -> void:
 	_trigger_rivalry_exchange("wall_recycle", player_id, -1)
 	pawn_nodes[player_id].set_expression("smug", 1.8)
 	_update_hud()
-	await get_tree().create_timer(0.28).timeout
+	await _gameplay_timer(0.28).timeout
 
 func _execute_power_ninja(player_id: int, power_index: int) -> void:
 	var pl := logic.players[player_id]
@@ -3991,7 +4010,7 @@ func _execute_power_ninja(player_id: int, power_index: int) -> void:
 	_update_hud()
 	var nearby := _find_nearest_rival(player_id, 6)
 	_trigger_rivalry_exchange("ninja_used", player_id, nearby, "smug", "surprised", false)
-	await get_tree().create_timer(0.42).timeout
+	await _gameplay_timer(0.42).timeout
 
 func _execute_power_laser_wall(player_id: int, power_index: int, wx: int, wy: int, horizontal: bool) -> void:
 	var pl := logic.players[player_id]
@@ -4035,7 +4054,7 @@ func _execute_power_laser_wall(player_id: int, power_index: int, wx: int, wy: in
 		_trigger_rivalry_exchange("laser_wall_block", player_id, blocked_id, "smug", "angry", true)
 	else:
 		dialogue_director.propose_event("wall_placed", player_id, -1, logic.players, _build_banter_context())
-	await get_tree().create_timer(0.30).timeout
+	await _gameplay_timer(0.30).timeout
 	ReplayRecorder.capture_beat()
 
 func _execute_power_trap(player_id: int, power_index: int, trap_type: String, tile: Vector2i) -> void:
@@ -4055,7 +4074,7 @@ func _execute_power_trap(player_id: int, power_index: int, trap_type: String, ti
 	if hidden_pid >= 0 and hidden_pid != player_id and logic.is_player_hidden_from(hidden_pid, player_id):
 		_reveal_stealth_pawn(hidden_pid, true)
 		_show_combo_callout("DÉMASQUÉ !", "Piège posé pile sur le ninja !", Color(1.0, 0.42, 0.22))
-		await get_tree().create_timer(0.28).timeout
+		await _gameplay_timer(0.28).timeout
 		return
 	logic.traps[tile] = {"type": trap_type, "owner": player_id, "ttl": 10}
 	if pawn_nodes.has(player_id) and _is_pawn_visible_to_viewer(player_id):
@@ -4073,7 +4092,7 @@ func _execute_power_trap(player_id: int, power_index: int, trap_type: String, ti
 		dialogue_director.propose_direct_line(player_id, "Un petit cadeau surprise pour le prochain gourmand…", "smug", "Cadeau Piégé", Color(1.0, 0.84, 0.18), DialogueDirector.Priority.P2_IMPORTANT, logic.players, false)
 	else:
 		_trigger_rivalry_exchange("trap_placed", player_id, nearby, "smug", "surprised", false)
-	await get_tree().create_timer(0.28).timeout
+	await _gameplay_timer(0.28).timeout
 
 func _execute_power_turret(player_id: int, power_index: int, tile: Vector2i) -> void:
 	var pl := logic.players[player_id]
@@ -4090,7 +4109,7 @@ func _execute_power_turret(player_id: int, power_index: int, tile: Vector2i) -> 
 	if hidden_pid >= 0 and hidden_pid != player_id and logic.is_player_hidden_from(hidden_pid, player_id):
 		_reveal_stealth_pawn(hidden_pid, true)
 		_show_combo_callout("DÉMASQUÉ !", "Tourelle larguée sur le ninja !", Color(1.0, 0.42, 0.22))
-		await get_tree().create_timer(0.28).timeout
+		await _gameplay_timer(0.28).timeout
 		return
 	logic.turrets[tile] = {"owner": player_id, "ammo": 3, "ttl": 8}
 	if pawn_nodes.has(player_id) and _is_pawn_visible_to_viewer(player_id):
@@ -4104,7 +4123,7 @@ func _execute_power_turret(player_id: int, power_index: int, tile: Vector2i) -> 
 	if rivals.is_empty():
 		var nearby := _find_nearest_rival(player_id, 5)
 		_trigger_rivalry_exchange("turret_placed", player_id, nearby, "smug", "surprised", false)
-	await get_tree().create_timer(0.26).timeout
+	await _gameplay_timer(0.26).timeout
 	if not is_inside_tree():
 		return
 	# Immediately fire at any visible rival already within 1-tile radius!
@@ -4124,7 +4143,7 @@ func _execute_power_dynamite(player_id: int, power_index: int, tile: Vector2i) -
 	var blast_world := grid_to_world(tile)
 	if pawn_nodes.has(player_id) and _is_pawn_visible_to_viewer(player_id):
 		pawn_nodes[player_id].animate_power_attack(blast_world)
-		await get_tree().create_timer(0.18).timeout
+		await _gameplay_timer(0.18).timeout
 		if not is_inside_tree():
 			return
 
@@ -4180,7 +4199,7 @@ func _execute_power_dynamite(player_id: int, power_index: int, tile: Vector2i) -
 		dialogue_director.propose_event("hammer_smash", player_id, -1, logic.players, _build_banter_context())
 	else:
 		_show_toast("BOUM ! Dynamite lancée par %s !" % pl["display_name"], Color(1.0, 0.40, 0.16))
-	await get_tree().create_timer(0.28).timeout
+	await _gameplay_timer(0.28).timeout
 
 func _check_and_fire_turrets_at(target_player_id: int) -> void:
 	var pl := logic.players[target_player_id]
@@ -4224,7 +4243,7 @@ func _fire_single_turret(turret_tile: Vector2i, target_player_id: int) -> void:
 	_trigger_camera_shake(0.20, 0.26)
 	_spawn_turret_tracers(turret_world, target_world)
 	VFX_LAB.call("spawn_plasma_projectile", vfx_root, turret_world, target_world, alert_glow_col.lerp(Color(1.0, 0.85, 0.25), 0.45), 0.22)
-	await get_tree().create_timer(0.24).timeout
+	await _gameplay_timer(0.24).timeout
 	if not is_inside_tree():
 		return
 
@@ -4430,7 +4449,7 @@ func _execute_power_hammer(player_id: int, power_index: int, wall_dict: Dictiona
 
 	# Dramatic 3D hammer swing animation!
 	pawn_nodes[player_id].animate_hammer_smash(wall_world)
-	await get_tree().create_timer(0.28).timeout
+	await _gameplay_timer(0.28).timeout
 	if not is_inside_tree():
 		return
 
@@ -4454,7 +4473,7 @@ func _execute_power_hammer(player_id: int, power_index: int, wall_dict: Dictiona
 			_trigger_rivalry_exchange("hammer_smash", player_id, wall_owner, "smug", "angry", false)
 		else:
 			dialogue_director.propose_event("hammer_smash", player_id, -1, logic.players, _build_banter_context())
-	await get_tree().create_timer(0.32).timeout
+	await _gameplay_timer(0.32).timeout
 
 func _execute_power_swap(player_id: int, power_index: int, rival_id: int) -> void:
 	var pl := logic.players[player_id]
@@ -4551,7 +4570,7 @@ func _execute_power_snowball(player_id: int, power_index: int, rival_id: int) ->
 		pawn_nodes[rival_id].set_expression("dizzy", 3.0)
 	_trigger_rivalry_exchange("snowball_hit", player_id, rival_id, "happy", "dizzy", true)
 	_update_hud()
-	await get_tree().create_timer(0.36).timeout
+	await _gameplay_timer(0.36).timeout
 	ReplayRecorder.capture_beat()
 
 func _execute_power_pistol(player_id: int, power_index: int, rival_id: int) -> void:
@@ -4570,7 +4589,7 @@ func _execute_power_pistol(player_id: int, power_index: int, rival_id: int) -> v
 	AudioManager.play_sfx_3d("pistol_shot", _to_global_arena(from_w))
 	_spawn_turret_tracers(from_w, to_w)
 	VFX_LAB.call("spawn_plasma_projectile", vfx_root, from_w, to_w, Color(1.0, 0.52, 0.16), 0.18)
-	await get_tree().create_timer(0.20).timeout
+	await _gameplay_timer(0.20).timeout
 	if not is_inside_tree():
 		return
 
@@ -4717,7 +4736,7 @@ func _on_player_finished_camp(player_id: int) -> void:
 		_trigger_cam_focus(arrival_world, 0.34, 0.95)
 		if DisplayServer.get_name() != "headless":
 			Engine.time_scale = 0.42
-			await get_tree().create_timer(0.34, true, false, true).timeout
+			await _gameplay_timer(0.34, true).timeout
 			if is_inside_tree():
 				Engine.time_scale = 1.0
 	else:
@@ -4783,7 +4802,7 @@ func _on_player_finished_camp(player_id: int) -> void:
 			_show_human_cheer_bar()
 		else:
 			_assign_bot_finisher_stance(player_id, unfinished)
-		await get_tree().create_timer(0.60).timeout
+		await _gameplay_timer(0.60).timeout
 
 # ==============================================================================
 # FINISH-LINE SPECTATOR SYSTEM: CHEER, LIVE TACTICAL TIPS & LAUGH/TROLL!
@@ -5154,11 +5173,11 @@ func _trigger_match_end() -> void:
 	}
 	if OnlineMultiplayer != null and OnlineMultiplayer.is_online_match:
 		OnlineMultiplayer.mark_online_match_finished()
-	await get_tree().create_timer(0.75).timeout
+	await _gameplay_timer(0.75).timeout
 	if not is_inside_tree():
 		return
 	ReplayRecorder.stop_recording()
-	await get_tree().create_timer(0.35).timeout
+	await _gameplay_timer(0.35).timeout
 	if is_inside_tree():
 		SceneTransition.transition_to("res://scenes/VictoryScreen.tscn")
 
@@ -7423,7 +7442,7 @@ func _apply_remote_action(act: Dictionary) -> void:
 						pl["powers"][0] = np
 			_sync_stealth_visibility()
 			_update_hud()
-			await get_tree().create_timer(0.24).timeout
+			await _gameplay_timer(0.24).timeout
 		"stealth_reveal":
 			var pl := logic.players[actor]
 			var fp: Array = act.get("from_pos", [])
@@ -7674,6 +7693,11 @@ func _build_pause_menu() -> void:
 	pause_layer.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(pause_layer)
 
+	var esc_catcher := _PauseInputCatcher.new()
+	esc_catcher.name = "PauseEscapeCatcher"
+	esc_catcher.owner_arena = self
+	pause_layer.add_child(esc_catcher)
+
 	# --- PAUSE / SETTINGS OVERLAY ---
 	pause_panel = Control.new()
 	pause_panel.visible = false
@@ -7703,7 +7727,15 @@ func _build_pause_menu() -> void:
 	pv.add_theme_constant_override("separation", 14)
 	card.add_child(pv)
 
-	pv.add_child(UITheme.make_banner_header("", "PAUSE", 32))
+	_pause_header_holder = VBoxContainer.new()
+	_pause_header_holder.add_theme_constant_override("separation", 4)
+	pv.add_child(_pause_header_holder)
+	_pause_header_holder.add_child(UITheme.make_banner_header("", "PAUSE", 32))
+	_pause_status_lbl = Label.new()
+	_pause_status_lbl.text = "Partie en pause — chrono, IA et animations figés"
+	_pause_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITheme.apply_label_style(_pause_status_lbl, 13, Color(0.62, 0.90, 1.0), false, 2)
+	_pause_header_holder.add_child(_pause_status_lbl)
 
 	var resume_btn := Button.new()
 	resume_btn.text = "REPRENDRE LA PARTIE"
@@ -8023,7 +8055,8 @@ func _build_pause_menu() -> void:
 		ReplayRecorder.discard_recording(false)
 		if OnlineMultiplayer != null and OnlineMultiplayer.is_in_room:
 			OnlineMultiplayer.leave_room("Abandon")
-		get_tree().paused = false
+		_set_match_paused(false)
+		Engine.time_scale = 1.0
 		SceneTransition.transition_to("res://scenes/MainMenu.tscn")
 	)
 	q_btns.add_child(abandon_btn)
@@ -8053,19 +8086,57 @@ func _build_pause_menu() -> void:
 	cancel_btn.pressed.connect(_close_pause_and_resume)
 	q_outer.add_child(cancel_btn)
 
+func _is_online_live_match() -> bool:
+	return OnlineMultiplayer != null and OnlineMultiplayer.is_online_match
+
+func _is_pause_overlay_open() -> bool:
+	return (pause_panel != null and pause_panel.visible) or (quit_confirm_panel != null and quit_confirm_panel.visible)
+
+func _refresh_pause_banner() -> void:
+	if _pause_header_holder == null or _pause_status_lbl == null:
+		return
+	var is_online := _is_online_live_match()
+	if _pause_header_holder.get_child_count() > 0:
+		var old_hdr := _pause_header_holder.get_child(0)
+		if old_hdr != _pause_status_lbl:
+			_pause_header_holder.remove_child(old_hdr)
+			old_hdr.queue_free()
+	var hdr := UITheme.make_banner_header("", "OPTIONS EN LIGNE" if is_online else "PAUSE", 28 if is_online else 32)
+	_pause_header_holder.add_child(hdr)
+	_pause_header_holder.move_child(hdr, 0)
+	if is_online:
+		_pause_status_lbl.text = "Match en ligne en cours — le chrono serveur continue"
+		_pause_status_lbl.add_theme_color_override("font_color", Color(1.0, 0.80, 0.36))
+	else:
+		_pause_status_lbl.text = "Partie en pause — chrono, IA et animations figés"
+		_pause_status_lbl.add_theme_color_override("font_color", Color(0.62, 0.90, 1.0))
+
+func _set_match_paused(should_pause: bool) -> void:
+	var freeze_world := should_pause and not _is_online_live_match()
+	if should_pause:
+		_cam_panning_drag = false
+		if emotes_popup != null:
+			emotes_popup.visible = false
+	if get_tree() != null:
+		get_tree().paused = freeze_world
+	if AudioManager != null and AudioManager.has_method("set_game_paused"):
+		AudioManager.set_game_paused(freeze_world)
+	if ReplayRecorder != null and ReplayRecorder.has_method("set_paused"):
+		ReplayRecorder.set_paused(freeze_world)
+
 func _open_quit_confirmation() -> void:
 	if match_over:
 		return
 	AudioManager.play_sfx("click")
-	get_tree().paused = true
+	_set_match_paused(true)
 	pause_panel.visible = false
 	quit_confirm_panel.visible = true
 
 func _close_pause_and_resume() -> void:
 	AudioManager.play_sfx("click")
-	get_tree().paused = false
 	pause_panel.visible = false
 	quit_confirm_panel.visible = false
+	_set_match_paused(false)
 
 func _toggle_pause() -> void:
 	if match_over:
@@ -8074,7 +8145,11 @@ func _toggle_pause() -> void:
 	if quit_confirm_panel.visible:
 		_close_pause_and_resume()
 		return
-	var now_paused := not get_tree().paused
-	get_tree().paused = now_paused
-	pause_panel.visible = now_paused
-	quit_confirm_panel.visible = false
+	var open_now := not pause_panel.visible
+	if open_now:
+		_refresh_pause_banner()
+		pause_panel.visible = true
+		quit_confirm_panel.visible = false
+		_set_match_paused(true)
+	else:
+		_close_pause_and_resume()

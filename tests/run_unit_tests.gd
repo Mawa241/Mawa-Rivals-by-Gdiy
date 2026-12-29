@@ -27,6 +27,7 @@ func _run_all() -> void:
 	_test_v28_powers_and_zero_deadlock()
 	_test_stealth_masking_and_secret_key_guard()
 	_test_responsive_16_9_cross_device_framing()
+	await _test_true_pause_freezes_timers_and_audio()
 
 	print("----------------------------------------------------------------------")
 	print("  RESULTS: %d passed, %d failed" % [_passed, _failed])
@@ -203,3 +204,32 @@ func _test_responsive_16_9_cross_device_framing() -> void:
 	var f_4_3 := ArenaInputController.compute_16_9_arena_framing(Vector2(1024, 768))
 	_assert(float(f_4_3["fov"]) > 48.0, "4:3 tablet expands vertical FOV so East/West borders never clip")
 	_assert((f_4_3["aspect_uv_scale"] as Vector2).y > 1.30, "4:3 tablet scales backdrop UV.y in lockstep with expanded FOV")
+
+func _test_true_pause_freezes_timers_and_audio() -> void:
+	# 1. Static regression guard: GameArena.gd must NEVER call raw get_tree().create_timer() outside _gameplay_timer()
+	var src := FileAccess.get_file_as_string("res://scripts/GameArena.gd")
+	var raw_count := 0
+	var lines := src.split("\n")
+	for ln in lines:
+		if "get_tree().create_timer(" in ln and not "create_timer(duration_sec, false," in ln:
+			raw_count += 1
+	_assert(raw_count == 0, "GameArena.gd uses pausable _gameplay_timer() exclusively (raw count=%d)" % raw_count)
+
+	# 2. Live SceneTree pause verification: a pausable timer (process_always=false) MUST freeze while tree is paused
+	var fired := {"val": false}
+	get_tree().paused = true
+	var t_pausable := get_tree().create_timer(0.05, false)
+	t_pausable.timeout.connect(func(): fired["val"] = true)
+	await get_tree().create_timer(0.14, true).timeout
+	_assert(not bool(fired["val"]) and t_pausable.time_left > 0.01, "Pausable gameplay timer stays frozen while get_tree().paused == true")
+
+	get_tree().paused = false
+	await get_tree().create_timer(0.12, true).timeout
+	_assert(bool(fired["val"]), "Pausable gameplay timer resumes and completes cleanly after unpausing")
+	t_pausable = null
+
+	# 3. AudioManager true pause state toggles cleanly
+	AudioManager.set_game_paused(true)
+	_assert(AudioManager.is_game_paused(), "AudioManager enters paused state cleanly")
+	AudioManager.set_game_paused(false)
+	_assert(not AudioManager.is_game_paused(), "AudioManager exits paused state cleanly")

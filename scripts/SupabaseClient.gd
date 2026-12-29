@@ -53,6 +53,7 @@ var _ref_counter: int = 0
 var _joined_channels: Dictionary = {} # topic -> {join_ref, presence_key, presence_meta, joined, presence_state}
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	load_config()
 	_load_session()
 	var ps := get_node_or_null("/root/PlatformService")
