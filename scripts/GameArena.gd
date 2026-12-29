@@ -7353,8 +7353,7 @@ func _on_online_authoritative_resync(board_state: Dictionary, server_turn: int) 
 					var new_p := Vector2i(sx, sy)
 					lp["pos"] = new_p
 					if pawn_nodes.has(seat) and is_instance_valid(pawn_nodes[seat]):
-						var wpos := grid_to_world(new_p)
-						pawn_nodes[seat].position = Vector3(wpos.x, _get_pawn_ground_y_at(new_p), wpos.z)
+						pawn_nodes[seat].position = grid_to_world_seated(new_p)
 	if not is_busy and server_turn >= 0 and server_turn < logic.players.size() and server_turn != current_player_id:
 		_begin_turn(server_turn)
 	else:

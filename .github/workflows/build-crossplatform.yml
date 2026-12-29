@@ -55,10 +55,6 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Setup Android SDK (platform-tools & build-tools for apksigner)
-        if: matrix.preset == 'Android'
-        uses: android-actions/setup-android@v3
-
       - name: Cache Godot ${{ env.GODOT_VERSION }} & Export Templates
         id: cache-godot-templates
         uses: actions/cache@v4
@@ -106,10 +102,9 @@ jobs:
         run: |
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           JHOME="${JAVA_HOME:-/usr/lib/jvm/temurin-17-jdk-amd64}"
-          if [ ! -d "$SDK_DIR/platform-tools" ] || [ ! -d "$SDK_DIR/build-tools" ]; then
-            sdkmanager --sdk_root="$SDK_DIR" "platform-tools" "build-tools;34.0.0"
-          fi
-          ls -la "$SDK_DIR/platform-tools/adb" "$SDK_DIR/build-tools"
+          echo "Using SDK_DIR=$SDK_DIR and JAVA_HOME=$JHOME"
+          ls -la "$SDK_DIR" || true
+          ls -la "$SDK_DIR/platform-tools/adb" "$SDK_DIR/build-tools" || true
           mkdir -p ~/.config/godot
           keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android \
             -keystore /tmp/debug.keystore -storepass android \
@@ -121,6 +116,7 @@ jobs:
             sed -i '/^export\/android\//d' "$f"
             printf 'export/android/debug_keystore = "/tmp/debug.keystore"\nexport/android/debug_keystore_user = "androiddebugkey"\nexport/android/debug_keystore_pass = "android"\nexport/android/java_sdk_path = "%s"\nexport/android/android_sdk_path = "%s"\n' "$JHOME" "$SDK_DIR" >> "$f"
           done
+          cat ~/.config/godot/editor_settings-4.5.tres | grep "export/android/" || true
 
       - name: Export ${{ matrix.preset }} build
         env:
