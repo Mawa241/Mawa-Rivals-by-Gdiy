@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back;
 
+global uniform int mawa_shader_tier;
+
 // ==============================================================================
 // MAWA RIVALS — HONED NATURAL ARCHITECTURAL STONE & MATTE PBR SHADER (V13)
 // Matched pixel-for-pixel to the reference stone board:
@@ -105,8 +107,9 @@ void fragment() {
 	vec2 rot_xz = vec2(wp.x * cs.x - wp.z * cs.y, wp.x * cs.y + wp.z * cs.x);
 	vec3 stone_p = vec3(rot_xz.x + cell_rnd * 17.3, wp.y, rot_xz.y + cell_rnd * 31.7);
 
-	// === ECO / LOW-END MOBILE / GLES3 FAST-PATH (Tier 0: ~6x fewer ALU ops, zero 3D FBM, zero dFdx bump!) ===
-	if (quality_tier <= 0) {
+	// === ECO / SOFTWARE FALLBACK FAST-PATH (Tier 0: ~6x fewer ALU ops, zero 3D FBM, zero dFdx bump!) ===
+	int eff_tier = min(quality_tier, mawa_shader_tier);
+	if (eff_tier <= 0) {
 		vec2 p2 = stone_p.xz * 1.45;
 		vec2 i2 = floor(p2);
 		vec2 f2 = fract(p2);
@@ -141,32 +144,32 @@ void fragment() {
 			EMISSION = albedo_color.rgb * emission_strength;
 		}
 	} else {
-	float macro_n = fbm3_filtered(stone_p * 1.35, fw_w * 1.35);
+	float macro_n = (eff_tier >= 2)
+		? fbm3_filtered(stone_p * 1.35, fw_w * 1.35)
+		: mix(0.5, vnoise3(stone_p * 1.35) * 0.68 + vnoise3(stone_p * 2.75 + vec3(13.7, 29.1, 41.9)) * 0.32, nyquist_fade(fw_w * 1.35, 1.0));
 	float g_scale = grain_scale * 0.45;
 	float w_grain = nyquist_fade(fw_w, g_scale);
 	vec3 stone_p_rot = vec3(stone_p.x * 0.7986 - stone_p.z * 0.6018, stone_p.y, stone_p.x * 0.6018 + stone_p.z * 0.7986);
-	float fine_n = mix(0.5, 0.55 * vnoise3(stone_p * g_scale) + 0.45 * vnoise3(stone_p_rot * (g_scale * 1.31) + vec3(5.3, 1.7, 9.1)), w_grain);
+	float fine_n = (eff_tier >= 2)
+		? mix(0.5, 0.55 * vnoise3(stone_p * g_scale) + 0.45 * vnoise3(stone_p_rot * (g_scale * 1.31) + vec3(5.3, 1.7, 9.1)), w_grain)
+		: mix(0.5, vnoise3(stone_p * g_scale), w_grain);
 
-	// Ultra-HD Close-Up Quarry Micro-Detail (activates smoothly when zoomed in close -> razor-sharp, ZERO far-distance shimmer!)
-	float close_zoom = smoothstep(0.015, 0.004, fw_w);
-	float w_uhd = nyquist_fade(fw_w, 42.0) * close_zoom;
-	float uhd_pore = mix(0.5, vnoise3(stone_p * 38.0 + vec3(2.1, 7.4, 15.2)), w_uhd);
-	float uhd_fleck = mix(0.5, vnoise3(stone_p_rot * 76.0 + vec3(19.3, 3.8, 6.7)), nyquist_fade(fw_w, 82.0) * close_zoom);
+	// Ultra-HD Close-Up Quarry Micro-Detail (High Quality tier >= 2 only -> saves 4x 3D noise calls per pixel in Performance!)
+	float close_zoom = (eff_tier >= 2) ? smoothstep(0.015, 0.004, fw_w) : 0.0;
+	float w_uhd = (eff_tier >= 2) ? (nyquist_fade(fw_w, 42.0) * close_zoom) : 0.0;
+	float uhd_pore = (close_zoom > 0.001) ? mix(0.5, vnoise3(stone_p * 38.0 + vec3(2.1, 7.4, 15.2)), w_uhd) : 0.5;
+	float uhd_fleck = (close_zoom > 0.001) ? mix(0.5, vnoise3(stone_p_rot * 76.0 + vec3(19.3, 3.8, 6.7)), nyquist_fade(fw_w, 82.0) * close_zoom) : 0.5;
 	float uhd_pit = smoothstep(0.70, 0.90, uhd_pore) * close_zoom;
 	float uhd_crystal = smoothstep(0.76, 0.93, uhd_fleck) * close_zoom;
-	// Delicate horizontal sedimentary / wood / chiseled striations revealed on close-up inspection
-	float strata_band = sin(stone_p.x * 26.0 + macro_n * 7.5) * 0.5 + 0.5;
+	float strata_band = (close_zoom > 0.001) ? (sin(stone_p.x * 26.0 + macro_n * 7.5) * 0.5 + 0.5) : 0.5;
 	float uhd_strata = mix(0.5, strata_band, w_uhd * 0.65);
 
-	// Analytically fwidth-filtered branching marble veins & stone fissures (100% shimmer-free at every angle!)
-	vec3 warp_p = stone_p + vec3(
-		(macro_n - 0.5) * 1.45,
-		0.0,
-		(vnoise3(stone_p_rot * 1.45 + vec3(11.4, 5.2, 19.8)) - 0.5) * 1.45
-	);
+	// Analytically fwidth-filtered branching marble veins & stone fissures (100% shimmer-free on BOTH profiles!)
+	float warp_z_n = (eff_tier >= 2) ? vnoise3(stone_p_rot * 1.45 + vec3(11.4, 5.2, 19.8)) : (1.0 - macro_n);
+	vec3 warp_p = stone_p + vec3((macro_n - 0.5) * 1.45, 0.0, (warp_z_n - 0.5) * 1.45);
 	float ridge_a = abs(vnoise3(warp_p * 1.55) - 0.5);
 	float ridge_b = abs(vnoise3(warp_p * 2.45 + vec3(7.9, 3.1, 14.6)) - 0.5);
-	float ridge_c = abs(vnoise3(warp_p * 6.40 + vec3(23.1, 8.7, 3.4)) - 0.5);
+	float ridge_c = (close_zoom > 0.001) ? abs(vnoise3(warp_p * 6.40 + vec3(23.1, 8.7, 3.4)) - 0.5) : 0.5;
 	float fw_ra = max(fwidth(ridge_a), 0.024);
 	float fw_rb = max(fwidth(ridge_b), 0.028);
 	float fw_rc = max(fwidth(ridge_c), 0.022);
@@ -305,7 +308,7 @@ void fragment() {
 	SPECULAR = 0.16;
 	AO = clamp(edge_ao * (0.88 + 0.12 * fine_n - uhd_pit * 0.12 - micro_fissure * 0.14), 0.34, 1.0);
 	// Subtle close-up tactile relief via screen-space height gradient (ONLY active on Ultra zoom-in, zero far shimmer!)
-	if (quality_tier >= 2 && close_zoom > 0.02) {
+	if (eff_tier >= 2 && close_zoom > 0.02) {
 		float h_micro = (fine_n * 0.45 + uhd_pore * 0.35 + uhd_strata * 0.20) - hairline_crack * 0.35 - micro_fissure * 0.45;
 		vec3 dpx = dFdx(VERTEX);
 		vec3 dpy = dFdy(VERTEX);

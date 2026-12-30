@@ -14,6 +14,7 @@ PillowfortStorage="*res://pillowfort/storage.gd"
 PlatformService="*res://scripts/systems/PlatformService.gd"
 GpuDiagnostics="*res://scripts/systems/GpuDiagnostics.gd"
 GameState="*res://scripts/GameState.gd"
+RenderingManager="*res://scripts/rendering/RenderingManager.gd"
 AudioManager="*res://scripts/AudioManager.gd"
 ReplayRecorder="*res://scripts/ReplayRecorder.gd"
 SupabaseClient="*res://scripts/SupabaseClient.gd"
@@ -120,3 +121,10 @@ environment/ssao/half_size=false
 environment/ssil/quality=2
 camera/depth_of_field/depth_of_field_bokeh_shape=2
 camera/depth_of_field/depth_of_field_bokeh_quality=2
+
+[shader_globals]
+
+mawa_shader_tier={
+"type": "int",
+"value": 2
+}

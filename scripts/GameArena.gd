@@ -341,145 +341,41 @@ func _on_runtime_settings_changed() -> void:
 func _apply_arena_environment() -> void:
 	if _active_arena.is_empty():
 		_active_arena = GameState.get_active_arena()
-	var fx_qual: String = GraphicsQualityManager.normalize_quality(str(GameState.app_settings.get("fx_quality", "medium")))
-	var qprof: Dictionary = GraphicsQualityManager.get_profile(fx_qual)
-	var shader_tier: int = GraphicsQualityManager.get_shader_tier(fx_qual)
-	var use_low: bool = (fx_qual == "low")
-	var use_ultra: bool = (fx_qual == "high")
-	GraphicsQualityManager.apply_to_viewport(get_viewport(), fx_qual)
+	if RenderingManager != null:
+		var bundle := RenderingManager.apply_arena_pipeline(
+			self,
+			world_env,
+			dir_light,
+			camera,
+			_sky_backdrop_mat,
+			_floating_board_mats,
+			_corner_lights,
+			_active_arena
+		)
+		_arena_env = bundle.get("environment", null) as Environment
+		_arena_sky_mat = bundle.get("sky_material", null) as ProceduralSkyMaterial
+		_arena_rim_light = bundle.get("rim_light", null) as DirectionalLight3D
+		_apply_time_of_day_lighting()
+		return
 
+	var fx_qual: String = GraphicsQualityManager.normalize_quality(str(GameState.app_settings.get("fx_quality", GraphicsQualityManager.PROFILE_HIGH_QUALITY)))
+	var env_mgr := EnvironmentManager.new()
+	var light_mgr := LightingManager.new()
+	var post_mgr := PostProcessingManager.new()
+	var qprof: Dictionary = GraphicsQualityManager.get_profile(fx_qual)
+	var backend := GraphicsQualityManager.get_backend_method()
+	var is_sw := GraphicsQualityManager.is_software_adapter()
+	GraphicsQualityManager.apply_to_viewport(get_viewport(), fx_qual)
+	var shader_tier: int = GraphicsQualityManager.get_shader_tier(fx_qual)
 	for bm in _floating_board_mats:
 		if bm != null:
 			bm.set_shader_parameter("quality_tier", shader_tier)
-	if _sky_backdrop_mat != null:
-		_sky_backdrop_mat.set_shader_parameter("quality_tier", shader_tier)
-	var show_corner_omnis := bool(qprof.get("corner_omni_lights", true))
-	for cl in _corner_lights:
-		if is_instance_valid(cl):
-			cl.visible = show_corner_omnis
-
-	if world_env != null and world_env.environment != null:
-		var env: Environment = world_env.environment.duplicate()
-		env.background_mode = Environment.BG_COLOR
-		env.background_color = _active_arena["bg_color"]
-
-		# Balanced Natural Daylight / Golden-Hour Sky Fill (crisp stone veining, soft readable shadows, ZERO glare!)
-		var amb_col: Color = _active_arena["ambient_color"]
-		var sky := Sky.new()
-		var sky_mat := ProceduralSkyMaterial.new()
-		sky_mat.sky_top_color = amb_col.lerp(Color(0.56, 0.68, 0.86), 0.38)
-		sky_mat.sky_horizon_color = amb_col.lerp(Color(0.84, 0.82, 0.78), 0.36)
-		sky_mat.ground_horizon_color = amb_col.darkened(0.46)
-		sky_mat.ground_bottom_color = amb_col.darkened(0.68)
-		sky_mat.sun_angle_max = 28.0
-		sky.sky_material = sky_mat
-		env.sky = sky
-		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-		env.ambient_light_energy = clampf(float(_active_arena["ambient_energy"]) * 0.66, 0.26, 0.32)
-		env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-
-		# Grounded Contact Occlusion under pawns, stone chamfers, walls & braziers (Forward+ only; cleanly skipped on GL Compatibility)
-		var is_fwd_plus := (RenderingServer.get_current_rendering_method() == "forward_plus")
-		env.ssao_enabled = bool(qprof["ssao_enabled"]) and is_fwd_plus
-		env.ssao_radius = 0.58
-		env.ssao_intensity = minf(float(qprof.get("ssao_intensity", 1.10)), 0.85)
-		env.ssao_power = 1.35
-		env.ssao_detail = 0.28
-		env.ssao_horizon = 0.18
-
-		# Disable stochastic SSIL to guarantee zero temporal pixel noise/shimmer on matte stone tiles!
-		env.ssil_enabled = false
-
-		# Strictly disable wet-floor Screen-Space Reflections on honed matte stone!
-		env.ssr_enabled = false
-
-		# Calibrated Filmic AgX Color Grading — natural contrast & color fidelity, zero clipping or neon wash!
-		env.tonemap_mode = Environment.TONE_MAPPER_AGX
-		env.tonemap_exposure = 0.98
-		env.adjustment_enabled = true
-		env.adjustment_brightness = 1.00
-		env.adjustment_contrast = 1.07
-		env.adjustment_saturation = 1.05
-
-		# Ultra-disciplined HDR Glow (threshold 1.52 -> zero shine/bloom on tiles, curbs, walls, characters, or backdrop!)
-		env.glow_enabled = bool(qprof["glow_enabled"])
-		env.glow_normalized = true
-		env.glow_intensity = float(qprof["glow_intensity"])
-		env.glow_bloom = float(qprof["glow_bloom"])
-		env.glow_hdr_threshold = 1.52
-		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
-		env.set_glow_level(0, 0.18)
-		env.set_glow_level(1, 0.52)
-		env.set_glow_level(2, 0.48)
-		env.set_glow_level(3, 0.20 if not use_low else 0.0)
-		env.set_glow_level(4, 0.06 if use_ultra else 0.0)
-
-		env.volumetric_fog_enabled = false
-		env.fog_enabled = false
-		world_env.environment = env
-		_arena_env = env
-		_arena_sky_mat = sky_mat
-
-	# Subtle low-intensity ReflectionProbe for natural antique-bronze & crystal wall sheen (zero wet floor glare)
-	var existing_rp := get_node_or_null("ArenaReflectionProbe")
-	if bool(qprof["reflection_probe"]):
-		if existing_rp == null:
-			var rp := ReflectionProbe.new()
-			rp.name = "ArenaReflectionProbe"
-			rp.size = Vector3(18.0, 12.0, 18.0)
-			rp.position = Vector3(0.0, 3.2, 0.0)
-			rp.intensity = 0.28
-			rp.box_projection = true
-			rp.update_mode = ReflectionProbe.UPDATE_ONCE
-			add_child(rp)
-		else:
-			(existing_rp as ReflectionProbe).intensity = 0.28
-	elif existing_rp != null:
-		existing_rp.queue_free()
-
-	# Remove legacy colored overhead SpotLights so board colors stay pure & free of specular hotspots
-	var sp_l := get_node_or_null("VolumetricSpotL")
-	var sp_r := get_node_or_null("VolumetricSpotR")
-	if sp_l != null:
-		sp_l.queue_free()
-	if sp_r != null:
-		sp_r.queue_free()
-
-	# Keep camera attributes 100% tack-sharp across foreground AND background world islands!
-	if camera != null:
-		var cam_attr := CameraAttributesPractical.new()
-		cam_attr.dof_blur_far_enabled = false
-		cam_attr.dof_blur_near_enabled = false
-		camera.attributes = cam_attr
-
-	if dir_light != null:
-		# Natural 38° Top-Left Golden-Hour Key Light casting distinct, readable diagonal shadows to Bottom-Right!
-		dir_light.light_color = (_active_arena["dir_light_color"] as Color).lerp(Color(1.0, 0.97, 0.90), 0.35)
-		dir_light.light_energy = clampf(float(_active_arena["dir_light_energy"]) * 1.08, 1.38, 1.54)
-		dir_light.light_angular_distance = 0.65
-		dir_light.look_at_from_position(Vector3(-11.2, 11.4, -9.6), Vector3.ZERO, Vector3.UP)
-		dir_light.shadow_enabled = bool(qprof["shadow_enabled"])
-		dir_light.shadow_blur = maxf(float(qprof["shadow_blur"]), 1.55)
-		# Slightly richer, deeper cast shadow readability across tiles, props & characters (zero shadow acne!)
-		dir_light.shadow_opacity = clampf(float(qprof["shadow_opacity"]) + 0.12, 0.74, 0.88)
-		# Calibrated Vulkan Forward+ shadow biases -> ZERO shadow-acne stripes on the floating stone plateau!
-		dir_light.shadow_bias = 0.065
-		dir_light.shadow_normal_bias = 1.35
-		dir_light.directional_shadow_mode = int(qprof["shadow_mode"]) as DirectionalLight3D.ShadowMode
-		dir_light.directional_shadow_max_distance = minf(float(qprof["shadow_max_distance"]), 26.0)
-		dir_light.directional_shadow_blend_splits = not use_low
-
-	# Subtle opposite sky fill keeping shadow interiors readable without washing out cast shadows
-	var rim := get_node_or_null("ArenaRimLight") as DirectionalLight3D
-	if rim == null:
-		rim = DirectionalLight3D.new()
-		rim.name = "ArenaRimLight"
-		add_child(rim)
-	rim.light_color = Color(0.86, 0.92, 1.0)
-	rim.light_energy = 0.08
-	rim.shadow_enabled = false
-	rim.look_at_from_position(Vector3(7.4, 6.2, 8.0), Vector3.ZERO, Vector3.UP)
-	_arena_rim_light = rim
+	var e_res := env_mgr.configure_arena_environment(world_env, _active_arena, qprof, backend)
+	_arena_env = e_res.get("environment", null) as Environment
+	_arena_sky_mat = e_res.get("sky_material", null) as ProceduralSkyMaterial
+	env_mgr.sync_reflection_system(self, qprof, backend, is_sw)
+	_arena_rim_light = light_mgr.configure_arena_lighting(self, dir_light, _active_arena, qprof, backend, is_sw, _corner_lights)
+	post_mgr.apply_post_processing(_arena_env, camera, _sky_backdrop_mat, fx_qual, qprof, backend, is_sw)
 	_apply_time_of_day_lighting()
 
 func _get_board_theme_index() -> int:
@@ -917,6 +813,8 @@ func _build_board_3d() -> void:
 	]
 	var col_cap_hi_mesh := _build_beveled_box_mesh(Vector3(0.96, 0.28, 0.96), 0.038)
 	var col_cap_lo_mesh := _build_beveled_box_mesh(Vector3(0.84, 0.20, 0.84), 0.032)
+	var col_plinth_mesh := _build_beveled_box_mesh(Vector3(0.84, 0.68, 0.84), 0.052)
+	var col_seat_mesh := _build_beveled_box_mesh(Vector3(0.62, 0.07, 0.62), 0.020)
 
 	var flame_halo_mat := StandardMaterial3D.new()
 	flame_halo_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -952,13 +850,13 @@ func _build_board_3d() -> void:
 
 		# 2. Square Carved Stone Corner Capital Plinth + Recessed Stone Seat
 		var plinth := MeshInstance3D.new()
-		plinth.mesh = _build_beveled_box_mesh(Vector3(0.84, 0.68, 0.84), 0.052)
+		plinth.mesh = col_plinth_mesh
 		plinth.material_override = pillar_mat
 		plinth.position = cpos + Vector3(0, 0.28, 0)
 		board_root.add_child(plinth)
 
 		var inset_seat := MeshInstance3D.new()
-		inset_seat.mesh = _build_beveled_box_mesh(Vector3(0.62, 0.07, 0.62), 0.020)
+		inset_seat.mesh = col_seat_mesh
 		inset_seat.material_override = pillar_dark_mat
 		inset_seat.position = cpos + Vector3(0, 0.63, 0)
 		board_root.add_child(inset_seat)
@@ -1374,6 +1272,21 @@ func _build_board_3d() -> void:
 
 	_build_arena_decor_3d(half_span, arena)
 
+	# Compact repeated static architectural ornaments into GPU MultiMesh batches & apply LOD / shadow culling
+	if RenderingManager != null:
+		var protected_board_nodes: Array = [
+			pawns_root, walls_root, gifts_root, traps_root, turrets_root,
+			highlights_root, vfx_root, _specials_root, _goal_camps_root, wall_preview_node,
+		]
+		for tm_v in _tile_meshes.values():
+			protected_board_nodes.append(tm_v)
+		for tf_v in torch_flames:
+			protected_board_nodes.append(tf_v)
+		for orb_v: Dictionary in _decor_orbiters:
+			if orb_v.has("node"):
+				protected_board_nodes.append(orb_v["node"])
+		RenderingManager.optimize_arena_geometry(board_root, arena, protected_board_nodes)
+
 	# Frame camera so the legless floating 9x9 plateau hovers gracefully over the surrounding DoF world!
 	_cam_base_pos = Vector3(0.0, 18.2, 13.7)
 	_cam_base_look = Vector3(0.0, -0.18, 0.42)
@@ -1402,8 +1315,8 @@ func _build_sky_backdrop_3d() -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = ARENA_WORLD_BLUR_SHADER
 	mat.set_shader_parameter("backdrop_tex", tex)
-	var cur_fx_q := GraphicsQualityManager.normalize_quality(str(GameState.app_settings.get("fx_quality", "medium")))
-	mat.set_shader_parameter("quality_tier", GraphicsQualityManager.get_shader_tier(cur_fx_q))
+	var cur_fx_q := GraphicsQualityManager.normalize_quality(str(GameState.app_settings.get("fx_quality", GraphicsQualityManager.PROFILE_HIGH_QUALITY)))
+	mat.set_shader_parameter("quality_tier", GraphicsQualityManager.get_backdrop_dof_tier(cur_fx_q))
 	# Bind dedicated pixel-aligned Night Vista painting (bg_<arena>_night.jpg) for genuine Day -> Sunset -> Starlit Night transition!
 	var night_bp: String = str(_active_arena.get("night_backdrop_path", bp.replace(".jpg", "_night.jpg")))
 	if ResourceLoader.exists(night_bp):
@@ -8071,33 +7984,36 @@ func _build_pause_menu() -> void:
 	)
 	ch_row.add_child(ch_btn)
 
-	# Quick Graphics Quality Cycle inside Pause Menu (Éco / Équilibré / Ultra — live!)
+	# Quick Graphics Profile Toggle inside Pause Menu (High Quality / Performance — live!)
 	var gq_row := HBoxContainer.new()
 	gq_row.add_theme_constant_override("separation", 12)
 	pv.add_child(gq_row)
 	var gq_lbl := Label.new()
-	gq_lbl.text = "Graphismes"
+	gq_lbl.text = "Profil Graphique"
 	gq_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UITheme.apply_label_style(gq_lbl, 17, Color.WHITE, false, 2)
 	gq_row.add_child(gq_lbl)
 	var gq_btn := Button.new()
-	gq_btn.custom_minimum_size = Vector2(148, 38)
+	gq_btn.custom_minimum_size = Vector2(158, 38)
 	var _sync_pause_gq := func():
-		var cur_gq := GraphicsQualityManager.normalize_quality(str(GameState.app_settings.get("fx_quality", "medium")))
+		var cur_gq := GraphicsQualityManager.normalize_quality(str(GameState.app_settings.get("fx_quality", GraphicsQualityManager.PROFILE_HIGH_QUALITY)))
 		gq_btn.text = GraphicsQualityManager.get_label(cur_gq)
-		if cur_gq == "high":
+		gq_btn.tooltip_text = str(GraphicsQualityManager.get_profile(cur_gq).get("desc", ""))
+		if GraphicsQualityManager.is_high_quality(cur_gq):
 			UITheme.style_gold_button(gq_btn, 14, 18)
-		elif cur_gq == "medium":
-			UITheme.style_cyan_button(gq_btn, 14, 18)
 		else:
-			UITheme.style_green_button(gq_btn, 14, 18)
+			UITheme.style_cyan_button(gq_btn, 14, 18)
 	_sync_pause_gq.call()
 	gq_btn.pressed.connect(func():
-		var cur_gq := GraphicsQualityManager.normalize_quality(str(GameState.app_settings.get("fx_quality", "medium")))
-		var nxt_gq := "medium" if cur_gq == "high" else ("low" if cur_gq == "medium" else "high")
-		GameState.app_settings["fx_quality"] = nxt_gq
-		GameState.save_app_settings()
+		var cur_gq := GraphicsQualityManager.normalize_quality(str(GameState.app_settings.get("fx_quality", GraphicsQualityManager.PROFILE_HIGH_QUALITY)))
+		var nxt_gq := GraphicsQualityManager.toggle_quality(cur_gq)
+		if RenderingManager != null:
+			RenderingManager.apply_profile(nxt_gq, true)
+		else:
+			GameState.app_settings["fx_quality"] = nxt_gq
+			GameState.save_app_settings()
 		_apply_arena_environment()
+		_rebuild_player_cards()
 		_sync_pause_gq.call()
 		AudioManager.play_sfx("click")
 	)

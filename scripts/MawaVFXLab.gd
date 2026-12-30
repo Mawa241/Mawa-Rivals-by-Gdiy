@@ -611,11 +611,8 @@ static func get_fx_budget_scale() -> float:
 	if tree != null and tree.root != null:
 		var gs := tree.root.get_node_or_null("GameState")
 		if gs != null and gs.app_settings is Dictionary:
-			var q: String = str(gs.app_settings.get("fx_quality", "high"))
-			if q == "low":
-				return 0.45
-			elif q == "medium":
-				return 0.72
+			var q: String = GraphicsQualityManager.normalize_quality(str(gs.app_settings.get("fx_quality", GraphicsQualityManager.PROFILE_HIGH_QUALITY)))
+			return GraphicsQualityManager.get_particle_scale(q)
 	return 1.0
 
 # ==============================================================================

@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back;
 
+global uniform int mawa_shader_tier;
+
 // ==============================================================================
 // MAWA RIVALS — AAA MULTI-ZONE HIGH-TOP SNEAKER PBR SHADER (v2 — ZERO PLASTIC!)
 // Real Nyquist-safe tactile micro-relief per zone:
@@ -56,20 +58,31 @@ void vertex() {
 void fragment() {
 	vec3 p = v_obj_pos;
 	float fw = length(fwidth(p));
-	float w_pat = nyquist_fade(fw, 72.0);
-	float grain = mix(0.5, vnoise3(p * 72.0), w_pat);
-	float broad = mix(0.5, vnoise3(p * 14.0), nyquist_fade(fw, 14.0));
+	float grain = 0.5;
+	float broad = 0.5;
+	float tier_rough_comp = 0.0;
 
-	if (w_pat > 0.03) {
-		float eps = max(0.004, fw * 0.65);
-		float hx = vnoise3((p + vec3(eps, 0.0, 0.0)) * 72.0);
-		float hy = vnoise3((p + vec3(0.0, eps, 0.0)) * 72.0);
-		float hz = vnoise3((p + vec3(0.0, 0.0, eps)) * 72.0);
-		vec3 grad_obj = clamp(vec3(hx - grain, hy - grain, hz - grain) / eps, vec3(-22.0), vec3(22.0));
-		grad_obj -= v_obj_norm * dot(grad_obj, v_obj_norm);
-		vec3 pert_obj = normalize(v_obj_norm - grad_obj * (0.0020 * w_pat));
-		vec3 pert_view = normalize((VIEW_MATRIX * vec4(mat3(MODEL_MATRIX) * pert_obj, 0.0)).xyz);
-		NORMAL = normalize(mix(NORMAL, pert_view, 0.60 * w_pat));
+	if (mawa_shader_tier >= 2) {
+		float w_pat = nyquist_fade(fw, 72.0);
+		grain = mix(0.5, vnoise3(p * 72.0), w_pat);
+		broad = mix(0.5, vnoise3(p * 14.0), nyquist_fade(fw, 14.0));
+
+		if (w_pat > 0.03) {
+			float eps = max(0.004, fw * 0.65);
+			float hx = vnoise3((p + vec3(eps, 0.0, 0.0)) * 72.0);
+			float hy = vnoise3((p + vec3(0.0, eps, 0.0)) * 72.0);
+			float hz = vnoise3((p + vec3(0.0, 0.0, eps)) * 72.0);
+			vec3 grad_obj = clamp(vec3(hx - grain, hy - grain, hz - grain) / eps, vec3(-22.0), vec3(22.0));
+			grad_obj -= v_obj_norm * dot(grad_obj, v_obj_norm);
+			vec3 pert_obj = normalize(v_obj_norm - grad_obj * (0.0020 * w_pat));
+			vec3 pert_view = normalize((VIEW_MATRIX * vec4(mat3(MODEL_MATRIX) * pert_obj, 0.0)).xyz);
+			NORMAL = normalize(mix(NORMAL, pert_view, 0.60 * w_pat));
+		}
+	} else if (mawa_shader_tier == 1) {
+		broad = mix(0.5, vnoise3(p * 14.0), nyquist_fade(fw, 14.0));
+		tier_rough_comp = 0.025;
+	} else {
+		tier_rough_comp = 0.032;
 	}
 
 	vec3 z = COLOR.rgb;
@@ -119,8 +132,9 @@ void fragment() {
 	float baked_ao = clamp(COLOR.a, 0.32, 1.0);
 	float ao = clamp(baked_ao * (0.84 + 0.16 * smoothstep(-0.6, 0.7, v_obj_norm.y)) - (1.0 - smoothstep(0.0, 0.045, p.y)) * 0.16, 0.32, 1.0);
 	ALBEDO = clamp(col * (0.46 + 0.54 * baked_ao), vec3(0.0), vec3(1.0));
-	ROUGHNESS = clamp(rough + (1.0 - baked_ao) * 0.12, 0.22, 0.94);
+	ROUGHNESS = clamp(rough + tier_rough_comp + (1.0 - baked_ao) * 0.12, 0.22, 0.94);
 	METALLIC = metal;
 	SPECULAR = spec;
 	AO = ao;
+	AO_LIGHT_AFFECT = (mawa_shader_tier >= 2) ? 0.35 : 0.52;
 }

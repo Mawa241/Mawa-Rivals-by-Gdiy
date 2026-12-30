@@ -113,10 +113,10 @@ func _apply_post_boot_guards() -> void:
 	if gs == null:
 		return
 	if software_fallback_detected:
-		gs.app_settings["fx_quality"] = "low"
+		gs.app_settings["fx_quality"] = GraphicsQualityManager.PROFILE_PERFORMANCE
 		if gs.has_signal("settings_changed"):
 			gs.emit_signal("settings_changed")
-	var cur_q := GraphicsQualityManager.normalize_quality(str(gs.app_settings.get("fx_quality", "medium")))
+	var cur_q := GraphicsQualityManager.normalize_quality(str(gs.app_settings.get("fx_quality", GraphicsQualityManager.PROFILE_HIGH_QUALITY)))
 	GraphicsQualityManager.apply_global_rendering_budget(cur_q)
 	GraphicsQualityManager.apply_to_viewport(get_viewport(), cur_q)
 
@@ -134,7 +134,7 @@ func is_low_end_device() -> bool:
 		return true
 	if OS.has_feature("android") or OS.has_feature("ios") or OS.has_feature("web"):
 		return OS.get_processor_count() <= 6 or compatibility_mode
-	return GraphicsQualityManager.detect_recommended_quality() == "low"
+	return GraphicsQualityManager.is_performance(GraphicsQualityManager.detect_recommended_quality())
 
 func get_short_badge_text() -> String:
 	if is_headless:

@@ -256,11 +256,14 @@ func _build() -> void:
 			PlatformService.toggle_fullscreen()
 			_sync_from_state()
 		)
-	_fx_qual_btn = _add_toggle_row(rv, "Graphismes & GPU", func():
-		var cur_q := GraphicsQualityManager.normalize_quality(str(GameState.app_settings.get("fx_quality", "medium")))
-		var nxt_q := "medium" if cur_q == "high" else ("low" if cur_q == "medium" else "high")
-		GameState.app_settings["fx_quality"] = nxt_q
-		GameState.save_app_settings()
+	_fx_qual_btn = _add_toggle_row(rv, "Profil Graphique", func():
+		var cur_q := GraphicsQualityManager.normalize_quality(str(GameState.app_settings.get("fx_quality", GraphicsQualityManager.PROFILE_HIGH_QUALITY)))
+		var nxt_q := GraphicsQualityManager.toggle_quality(cur_q)
+		if RenderingManager != null:
+			RenderingManager.apply_profile(nxt_q, true)
+		else:
+			GameState.app_settings["fx_quality"] = nxt_q
+			GameState.save_app_settings()
 		_sync_from_state()
 	)
 
@@ -494,10 +497,14 @@ func _sync_from_state() -> void:
 	if _fullscreen_btn != null and PlatformService != null:
 		UITheme.style_toggle_button(_fullscreen_btn, PlatformService.is_fullscreen(), "ON", "OFF", 13)
 	if _fx_qual_btn != null:
-		var fq := GraphicsQualityManager.normalize_quality(str(GameState.app_settings.get("fx_quality", "medium")))
+		var fq := GraphicsQualityManager.normalize_quality(str(GameState.app_settings.get("fx_quality", GraphicsQualityManager.PROFILE_HIGH_QUALITY)))
+		_fx_qual_btn.custom_minimum_size = Vector2(126, 28)
 		_fx_qual_btn.text = GraphicsQualityManager.get_label(fq)
 		_fx_qual_btn.tooltip_text = str(GraphicsQualityManager.get_profile(fq).get("desc", ""))
-		UITheme.style_cyan_button(_fx_qual_btn, 13, 14)
+		if GraphicsQualityManager.is_high_quality(fq):
+			UITheme.style_gold_button(_fx_qual_btn, 12, 14)
+		else:
+			UITheme.style_cyan_button(_fx_qual_btn, 12, 14)
 	if _gpu_diag_lbl != null and GpuDiagnostics != null:
 		var diag_ok := not GpuDiagnostics.is_software_fallback()
 		_gpu_diag_lbl.text = GpuDiagnostics.get_short_badge_text()

@@ -56,6 +56,10 @@ static func render_all_base_portraits(host_node: Node, on_ready: Callable = Call
 	_enqueue_and_render(host_node, missing, on_ready)
 
 static func _enqueue_and_render(host_node: Node, missing: Array[Dictionary], on_ready: Callable) -> void:
+	if DisplayServer.get_name().to_lower() in ["headless", "dummy"]:
+		if on_ready.is_valid():
+			on_ready.call()
+		return
 	if on_ready.is_valid():
 		_pending_callbacks.append(on_ready)
 	if _is_rendering:

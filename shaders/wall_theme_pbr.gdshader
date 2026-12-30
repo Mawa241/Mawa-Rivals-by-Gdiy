@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back;
 
+global uniform int mawa_shader_tier;
+
 // ==============================================================================
 // MAWA RIVALS — MODULAR THEMED 3D WALL PBR SHADER (ZERO-SHIMMER ANALYTICAL AA)
 // wall_style:
@@ -55,9 +57,32 @@ float vnoise2(vec2 p) {
 }
 
 // Analytical Voronoi returning (dist_to_edge, cell_id_hash) for magma cracks & glacial ice facets
+// Tiered: 4-sample F2-F1 fast Voronoi on Performance (4.5x fewer cell ops!) vs 18-sample exact plane distance on High Quality
 vec2 voronoi_edge(vec2 p) {
 	vec2 n = floor(p);
 	vec2 f = fract(p);
+	if (mawa_shader_tier <= 1) {
+		float d1 = 8.0;
+		float d2 = 8.0;
+		float cid_fast = 0.0;
+		vec2 base = vec2(step(0.5, f.x) - 1.0, step(0.5, f.y) - 1.0);
+		for (int j = 0; j <= 1; j++) {
+			for (int i = 0; i <= 1; i++) {
+				vec2 g = base + vec2(float(i), float(j));
+				vec2 o = hash22(n + g) * 0.78 + 0.11;
+				vec2 r = g + o - f;
+				float d = length(r);
+				if (d < d1) {
+					d2 = d1;
+					d1 = d;
+					cid_fast = hash21(n + g);
+				} else if (d < d2) {
+					d2 = d;
+				}
+			}
+		}
+		return vec2((d2 - d1) * 0.55, cid_fast);
+	}
 	vec2 mg = vec2(0.0);
 	vec2 mr = vec2(0.0);
 	float md = 8.0;

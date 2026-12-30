@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back;
 
+global uniform int mawa_shader_tier;
+
 // ==============================================================================
 // MAWA RIVALS — AAA ORGANIC VELVET SATIN SKIN SHADER (mawa_skin.gdshader v2)
 // Built on the project's signature Organic Velvet Satin material architecture:
@@ -77,28 +79,39 @@ void fragment() {
 	vec3 p = v_obj_pos;
 	float fw = length(fwidth(p));
 
-	// 3-Octave Organic Velvet Micro-Relief (scaled for 1.60 m character)
+	// 3-Octave Organic Velvet Micro-Relief (tiered cleanly via Rendering Core mawa_shader_tier!)
 	float w_broad = nyquist_fade(fw, 6.0);
-	float w_fine  = nyquist_fade(fw, 48.0);
-	float w_micro = nyquist_fade(fw, 110.0);
+	float subtle_zone = 0.5;
+	float micro = 0.5;
+	float tier_rough_comp = 0.0;
 
-	float subtle_zone = mix(0.5, vnoise3(p * 6.0), w_broad);
-	float fine_n      = mix(0.5, vnoise3(p * 48.0), w_fine);
-	float micro_n     = mix(0.5, vnoise3(p * 110.0 + vec3(7.1, 13.3, 19.7)), w_micro);
-	float micro       = fine_n * 0.62 + micro_n * 0.38;
+	if (mawa_shader_tier >= 2) {
+		float w_fine  = nyquist_fade(fw, 48.0);
+		float w_micro = nyquist_fade(fw, 110.0);
+		subtle_zone = mix(0.5, vnoise3(p * 6.0), w_broad);
+		float fine_n  = mix(0.5, vnoise3(p * 48.0), w_fine);
+		float micro_n = mix(0.5, vnoise3(p * 110.0 + vec3(7.1, 13.3, 19.7)), w_micro);
+		micro = fine_n * 0.62 + micro_n * 0.38;
 
-	// Tactile velvety suede normal perturbation (kills smooth latex balloon feel immediately!)
-	if (w_fine > 0.02) {
-		float eps = max(0.005, fw * 0.65);
-		float h0 = vnoise3(p * 48.0) * 0.65 + vnoise3(p * 110.0) * 0.35;
-		float hx = vnoise3((p + vec3(eps, 0.0, 0.0)) * 48.0) * 0.65 + vnoise3((p + vec3(eps, 0.0, 0.0)) * 110.0) * 0.35;
-		float hy = vnoise3((p + vec3(0.0, eps, 0.0)) * 48.0) * 0.65 + vnoise3((p + vec3(0.0, eps, 0.0)) * 110.0) * 0.35;
-		float hz = vnoise3((p + vec3(0.0, 0.0, eps)) * 48.0) * 0.65 + vnoise3((p + vec3(0.0, 0.0, eps)) * 110.0) * 0.35;
-		vec3 grad_obj = clamp(vec3(hx - h0, hy - h0, hz - h0) / eps, vec3(-18.0), vec3(18.0));
-		grad_obj -= v_obj_norm * dot(grad_obj, v_obj_norm);
-		vec3 pert_obj = normalize(v_obj_norm - grad_obj * (micro_grain_strength * 0.032 * w_fine));
-		vec3 pert_view = normalize((VIEW_MATRIX * vec4(mat3(MODEL_MATRIX) * pert_obj, 0.0)).xyz);
-		NORMAL = normalize(mix(NORMAL, pert_view, 0.65 * w_fine));
+		// Tactile velvety suede normal perturbation (High Quality tier)
+		if (w_fine > 0.02) {
+			float eps = max(0.005, fw * 0.65);
+			float h0 = vnoise3(p * 48.0) * 0.65 + vnoise3(p * 110.0) * 0.35;
+			float hx = vnoise3((p + vec3(eps, 0.0, 0.0)) * 48.0) * 0.65 + vnoise3((p + vec3(eps, 0.0, 0.0)) * 110.0) * 0.35;
+			float hy = vnoise3((p + vec3(0.0, eps, 0.0)) * 48.0) * 0.65 + vnoise3((p + vec3(0.0, eps, 0.0)) * 110.0) * 0.35;
+			float hz = vnoise3((p + vec3(0.0, 0.0, eps)) * 48.0) * 0.65 + vnoise3((p + vec3(0.0, 0.0, eps)) * 110.0) * 0.35;
+			vec3 grad_obj = clamp(vec3(hx - h0, hy - h0, hz - h0) / eps, vec3(-18.0), vec3(18.0));
+			grad_obj -= v_obj_norm * dot(grad_obj, v_obj_norm);
+			vec3 pert_obj = normalize(v_obj_norm - grad_obj * (micro_grain_strength * 0.032 * w_fine));
+			vec3 pert_view = normalize((VIEW_MATRIX * vec4(mat3(MODEL_MATRIX) * pert_obj, 0.0)).xyz);
+			NORMAL = normalize(mix(NORMAL, pert_view, 0.65 * w_fine));
+		}
+	} else if (mawa_shader_tier == 1) {
+		// Performance tier: 11x fewer 3D noise evaluations + variance-to-roughness energy conservation (zero balloon shine!)
+		subtle_zone = mix(0.5, vnoise3(p * 6.0), w_broad);
+		tier_rough_comp = 0.032;
+	} else {
+		tier_rough_comp = 0.038;
 	}
 
 	// Richly pigmented Organic Velvet Satin base + Planche 06 skin modes
@@ -199,11 +212,12 @@ void fragment() {
 	col = mix(deep_shade, col, clamp(0.18 + contact_ao * 0.82, 0.0, 1.0));
 
 	ALBEDO = clamp(col, vec3(0.0), vec3(1.0));
-	// Velvety matte-satin roughness (0.48..0.72) -> NEVER glossy latex plastic!
-	ROUGHNESS = clamp(eff_rough + (subtle_zone - 0.5) * 0.09 + (micro - 0.5) * 0.05 + (1.0 - baked_ao) * 0.12, 0.34, 0.88);
+	// Velvety matte-satin roughness (0.48..0.72) -> NEVER glossy latex plastic on either profile!
+	ROUGHNESS = clamp(eff_rough + tier_rough_comp + (subtle_zone - 0.5) * 0.09 + (micro - 0.5) * 0.05 + (1.0 - baked_ao) * 0.12, 0.34, 0.88);
 	METALLIC = eff_metal;
 	SPECULAR = mix(0.20, 0.52, eff_metal);
 	AO = clamp(contact_ao, 0.30, 1.0);
+	AO_LIGHT_AFFECT = (mawa_shader_tier >= 2) ? 0.35 : 0.55;
 	if (length(emit_col) > 0.001) {
 		EMISSION = emit_col;
 	}

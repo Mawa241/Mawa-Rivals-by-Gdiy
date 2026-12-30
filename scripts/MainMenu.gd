@@ -2942,7 +2942,7 @@ func _refresh_online_waiting_lobby() -> void:
 		bar.color = ch["color"] if (is_occupied_human or is_bot) else Color(0.44, 0.40, 0.62)
 		rh.add_child(bar)
 
-		var use_low_av := (str(GameState.app_settings.get("fx_quality", "medium")) == "low")
+		var use_low_av := GraphicsQualityManager.is_performance(str(GameState.app_settings.get("fx_quality", GraphicsQualityManager.PROFILE_HIGH_QUALITY)))
 		var cached_p := PortraitCache3D.get_cached_portrait(str(ch["char_id"]))
 		if use_low_av and cached_p != null:
 			var av_tr := _make_sized_tex(cached_p, Vector2(58, 58))

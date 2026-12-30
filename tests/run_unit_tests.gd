@@ -30,6 +30,7 @@ func _run_all() -> void:
 	_test_https_universal_invite_links_and_qr()
 	_test_league_season_10_races_and_grandmaster_diplomacy()
 	_test_telemetry_client_sdk()
+	_test_rendering_core_dual_profiles_and_optimization()
 	await _test_true_pause_freezes_timers_and_audio()
 
 	print("----------------------------------------------------------------------")
@@ -379,3 +380,93 @@ func _test_telemetry_client_sdk() -> void:
 	var snap := TelemetryClient.build_session_snapshot(true)
 	_assert(str(snap.get("current_screen", "")) == "GameArena" and str(snap.get("current_arena", "")) == "ciel_eternel", "TelemetryClient session snapshot reflects active screen & arena")
 	_assert(float(snap.get("ai_turn_ms", 0.0)) > 0.0 and str(snap.get("session_id", "")) == TelemetryClient.session_id, "TelemetryClient snapshot captures AI latency and session UUID cleanly")
+
+func _test_rendering_core_dual_profiles_and_optimization() -> void:
+	# 1. RenderingManager autoload & dual canonical profile normalization (High Quality / Performance)
+	_assert(RenderingManager != null, "RenderingManager autoload initialized")
+	_assert(GraphicsQualityManager.normalize_quality("high") == "high_quality" and GraphicsQualityManager.normalize_quality("high_quality") == "high_quality", "Legacy 'high' normalizes cleanly to canonical 'high_quality'")
+	_assert(GraphicsQualityManager.normalize_quality("low") == "performance" and GraphicsQualityManager.normalize_quality("medium") == "performance" and GraphicsQualityManager.normalize_quality("performance") == "performance", "Legacy 'low'/'medium' normalize cleanly to canonical 'performance'")
+	_assert(GraphicsQualityManager.toggle_quality("high_quality") == "performance" and GraphicsQualityManager.toggle_quality("performance") == "high_quality", "Dual graphic profiles toggle cleanly between High Quality and Performance")
+
+	# 2. Global shader tier & backend capabilities synchronization
+	var caps := RenderingManager.get_backend_capabilities()
+	_assert(str(caps.get("backend_method", "")) != "" and bool(caps.get("supports_multimesh_instancing", false)), "RenderingManager detects Godot rendering backend capabilities cleanly")
+
+	RenderingManager.apply_profile("performance", false)
+	var raw_perf_gp: Variant = RenderingServer.global_shader_parameter_get(&"mawa_shader_tier")
+	var perf_tier: int = int(raw_perf_gp) if raw_perf_gp != null else RenderingManager.active_shader_tier
+	_assert(RenderingManager.is_performance() and perf_tier <= 1, "Performance profile sets mawa_shader_tier <= 1 globally (tier=%d)" % perf_tier)
+	_assert(ArenaAssetLoader.get_max_cached_textures() == 4, "Performance profile bounds Texture Streaming VRAM LRU cap to 4 vistas")
+
+	RenderingManager.apply_profile("high_quality", false)
+	var raw_hq_gp: Variant = RenderingServer.global_shader_parameter_get(&"mawa_shader_tier")
+	var hq_tier: int = int(raw_hq_gp) if raw_hq_gp != null else RenderingManager.active_shader_tier
+	_assert(RenderingManager.is_high_quality() and hq_tier >= perf_tier, "High Quality profile restores elevated mawa_shader_tier (tier=%d)" % hq_tier)
+
+	# 3. Premium Visual Identity Preservation across BOTH profiles (Environment, Lighting, PostProcessing)
+	var dummy_arena_root := Node3D.new()
+	add_child(dummy_arena_root)
+	var we := WorldEnvironment.new()
+	we.environment = Environment.new()
+	dummy_arena_root.add_child(we)
+	var dl := DirectionalLight3D.new()
+	dummy_arena_root.add_child(dl)
+	var cam := Camera3D.new()
+	dummy_arena_root.add_child(cam)
+	var bd_mat := ShaderMaterial.new()
+	bd_mat.shader = load("res://shaders/arena_world_blur.gdshader") as Shader
+	var arena_cfg := ArenaCatalog.get_arena("ciel_eternel")
+
+	RenderingManager.apply_profile("high_quality", false)
+	var hq_bundle := RenderingManager.apply_arena_pipeline(dummy_arena_root, we, dl, cam, bd_mat, [], [], arena_cfg)
+	var env_hq := hq_bundle["environment"] as Environment
+	var hq_shadow_op := dl.shadow_opacity
+
+	RenderingManager.apply_profile("performance", false)
+	var perf_bundle := RenderingManager.apply_arena_pipeline(dummy_arena_root, we, dl, cam, bd_mat, [], [], arena_cfg)
+	var env_perf := perf_bundle["environment"] as Environment
+	var perf_shadow_op := dl.shadow_opacity
+
+	_assert(env_hq.tonemap_mode == Environment.TONE_MAPPER_AGX and env_perf.tonemap_mode == Environment.TONE_MAPPER_AGX, "Both High Quality and Performance preserve identical AgX Filmic tone mapping")
+	_assert(is_equal_approx(env_hq.adjustment_contrast, env_perf.adjustment_contrast) and is_equal_approx(env_hq.adjustment_saturation, env_perf.adjustment_saturation), "Both profiles preserve identical contrast & saturation grading")
+	_assert(dl.shadow_enabled and hq_shadow_op >= 0.80 and perf_shadow_op >= 0.80, "Both profiles keep rich readable real-time directional shadows (hq=%.2f, perf=%.2f)" % [hq_shadow_op, perf_shadow_op])
+	_assert(not env_hq.ssil_enabled and not env_hq.ssr_enabled and not env_perf.ssil_enabled and not env_perf.ssr_enabled, "PostProcessingManager strictly disables shimmer-inducing SSIL/SSR on both profiles")
+	_assert(dummy_arena_root.get_node_or_null("ArenaReflectionProbe") == null and env_perf.reflected_light_source == Environment.REFLECTION_SOURCE_SKY, "Performance profile swaps ReflectionProbe for zero-cost analytical Sky IBL reflections")
+
+	# 4. Procedural & GPU MultiMesh Instancing + LOD/Culling Optimization Layer
+	var inst_root := Node3D.new()
+	dummy_arena_root.add_child(inst_root)
+	var shared_box := BoxMesh.new()
+	shared_box.size = Vector3(0.22, 0.22, 0.22)
+	var shared_mat := StandardMaterial3D.new()
+	var protected_mi: MeshInstance3D = null
+	for i in range(5):
+		var mi := MeshInstance3D.new()
+		mi.mesh = shared_box
+		mi.material_override = shared_mat
+		mi.position = Vector3(float(i), 0.0, 0.0)
+		inst_root.add_child(mi)
+		if i == 4:
+			protected_mi = mi
+
+	var opt_rep := RenderingManager.optimize_arena_geometry(inst_root, arena_cfg, [protected_mi])
+	var inst_stats: Dictionary = opt_rep.get("instancing", {})
+	_assert(int(inst_stats.get("batches_created", 0)) == 1 and int(inst_stats.get("instances_merged", 0)) == 4, "ProceduralInstancer3D fuses 4 static identical meshes into 1 GPU MultiMesh batch while sparing protected node")
+	_assert(is_instance_valid(protected_mi) and protected_mi.visible, "Protected interactive MeshInstance3D remains intact after static MultiMesh compaction")
+
+	# 5. Atmospheric FX GPU MultiMesh swarms (ArenaWeather3D) & live Profiler snapshot
+	var weather := ArenaWeather3D.new()
+	dummy_arena_root.add_child(weather)
+	RenderingManager.apply_profile("high_quality", false)
+	weather.setup("sanctuaire_sakura")
+	var hq_swarms := weather.get_multimesh_swarm_count()
+	var hq_particles := weather.get_total_particle_instances()
+	RenderingManager.apply_profile("performance", false)
+	var perf_particles := weather.get_total_particle_instances()
+	_assert(hq_swarms >= 2 and hq_particles > perf_particles and perf_particles >= 8, "ArenaWeather3D batches swarms via MultiMeshInstance3D and scales live on profile switch (HQ=%d -> Perf=%d)" % [hq_particles, perf_particles])
+
+	var metrics := RenderingManager.get_live_metrics()
+	_assert(metrics.has("fps") and metrics.has("draw_calls") and metrics.has("vram_mb") and metrics.has("optimization"), "RenderingManager profiler exposes live FPS, draw calls, VRAM, and optimization metrics")
+
+	dummy_arena_root.free()
+	RenderingManager.apply_profile(GraphicsQualityManager.detect_recommended_quality(), false)

@@ -198,9 +198,8 @@ func _should_capture_live_video() -> bool:
 		return false
 	var gs := get_node_or_null("/root/GameState")
 	if gs != null:
-		var fq := GraphicsQualityManager.normalize_quality(str(gs.app_settings.get("fx_quality", "medium")))
-		if fq == "low" and not bool(gs.app_settings.get("force_video_replay", false)):
-			# Eco mode prioritizes 100% stutter-free GPU frame budget (zero synchronous get_image() readback!)
+		var fq := GraphicsQualityManager.normalize_quality(str(gs.app_settings.get("fx_quality", GraphicsQualityManager.PROFILE_HIGH_QUALITY)))
+		if GraphicsQualityManager.is_performance(fq) and GraphicsQualityManager.is_software_adapter() and not bool(gs.app_settings.get("force_video_replay", false)):
 			return OS.has_feature("web")
 	return true
 

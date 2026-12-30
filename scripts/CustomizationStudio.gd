@@ -719,23 +719,24 @@ func _refresh_subslot_tabs() -> void:
 		)
 		_subslot_row.add_child(sym)
 
-	# Planche 7: Mobile/PC FX Quality Switcher (Section 10 optimization!)
+	# Planche 7: Dual Canonical Graphic Profile Switcher (High Quality / Performance)
 	if _active_planche == 7:
-		var qcur: String = str(GameState.app_settings.get("fx_quality", "high"))
+		var qcur: String = GraphicsQualityManager.normalize_quality(str(GameState.app_settings.get("fx_quality", GraphicsQualityManager.PROFILE_HIGH_QUALITY)))
 		var qbtn := Button.new()
-		var qmap := {"low": "FX: Mobile", "medium": "FX: Moyen", "high": "FX: Ultra"}
-		qbtn.text = str(qmap.get(qcur, "FX: Ultra"))
-		qbtn.tooltip_text = "Ajuste la densité des particules VFX pour mobile / PC"
-		qbtn.custom_minimum_size = Vector2(104, 30)
+		qbtn.text = "FX: %s" % GraphicsQualityManager.get_label(qcur)
+		qbtn.tooltip_text = str(GraphicsQualityManager.get_profile(qcur).get("desc", ""))
+		qbtn.custom_minimum_size = Vector2(138, 30)
 		UITheme.style_purple_button(qbtn, 11, 10)
 		qbtn.pressed.connect(func():
 			AudioManager.play_sfx("click")
-			var order := ["low", "medium", "high"]
-			var ni := (order.find(qcur) + 1) % order.size()
-			GameState.app_settings["fx_quality"] = order[ni]
-			GameState.save_app_settings()
+			var nxt_q := GraphicsQualityManager.toggle_quality(qcur)
+			if RenderingManager != null:
+				RenderingManager.apply_profile(nxt_q, true)
+			else:
+				GameState.app_settings["fx_quality"] = nxt_q
+				GameState.save_app_settings()
 			refresh_studio()
-			toast_requested.emit("Qualité VFX réglée sur : %s" % str(qmap[order[ni]]))
+			toast_requested.emit("Profil graphique réglé sur : %s" % GraphicsQualityManager.get_label(nxt_q))
 		)
 		_subslot_row.add_child(qbtn)
 

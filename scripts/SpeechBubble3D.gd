@@ -381,7 +381,7 @@ func show_message(
 
 	# Live 3D Talking Close-Up Face-Cam Portrait (uses ultra-light cached 3D portrait on Eco/Low mode!)
 	_has_portrait = false
-	var low_mode := (GameState != null and str(GameState.app_settings.get("fx_quality", "medium")) == "low")
+	var low_mode := (GameState != null and GraphicsQualityManager.is_performance(str(GameState.app_settings.get("fx_quality", GraphicsQualityManager.PROFILE_HIGH_QUALITY))))
 	var cached_p := PortraitCache3D.get_cached_portrait(char_id) if (low_mode and not char_id.is_empty()) else null
 	if low_mode and cached_p != null:
 		_portrait_tex.texture = cached_p

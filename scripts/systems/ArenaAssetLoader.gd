@@ -9,11 +9,24 @@ class_name ArenaAssetLoader
 #   all 40 worlds on 3 GB smartphones or WebGL2 tabs never leaks or exhausts VRAM.
 # ==============================================================================
 
-const MAX_LRU_TEXTURES: int = 6
+const DEFAULT_MAX_LRU_TEXTURES: int = 6
 
+static var _max_lru_textures: int = DEFAULT_MAX_LRU_TEXTURES
 static var _lru_order: Array[String] = []
 static var _lru_cache: Dictionary = {} # path -> Texture2D
 static var _pending_threads: Dictionary = {} # path -> bool
+
+static func set_max_cached_textures(cap: int) -> void:
+	_max_lru_textures = clampi(cap, 2, 16)
+	while _lru_order.size() > _max_lru_textures:
+		var oldest := str(_lru_order.pop_front())
+		_lru_cache.erase(oldest)
+
+static func get_max_cached_textures() -> int:
+	return _max_lru_textures
+
+static func get_cached_count() -> int:
+	return _lru_cache.size()
 
 static func preload_arena_by_id(arena_id: String) -> void:
 	var arena := ArenaCatalog.get_arena(arena_id)
@@ -101,6 +114,6 @@ static func _touch_lru(path: String) -> void:
 static func _insert_lru(path: String, tex: Texture2D) -> void:
 	_lru_cache[path] = tex
 	_touch_lru(path)
-	while _lru_order.size() > MAX_LRU_TEXTURES:
+	while _lru_order.size() > _max_lru_textures:
 		var oldest := str(_lru_order.pop_front())
 		_lru_cache.erase(oldest)

@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back;
 
+global uniform int mawa_shader_tier;
+
 // ==============================================================================
 // MAWA RIVALS — VULKAN FORWARD+ ACCESSORY PBR SHADER (NYQUIST ZERO-SHIMMER!)
 // material_class:
@@ -89,11 +91,15 @@ void fragment() {
 	float w_pat = nyquist_fade(fw, eff_scale);
 	float w_broad = nyquist_fade(fw, 8.5);
 
-	float pat = sample_pattern(p, fw);
-	float broad = mix(0.5, vnoise3(p * 8.5), w_broad);
+	float pat = 0.5;
+	float broad = 0.5;
+	if (mawa_shader_tier >= 1) {
+		pat = sample_pattern(p, fw);
+		broad = mix(0.5, vnoise3(p * 8.5), w_broad);
+	}
 
-	// Nyquist-filtered normal micro-relief -> ZERO shimmering or metallic crawl!
-	if (w_pat > 0.03) {
+	// Nyquist-filtered normal micro-relief on High Quality tier -> skips 3 extra 3D pattern samples in Performance!
+	if (mawa_shader_tier >= 2 && w_pat > 0.03) {
 		float eps = max(0.0042, fw * 0.65);
 		float hx = sample_pattern(p + vec3(eps, 0.0, 0.0), fw);
 		float hy = sample_pattern(p + vec3(0.0, eps, 0.0), fw);

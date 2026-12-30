@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back;
 
+global uniform int mawa_shader_tier;
+
 // ==============================================================================
 // MAWA RIVALS — VIBRANT ORGANIC VELVET SATIN + MODULAR BODY SKIN PBR SHADER
 // - Analytical fwidth() Nyquist filtering -> ZERO texture shimmering!
@@ -85,26 +87,36 @@ void fragment() {
 	float fw = length(fwidth(p));
 
 	float w_broad = nyquist_fade(fw, 7.5);
-	float w_fine = nyquist_fade(fw, 64.0);
-	float w_micro = nyquist_fade(fw, 128.0);
+	float subtle_zone = 0.5;
+	float micro = 0.5;
+	float tier_rough_comp = 0.0;
 
-	float subtle_zone = mix(0.5, vnoise3(p * 7.5), w_broad);
-	float fine_n = mix(0.5, vnoise3(p * 64.0), w_fine);
-	float micro_n = mix(0.5, vnoise3(p * 128.0 + vec3(7.1, 13.3, 19.7)), w_micro);
-	float micro = fine_n * 0.68 + micro_n * 0.32;
+	if (mawa_shader_tier >= 2) {
+		float w_fine = nyquist_fade(fw, 64.0);
+		float w_micro = nyquist_fade(fw, 128.0);
+		subtle_zone = mix(0.5, vnoise3(p * 7.5), w_broad);
+		float fine_n = mix(0.5, vnoise3(p * 64.0), w_fine);
+		float micro_n = mix(0.5, vnoise3(p * 128.0 + vec3(7.1, 13.3, 19.7)), w_micro);
+		micro = fine_n * 0.68 + micro_n * 0.32;
 
-	// Nyquist-gated silky velvet normal micro-relief
-	if (w_fine > 0.02) {
-		float eps = max(0.0045, fw * 0.65);
-		float h0 = vnoise3(p * 64.0);
-		float hx = vnoise3((p + vec3(eps, 0.0, 0.0)) * 64.0);
-		float hy = vnoise3((p + vec3(0.0, eps, 0.0)) * 64.0);
-		float hz = vnoise3((p + vec3(0.0, 0.0, eps)) * 64.0);
-		vec3 grad_obj = clamp(vec3(hx - h0, hy - h0, hz - h0) / eps, vec3(-16.0), vec3(16.0));
-		grad_obj -= v_obj_norm * dot(grad_obj, v_obj_norm);
-		vec3 pert_obj = normalize(v_obj_norm - grad_obj * (micro_grain_strength * 0.022 * w_fine));
-		vec3 pert_view = normalize((VIEW_MATRIX * vec4(mat3(MODEL_MATRIX) * pert_obj, 0.0)).xyz);
-		NORMAL = normalize(mix(NORMAL, pert_view, 0.56 * w_fine));
+		// Nyquist-gated silky velvet normal micro-relief (High Quality tier)
+		if (w_fine > 0.02) {
+			float eps = max(0.0045, fw * 0.65);
+			float h0 = vnoise3(p * 64.0);
+			float hx = vnoise3((p + vec3(eps, 0.0, 0.0)) * 64.0);
+			float hy = vnoise3((p + vec3(0.0, eps, 0.0)) * 64.0);
+			float hz = vnoise3((p + vec3(0.0, 0.0, eps)) * 64.0);
+			vec3 grad_obj = clamp(vec3(hx - h0, hy - h0, hz - h0) / eps, vec3(-16.0), vec3(16.0));
+			grad_obj -= v_obj_norm * dot(grad_obj, v_obj_norm);
+			vec3 pert_obj = normalize(v_obj_norm - grad_obj * (micro_grain_strength * 0.022 * w_fine));
+			vec3 pert_view = normalize((VIEW_MATRIX * vec4(mat3(MODEL_MATRIX) * pert_obj, 0.0)).xyz);
+			NORMAL = normalize(mix(NORMAL, pert_view, 0.56 * w_fine));
+		}
+	} else if (mawa_shader_tier == 1) {
+		subtle_zone = mix(0.5, vnoise3(p * 7.5), w_broad);
+		tier_rough_comp = 0.030;
+	} else {
+		tier_rough_comp = 0.036;
 	}
 
 	// Vibrant, richly pigmented mascot surface + Planche 06 modular skin modes!
@@ -228,10 +240,11 @@ void fragment() {
 	col = mix(deep_shade, col, clamp(0.28 + contact_ao * 0.72, 0.0, 1.0));
 
 	ALBEDO = clamp(col, vec3(0.0), vec3(1.0));
-	ROUGHNESS = clamp(eff_rough + (subtle_zone - 0.5) * 0.08 + (micro - 0.5) * 0.024, 0.26, 0.76);
+	ROUGHNESS = clamp(eff_rough + tier_rough_comp + (subtle_zone - 0.5) * 0.08 + (micro - 0.5) * 0.024, 0.26, 0.78);
 	METALLIC = clamp(eff_metal, 0.0, 0.88);
 	SPECULAR = mix(0.24, 0.54, eff_metal);
 	AO = clamp(contact_ao, 0.38, 1.0);
+	AO_LIGHT_AFFECT = (mawa_shader_tier >= 2) ? 0.35 : 0.52;
 	if (length(emit_col) > 0.001) {
 		EMISSION = emit_col;
 	}

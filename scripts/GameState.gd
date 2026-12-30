@@ -1961,7 +1961,7 @@ const DEFAULT_APP_SETTINGS: Dictionary = {
 	"large_text": false,
 	"chatter_level": "equilibre",
 	"character_voices": true,
-	"fx_quality": "high",
+	"fx_quality": "high_quality",
 	"bot_difficulty": "auto_league",
 }
 
@@ -2217,9 +2217,9 @@ func _load_profiles() -> void:
 		if cl in ["discret", "equilibre", "tres_bavard"]:
 			sdata["chatter_level"] = cl
 		sdata["character_voices"] = bool(sraw.get("character_voices", true))
-		var fxq := str(sraw.get("fx_quality", ""))
-		if fxq in ["low", "medium", "high"]:
-			sdata["fx_quality"] = fxq
+		var fxq := str(sraw.get("fx_quality", "")).strip_edges()
+		if not fxq.is_empty():
+			sdata["fx_quality"] = GraphicsQualityManager.normalize_quality(fxq)
 		else:
 			sdata["fx_quality"] = GraphicsQualityManager.detect_recommended_quality()
 		var bdiff := str(sraw.get("bot_difficulty", "stratege"))
@@ -2231,7 +2231,7 @@ func _load_profiles() -> void:
 	app_settings = sdata
 	bot_difficulty = str(app_settings.get("bot_difficulty", "stratege"))
 	if get_viewport() != null:
-		GraphicsQualityManager.apply_to_viewport(get_viewport(), str(app_settings.get("fx_quality", "medium")))
+		GraphicsQualityManager.apply_to_viewport(get_viewport(), str(app_settings.get("fx_quality", GraphicsQualityManager.PROFILE_HIGH_QUALITY)))
 	_sync_audio_from_settings()
 
 	var hres: Dictionary = await PillowfortStorage.get_value("match_history", null)
@@ -2272,9 +2272,10 @@ func save_app_settings() -> void:
 	app_settings["chatter_level"] = chatter_level
 	app_settings["character_voices"] = character_voices_enabled
 	app_settings["bot_difficulty"] = bot_difficulty
+	app_settings["fx_quality"] = GraphicsQualityManager.normalize_quality(str(app_settings.get("fx_quality", GraphicsQualityManager.PROFILE_HIGH_QUALITY)))
 	PillowfortStorage.set_value("app_settings", app_settings.duplicate(true))
 	if get_viewport() != null:
-		GraphicsQualityManager.apply_to_viewport(get_viewport(), str(app_settings.get("fx_quality", "medium")))
+		GraphicsQualityManager.apply_to_viewport(get_viewport(), str(app_settings.get("fx_quality", GraphicsQualityManager.PROFILE_HIGH_QUALITY)))
 	if AudioManager != null:
 		AudioManager.apply_audio_settings()
 	dialogue_settings_changed.emit()

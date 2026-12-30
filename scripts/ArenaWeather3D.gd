@@ -13,12 +13,31 @@ class_name ArenaWeather3D
 
 var _arena_id: String = "ciel_eternel"
 var _time: float = 0.0
-var _particles: Array[Dictionary] = []
+var _swarms: Array[Dictionary] = []
 var _shooting_stars: Array[Dictionary] = []
 var _pulse_lights: Array[OmniLight3D] = []
 var _pulse_light_bases: Array[float] = []
 var _gust_phase: float = 0.0
 var _gust_dir: Vector2 = Vector2(1.0, 0.35)
+
+func _ready() -> void:
+	if RenderingManager != null and not RenderingManager.profile_changed.is_connected(_on_rendering_profile_changed):
+		RenderingManager.profile_changed.connect(_on_rendering_profile_changed)
+
+func _on_rendering_profile_changed(_profile_id: String, _shader_tier: int) -> void:
+	if not _arena_id.is_empty() and is_inside_tree():
+		setup(_arena_id, _pulse_lights)
+
+func get_multimesh_swarm_count() -> int:
+	return _swarms.size()
+
+func get_total_particle_instances() -> int:
+	var total := 0
+	for sw: Dictionary in _swarms:
+		var mm := sw.get("multimesh", null) as MultiMesh
+		if mm != null:
+			total += mm.instance_count
+	return total
 
 static var _tex_cache: Dictionary = {}
 
@@ -113,14 +132,17 @@ func setup(arena_id: String, corner_lights: Array[OmniLight3D] = [], _rim_glow_m
 	_gust_dir = Vector2(cos(g_ang), sin(g_ang))
 	for c in get_children():
 		c.queue_free()
-	_particles.clear()
+	_swarms.clear()
 	_shooting_stars.clear()
 	_pulse_lights = corner_lights.duplicate()
 	_pulse_light_bases.clear()
 	for lt in _pulse_lights:
-		_pulse_light_bases.append(lt.light_energy)
+		if is_instance_valid(lt):
+			_pulse_light_bases.append(float(lt.get_meta("base_energy", lt.light_energy)))
+		else:
+			_pulse_light_bases.append(0.4)
 
-	var fq_id := str(GameState.app_settings.get("fx_quality", "medium")) if GameState != null else "medium"
+	var fq_id := str(GameState.app_settings.get("fx_quality", GraphicsQualityManager.PROFILE_HIGH_QUALITY)) if GameState != null else GraphicsQualityManager.PROFILE_HIGH_QUALITY
 	var pmult := GraphicsQualityManager.get_particle_scale(fq_id)
 
 	match _arena_id:
@@ -215,49 +237,61 @@ func _spawn_swarm(
 	billboard: bool,
 	night_boost: bool = false
 ) -> void:
+	if count <= 0:
+		return
 	var tex := _get_particle_texture(tex_kind)
 	var quad := QuadMesh.new()
 	quad.size = Vector2(1.0, 1.0)
 	if tex_kind == "rain":
 		quad.size = Vector2(0.16, 1.45)
 
+	# Single shared GPU-instanced material for the entire swarm (1 draw call via MultiMeshInstance3D!)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_texture = tex
+	mat.albedo_color = Color.WHITE
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.disable_fog = true
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	if additive:
+		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	if billboard:
+		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		mat.billboard_keep_scale = true
+
+	var mmi := ProceduralInstancer3D.create_dynamic_particle_batch(
+		self,
+		"WeatherSwarm_%s_%d" % [tex_kind, _swarms.size()],
+		quad,
+		mat,
+		count
+	)
+	if mmi == null or mmi.multimesh == null:
+		return
+	var mm := mmi.multimesh
+
+	var items: Array[Dictionary] = []
+	var y_min := -0.8 if motion_kind in ["ember", "rise_sway"] else 0.0
+	var y_max := 6.8 if motion_kind in ["snow", "leaf", "neon_rain"] else 5.2
+
 	for i in range(count):
 		var col: Color = palette[randi() % palette.size()]
-		# Subtle organic hue/brightness jitter per particle so no two particles are identical!
 		col = Color(
 			clampf(col.r + randf_range(-0.06, 0.06), 0.0, 1.25),
 			clampf(col.g + randf_range(-0.06, 0.06), 0.0, 1.25),
 			clampf(col.b + randf_range(-0.06, 0.06), 0.0, 1.25),
 			col.a
 		)
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.albedo_texture = tex
-		mat.albedo_color = col
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-		mat.disable_fog = true
-		mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-		if additive:
-			mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		if billboard:
-			mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-			mat.billboard_keep_scale = true
-
-		var y_min := -0.8 if motion_kind in ["ember", "rise_sway"] else 0.0
-		var y_max := 6.8 if motion_kind in ["snow", "leaf", "neon_rain"] else 5.2
 		var p := _random_perimeter_point(y_min, y_max)
 		var base_sz := randf_range(size_min, size_max)
+		var init_rot := Vector3.ZERO if billboard else Vector3(randf_range(0.0, TAU), randf_range(0.0, TAU), randf_range(0.0, TAU))
 
-		var mi := MeshInstance3D.new()
-		mi.mesh = quad
-		mi.material_override = mat
-		mi.position = p
-		mi.scale = Vector3.ONE * base_sz
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		if not billboard:
-			mi.rotation_degrees = Vector3(randf_range(0, 360), randf_range(0, 360), randf_range(0, 360))
-		add_child(mi)
+		var basis := Basis.IDENTITY.scaled(Vector3.ONE * base_sz) if billboard else Basis.from_euler(init_rot).scaled(Vector3.ONE * base_sz)
+		mm.set_instance_transform(i, Transform3D(basis, p))
+		mm.set_instance_color(i, Color(col.r, col.g, col.b, 0.0))
 
 		var life_dur := randf_range(4.2, 9.8) if motion_kind != "neon_rain" else randf_range(1.1, 2.2)
 		var spd := 1.0
@@ -277,14 +311,11 @@ func _spawn_swarm(
 			_:
 				spd = randf_range(0.22, 0.65)
 
-		_particles.append({
-			"node": mi,
-			"mat": mat,
+		items.append({
+			"base_color": col,
 			"base_alpha": col.a,
-			"kind": motion_kind,
-			"billboard": billboard,
-			"night_boost": night_boost,
 			"base_pos": p,
+			"rot": init_rot,
 			"base_size": base_sz,
 			"radius": Vector2(p.x, p.z).length(),
 			"angle": atan2(p.z, p.x),
@@ -300,6 +331,15 @@ func _spawn_swarm(
 			"sway": randf_range(0.32, 1.25),
 			"spin": Vector3(randf_range(-2.6, 2.6), randf_range(-2.6, 2.6), randf_range(-2.6, 2.6)),
 		})
+
+	_swarms.append({
+		"mmi": mmi,
+		"multimesh": mm,
+		"kind": motion_kind,
+		"billboard": billboard,
+		"night_boost": night_boost,
+		"items": items,
+	})
 
 func _build_shooting_stars(count: int) -> void:
 	var star_tex := _get_particle_texture("rain")
@@ -330,8 +370,7 @@ func _build_shooting_stars(count: int) -> void:
 			"end": Vector3.ZERO,
 		})
 
-func _respawn_particle(p: Dictionary) -> void:
-	var kind: String = str(p["kind"])
+func _respawn_particle(p: Dictionary, kind: String) -> void:
 	var y_min: float = float(p["y_min"])
 	var y_max: float = float(p["y_max"])
 	var np := _random_perimeter_point(y_min, y_max)
@@ -346,8 +385,6 @@ func _respawn_particle(p: Dictionary) -> void:
 	p["life"] = randf_range(4.2, 9.8) if kind != "neon_rain" else randf_range(1.0, 2.0)
 	p["phase1"] = randf_range(0.0, TAU)
 	p["phase2"] = randf_range(0.0, TAU)
-	var n: Node3D = p["node"]
-	n.position = np
 
 func _process(delta: float) -> void:
 	_time += delta
@@ -370,96 +407,118 @@ func _process(delta: float) -> void:
 		var tod_mul := float(lt.get_meta("tod_mul", 1.0))
 		lt.light_energy = base_e * tod_mul * (0.98 + 0.02 * sin(_time * 1.6 + float(i) * 1.7))
 
-	for p in _particles:
-		var n: Node3D = p["node"]
-		var mat: StandardMaterial3D = p["mat"]
-		var kind: String = str(p["kind"])
-		var age: float = float(p["age"]) + delta
-		var life: float = float(p["life"])
-		if age >= life:
-			_respawn_particle(p)
-			age = 0.0
-		p["age"] = age
+	var use_simple_curl := (RenderingManager != null and RenderingManager.is_performance())
 
-		var t01 := clampf(age / maxf(0.1, life), 0.0, 1.0)
-		# Smooth cubic fade-in (first 18%) and fade-out (last 24%) -> ZERO sudden pop-in/out!
-		var env := smoothstep(0.0, 0.18, t01) * (1.0 - smoothstep(0.76, 1.0, t01))
-		var f1: float = float(p["freq1"])
-		var f2: float = float(p["freq2"])
-		var ph1: float = float(p["phase1"])
-		var ph2: float = float(p["phase2"])
-		var spd: float = float(p["speed"])
-		var sway: float = float(p["sway"])
-		var bpos: Vector3 = p["base_pos"]
-		var base_sz: float = float(p["base_size"])
+	for sw: Dictionary in _swarms:
+		var mm := sw.get("multimesh", null) as MultiMesh
+		if mm == null:
+			continue
+		var kind: String = str(sw["kind"])
+		var billboard: bool = bool(sw["billboard"])
+		var night_boost: bool = bool(sw["night_boost"])
+		var items: Array = sw["items"]
+		var count: int = items.size()
 
-		# 2-octave organic curl turbulence displacement
-		var curl_x := (sin(_time * f1 + ph1) * 0.65 + cos(_time * f2 * 1.3 + ph2) * 0.35) * sway + gust_vec.x * 0.38
-		var curl_z := (cos(_time * f1 * 0.9 + ph2) * 0.65 + sin(_time * f2 * 1.1 + ph1) * 0.35) * sway + gust_vec.y * 0.38
+		for idx in range(count):
+			var p: Dictionary = items[idx]
+			var age: float = float(p["age"]) + delta
+			var life: float = float(p["life"])
+			if age >= life:
+				_respawn_particle(p, kind)
+				age = 0.0
+			p["age"] = age
 
-		match kind:
-			"rise_sway", "ember":
-				bpos.y += spd * delta
-				bpos.x += gust_vec.x * 0.18 * delta
-				bpos.z += gust_vec.y * 0.18 * delta
-				p["base_pos"] = bpos
-				n.position = Vector3(bpos.x + curl_x, bpos.y, bpos.z + curl_z)
-				if kind == "ember":
-					var ember_pulse := 0.78 + 0.28 * sin(_time * f2 * 3.1 + ph1)
-					n.scale = Vector3.ONE * base_sz * (0.65 + 0.45 * env) * ember_pulse
-				else:
-					n.scale = Vector3.ONE * base_sz * (0.72 + 0.38 * env)
-			"snow":
-				bpos.y -= spd * delta
-				bpos.x += gust_vec.x * 0.45 * delta
-				bpos.z += gust_vec.y * 0.45 * delta
-				p["base_pos"] = bpos
-				n.position = Vector3(bpos.x + curl_x * 0.85, bpos.y, bpos.z + curl_z * 0.85)
-				n.rotation += (p["spin"] as Vector3) * 0.45 * delta
-				n.scale = Vector3.ONE * base_sz * (0.75 + 0.30 * env)
-			"leaf":
-				bpos.y -= spd * delta
-				bpos.x += gust_vec.x * 0.72 * delta
-				bpos.z += gust_vec.y * 0.72 * delta
-				p["base_pos"] = bpos
-				# Authentic fluttering glide: lifts slightly on gusts, tumbles organically!
-				var flutter_y := sin(_time * f2 * 1.8 + ph1) * 0.18
-				n.position = Vector3(bpos.x + curl_x * 1.15, bpos.y + flutter_y, bpos.z + curl_z * 1.15)
-				var spv: Vector3 = p["spin"]
-				n.rotation.x += (spv.x + sin(_time * f1 + ph2) * 1.4) * delta
-				n.rotation.y += spv.y * delta
-				n.rotation.z += (spv.z + cos(_time * f2 + ph1) * 1.6) * delta
-				n.scale = Vector3.ONE * base_sz * (0.80 + 0.25 * env)
-			"neon_rain":
-				bpos.y -= spd * delta
-				bpos.x += spd * 0.14 * delta
-				p["base_pos"] = bpos
-				n.position = bpos
-				n.rotation_degrees = Vector3(0.0, 0.0, -8.5)
-				n.scale = Vector3.ONE * base_sz
-			"firefly":
-				n.position = Vector3(
-					bpos.x + curl_x * 1.1,
-					bpos.y + sin(_time * f1 * 1.15 + ph1) * 0.55 + cos(_time * f2 * 0.7 + ph2) * 0.25,
-					bpos.z + curl_z * 1.1
-				)
-				var blink := 0.55 + 0.45 * sin(_time * f2 * 1.6 + ph1)
-				n.scale = Vector3.ONE * base_sz * (0.65 + 0.50 * blink)
-			"cosmic_orbit":
-				var ang: float = float(p["angle"]) + spd * delta
-				p["angle"] = ang
-				var rad: float = float(p["radius"]) + sin(_time * f1 + ph1) * 0.35
-				n.position = Vector3(
-					cos(ang) * rad,
-					bpos.y + sin(_time * f2 * 0.8 + ph2) * 0.52,
-					sin(ang) * rad
-				)
-				n.scale = Vector3.ONE * base_sz * (0.72 + 0.35 * sin(_time * f2 * 1.4 + ph1))
+			var t01 := clampf(age / maxf(0.1, life), 0.0, 1.0)
+			var env := smoothstep(0.0, 0.18, t01) * (1.0 - smoothstep(0.76, 1.0, t01))
+			var f1: float = float(p["freq1"])
+			var f2: float = float(p["freq2"])
+			var ph1: float = float(p["phase1"])
+			var ph2: float = float(p["phase2"])
+			var spd: float = float(p["speed"])
+			var sway: float = float(p["sway"])
+			var bpos: Vector3 = p["base_pos"]
+			var base_sz: float = float(p["base_size"])
 
-		var alpha_mult := env
-		if bool(p["night_boost"]):
-			alpha_mult *= lerpf(0.28, 1.15, night_w)
-		mat.albedo_color.a = clampf(float(p["base_alpha"]) * alpha_mult, 0.0, 1.0)
+			var curl_x := sin(_time * f1 + ph1) * sway + gust_vec.x * 0.38
+			var curl_z := cos(_time * f1 * 0.9 + ph2) * sway + gust_vec.y * 0.38
+			if not use_simple_curl:
+				curl_x = (sin(_time * f1 + ph1) * 0.65 + cos(_time * f2 * 1.3 + ph2) * 0.35) * sway + gust_vec.x * 0.38
+				curl_z = (cos(_time * f1 * 0.9 + ph2) * 0.65 + sin(_time * f2 * 1.1 + ph1) * 0.35) * sway + gust_vec.y * 0.38
+
+			var draw_pos := bpos
+			var draw_scale := base_sz
+			var rot: Vector3 = p["rot"]
+
+			match kind:
+				"rise_sway", "ember":
+					bpos.y += spd * delta
+					bpos.x += gust_vec.x * 0.18 * delta
+					bpos.z += gust_vec.y * 0.18 * delta
+					p["base_pos"] = bpos
+					draw_pos = Vector3(bpos.x + curl_x, bpos.y, bpos.z + curl_z)
+					if kind == "ember":
+						var ember_pulse := 0.78 + 0.28 * sin(_time * f2 * 3.1 + ph1)
+						draw_scale = base_sz * (0.65 + 0.45 * env) * ember_pulse
+					else:
+						draw_scale = base_sz * (0.72 + 0.38 * env)
+				"snow":
+					bpos.y -= spd * delta
+					bpos.x += gust_vec.x * 0.45 * delta
+					bpos.z += gust_vec.y * 0.45 * delta
+					p["base_pos"] = bpos
+					draw_pos = Vector3(bpos.x + curl_x * 0.85, bpos.y, bpos.z + curl_z * 0.85)
+					rot += (p["spin"] as Vector3) * 0.45 * delta
+					p["rot"] = rot
+					draw_scale = base_sz * (0.75 + 0.30 * env)
+				"leaf":
+					bpos.y -= spd * delta
+					bpos.x += gust_vec.x * 0.72 * delta
+					bpos.z += gust_vec.y * 0.72 * delta
+					p["base_pos"] = bpos
+					var flutter_y := sin(_time * f2 * 1.8 + ph1) * 0.18
+					draw_pos = Vector3(bpos.x + curl_x * 1.15, bpos.y + flutter_y, bpos.z + curl_z * 1.15)
+					var spv: Vector3 = p["spin"]
+					rot.x += (spv.x + sin(_time * f1 + ph2) * 1.4) * delta
+					rot.y += spv.y * delta
+					rot.z += (spv.z + cos(_time * f2 + ph1) * 1.6) * delta
+					p["rot"] = rot
+					draw_scale = base_sz * (0.80 + 0.25 * env)
+				"neon_rain":
+					bpos.y -= spd * delta
+					bpos.x += spd * 0.14 * delta
+					p["base_pos"] = bpos
+					draw_pos = bpos
+					rot = Vector3(0.0, 0.0, deg_to_rad(-8.5))
+					p["rot"] = rot
+					draw_scale = base_sz
+				"firefly":
+					draw_pos = Vector3(
+						bpos.x + curl_x * 1.1,
+						bpos.y + sin(_time * f1 * 1.15 + ph1) * 0.55 + cos(_time * f2 * 0.7 + ph2) * 0.25,
+						bpos.z + curl_z * 1.1
+					)
+					var blink := 0.55 + 0.45 * sin(_time * f2 * 1.6 + ph1)
+					draw_scale = base_sz * (0.65 + 0.50 * blink)
+				"cosmic_orbit":
+					var ang: float = float(p["angle"]) + spd * delta
+					p["angle"] = ang
+					var rad: float = float(p["radius"]) + sin(_time * f1 + ph1) * 0.35
+					draw_pos = Vector3(
+						cos(ang) * rad,
+						bpos.y + sin(_time * f2 * 0.8 + ph2) * 0.52,
+						sin(ang) * rad
+					)
+					draw_scale = base_sz * (0.72 + 0.35 * sin(_time * f2 * 1.4 + ph1))
+
+			var sc_vec := Vector3.ONE * maxf(0.001, draw_scale)
+			var inst_basis := Basis.IDENTITY.scaled(sc_vec) if billboard else Basis.from_euler(rot).scaled(sc_vec)
+			mm.set_instance_transform(idx, Transform3D(inst_basis, draw_pos))
+
+			var alpha_mult := env
+			if night_boost:
+				alpha_mult *= lerpf(0.28, 1.15, night_w)
+			var bc: Color = p["base_color"]
+			mm.set_instance_color(idx, Color(bc.r, bc.g, bc.b, clampf(float(p["base_alpha"]) * alpha_mult, 0.0, 1.0)))
 
 	# Animate shooting stars (Arène Galactique / Observatoire Céleste)
 	for st in _shooting_stars:
