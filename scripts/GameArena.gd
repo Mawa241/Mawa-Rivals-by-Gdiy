@@ -1738,6 +1738,15 @@ func _start_match() -> void:
 			TimeOfDaySystem.set_phase_01(TimeOfDaySystem.PHASE_NIGHT)
 	diplomacy.setup_match(logic.players, _match_table_profile, is_2v2)
 	_human_habits_live = {"moves": 0, "center": 0, "right": 0, "gifts": 0, "early_walls": 0, "weapons": 0}
+	TelemetryClient.set_screen_context("GameArena", aid_active, GameState.game_mode)
+	TelemetryClient.track_event("match_start", "gameplay", {
+		"arena": aid_active,
+		"players": slots.size(),
+		"mode": GameState.game_mode,
+		"team_mode": t_mode,
+		"is_boss": bool(_match_table_profile.get("is_boss_match", false)),
+		"mutators": _active_mutators.size(),
+	})
 	_remote_action_queue.clear()
 	_executing_remote = false
 	_update_online_badge()
@@ -2319,7 +2328,9 @@ func _run_bot_turn() -> void:
 	if not is_inside_tree() or match_over:
 		return
 	var team_dir := _consume_team_directive_for_bot(current_player_id)
+	var _ai_t0 := Time.get_ticks_usec()
 	var decision := BotAI.choose_action(logic, current_player_id, team_dir, diplomacy)
+	TelemetryClient.record_ai_turn_ms(float(Time.get_ticks_usec() - _ai_t0) / 1000.0)
 	if logic.team_mode_2v2:
 		_maybe_trigger_team_coordination(current_player_id, decision)
 	elif str(decision.get("type", "")) in ["wall", "power"]:
@@ -3825,6 +3836,7 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 			_human_habits_live["center"] = int(_human_habits_live.get("center", 0)) + 1
 		if final_target.x >= 5:
 			_human_habits_live["right"] = int(_human_habits_live.get("right", 0)) + 1
+		TelemetryClient.record_board_interaction("move", final_target, str(_active_arena.get("id", "")))
 
 	# 1A. Collect Mystery / Revealed Gift on landed tile FIRST (so a hidden trap planted UNDER the gift
 	#     is dramatically exposed and immediately springs on the greedy rival!)
@@ -4069,8 +4081,10 @@ func _execute_wall_placement(player_id: int, wx: int, wy: int, horizontal: bool)
 		if delta > worst_delta:
 			worst_delta = delta
 			blocked_id = oid
-	if player_id == 0 and not bool(logic.players[0].get("is_bot", true)) and total_turns <= 12:
-		_human_habits_live["early_walls"] = int(_human_habits_live.get("early_walls", 0)) + 1
+	if player_id == 0 and not bool(logic.players[0].get("is_bot", true)):
+		TelemetryClient.record_board_interaction("wall_place", Vector2i(wx, wy), str(_active_arena.get("id", "")))
+		if total_turns <= 12:
+			_human_habits_live["early_walls"] = int(_human_habits_live.get("early_walls", 0)) + 1
 	if blocked_id >= 0:
 		diplomacy.add_grudge(blocked_id, player_id, clampf(float(worst_delta) * 0.9, 1.2, 4.5), logic.players)
 		if player_id == 0 and not bool(logic.players[0].get("is_bot", true)) and bool(logic.players[blocked_id].get("is_bot", false)) and worst_delta >= 2:
@@ -5322,6 +5336,17 @@ func _trigger_match_end() -> void:
 		"key_actor_char_id": key_cid,
 		"key_actor_name": key_actor,
 	}
+	TelemetryClient.track_event("match_end", "gameplay", {
+		"human_won": human_won,
+		"human_rank": human_rank,
+		"total_players": total_p,
+		"turns": total_turns,
+		"walls": total_walls_placed,
+		"powers": total_powers_used,
+		"traps": total_traps_triggered,
+		"arena": str(_active_arena.get("id", "")),
+	}, 0, float(xp_gained))
+	TelemetryClient.flush_now(true)
 	if OnlineMultiplayer != null and OnlineMultiplayer.is_online_match:
 		OnlineMultiplayer.mark_online_match_finished()
 	await _gameplay_timer(0.75).timeout

@@ -440,6 +440,19 @@ func sync_cloud_profile(profile_data: Dictionary) -> Dictionary:
 		pseudo_clean = "Joueur"
 	var av_idx := clampi(int(profile_data.get("avatar_index", 0)), 0, 15)
 	var colors := ["bleu", "rouge", "vert", "jaune", "noir", "blanc", "orange", "rose"]
+	var gs_node := get_node_or_null("/root/GameState")
+	var g_step := 0
+	var l_lbl := "Bronze 10"
+	var s_races := 0
+	var s_pts := 0
+	var l_crowns := 0
+	if gs_node != null and gs_node.has_method("get_league_season_snapshot"):
+		var snap: Dictionary = gs_node.get_league_season_snapshot()
+		g_step = int(snap.get("global_step", 0))
+		l_lbl = str(snap.get("display_name", "Bronze 10"))
+		s_races = int(snap.get("races_played", 0))
+		s_pts = int(snap.get("points", 0))
+		l_crowns = int(snap.get("legend_crowns", 0))
 	var row_v2 := {
 		"id": user_id,
 		"username": pseudo_clean,
@@ -449,6 +462,11 @@ func sync_cloud_profile(profile_data: Dictionary) -> Dictionary:
 		"mawa_coins": maxi(0, int(profile_data.get("mawa_coins", 0))),
 		"xp": maxi(0, int(profile_data.get("xp", 0))),
 		"trophies": maxi(0, int(profile_data.get("trophies", 120))),
+		"global_step": g_step,
+		"league_label": l_lbl,
+		"season_races": s_races,
+		"season_points": s_pts,
+		"legend_crowns": l_crowns,
 		"equipped_cosmetics": profile_data.get("equipped_cosmetics", {}),
 		"saved_looks": profile_data.get("saved_looks", []),
 		"hero_mastery": profile_data.get("hero_mastery", {}),

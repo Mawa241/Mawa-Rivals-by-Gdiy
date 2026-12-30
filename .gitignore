@@ -47,7 +47,10 @@ _tmp_qa*
 *.swp
 *~
 
-# --- 4. PYTHON / OUTILS / OS / IDE ---
+# --- 4. PYTHON / NODE / OUTILS / OS / IDE ---
+node_modules/
+admin/node_modules/
+admin/dist/
 __pycache__/
 *.py[cod]
 .venv/

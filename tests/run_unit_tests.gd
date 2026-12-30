@@ -29,6 +29,7 @@ func _run_all() -> void:
 	_test_responsive_16_9_cross_device_framing()
 	_test_https_universal_invite_links_and_qr()
 	_test_league_season_10_races_and_grandmaster_diplomacy()
+	_test_telemetry_client_sdk()
 	await _test_true_pause_freezes_timers_and_audio()
 
 	print("----------------------------------------------------------------------")
@@ -366,3 +367,15 @@ func _test_true_pause_freezes_timers_and_audio() -> void:
 	_assert(AudioManager.is_game_paused(), "AudioManager enters paused state cleanly")
 	AudioManager.set_game_paused(false)
 	_assert(not AudioManager.is_game_paused(), "AudioManager exits paused state cleanly")
+
+func _test_telemetry_client_sdk() -> void:
+	_assert(TelemetryClient != null, "TelemetryClient autoload initialized")
+	_assert(TelemetryClient.session_id.length() == 36, "TelemetryClient generates valid UUID v4 session_id")
+	TelemetryClient.set_screen_context("GameArena", "ciel_eternel", "ranked")
+	TelemetryClient.record_ai_turn_ms(3.2)
+	for i in range(20):
+		TelemetryClient.add_breadcrumb("test", "crumb_%d" % i)
+	_assert(TelemetryClient._breadcrumbs.size() == TelemetryClient.MAX_BREADCRUMBS, "TelemetryClient enforces bounded 15-item breadcrumb ring buffer")
+	var snap := TelemetryClient.build_session_snapshot(true)
+	_assert(str(snap.get("current_screen", "")) == "GameArena" and str(snap.get("current_arena", "")) == "ciel_eternel", "TelemetryClient session snapshot reflects active screen & arena")
+	_assert(float(snap.get("ai_turn_ms", 0.0)) > 0.0 and str(snap.get("session_id", "")) == TelemetryClient.session_id, "TelemetryClient snapshot captures AI latency and session UUID cleanly")

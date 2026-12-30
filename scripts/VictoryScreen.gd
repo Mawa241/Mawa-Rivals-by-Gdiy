@@ -42,6 +42,7 @@ func _ready() -> void:
 	theme = UITheme.build_theme()
 	AudioManager.play_sfx("victory", 0.0)
 	_build_ui()
+	TelemetryClient.set_screen_context("VictoryScreen")
 
 func _exit_tree() -> void:
 	ReplayRecorder.discard_recording(false)

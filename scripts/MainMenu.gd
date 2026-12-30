@@ -171,6 +171,7 @@ func _ready() -> void:
 	AudioManager.play_menu_bgm()
 	theme = UITheme.build_theme()
 	_build_ui()
+	TelemetryClient.set_screen_context("MainMenu")
 	if not GameState.profile_loaded.is_connected(_refresh_all_views):
 		GameState.profile_loaded.connect(_refresh_all_views)
 	if not GameState.settings_changed.is_connected(_refresh_all_views):

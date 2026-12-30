@@ -3182,6 +3182,18 @@ func record_ranked_result(
 			"Tu as écrasé ton Rival Némésis sur la tournée ! +200 Coins, +150 XP & +3 pts bonus !",
 			"open_play"
 		)
+	if outcome in ["promoted", "super_promoted", "blitz_promoted", "crown_defended"]:
+		TelemetryClient.track_event("league_promoted", "progression", {
+			"outcome": outcome,
+			"new_rank": ndisp,
+			"steps_jumped": int(res.get("steps_jumped", 1)),
+			"points": int(res.get("season_points_after_race", 0)),
+		})
+	elif outcome == "relegated":
+		TelemetryClient.track_event("league_relegated", "progression", {
+			"new_rank": ndisp,
+			"points": int(res.get("season_points_after_race", 0)),
+		})
 	save_ranked_profile()
 	save_player_profile()
 	return res

@@ -17,6 +17,7 @@ GameState="*res://scripts/GameState.gd"
 AudioManager="*res://scripts/AudioManager.gd"
 ReplayRecorder="*res://scripts/ReplayRecorder.gd"
 SupabaseClient="*res://scripts/SupabaseClient.gd"
+TelemetryClient="*res://scripts/systems/TelemetryClient.gd"
 OnlineMultiplayer="*res://scripts/OnlineMultiplayer.gd"
 SceneTransition="*res://scripts/SceneTransition.gd"
 
