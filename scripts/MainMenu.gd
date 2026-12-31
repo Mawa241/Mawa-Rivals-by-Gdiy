@@ -2781,7 +2781,7 @@ func _refresh_waiting_lobby() -> void:
 		var team_badge := ""
 		if GameState.team_mode_2v2 and GameState.player_count >= 4:
 			var t_inf := GameState.get_team_info(i % 2)
-			var dir_hint := (" ▼ SUD" if i % 2 == 0 else " ▲ NORD") if GameState.team_mode == "2v2_camp" else ""
+			var dir_hint := (" • Camp A" if i % 2 == 0 else " • Camp B") if GameState.team_mode == "2v2_camp" else ""
 			team_badge = "[%s%s]  " % [str(t_inf["short"]), dir_hint]
 		if is_host:
 			sub.text = team_badge + (("👑 Hôte (Bot)  •  %s" % s["name"]) if slot_is_bot else ("👑 Hôte (Humain)  •  %s" % s["name"]))
@@ -3246,9 +3246,15 @@ func _start_loading_to_arena(mode_title: String) -> void:
 
 	_switch_view(ScreenView.LOADING_MATCH)
 
-	if not (OnlineMultiplayer != null and OnlineMultiplayer.is_online_match):
+	var is_online_m := (OnlineMultiplayer != null and OnlineMultiplayer.is_online_match)
+	if not is_online_m:
 		GameState.sync_profile_to_slot0()
 		GameState.ensure_unique_slot_characters()
+	GameState.prepare_next_match_camp_layout(
+		is_online_m,
+		OnlineMultiplayer.get_match_camp_rotation() if is_online_m else 0,
+		OnlineMultiplayer.get_match_camp_mirror() if is_online_m else false
+	)
 	var active := GameState.get_active_slots()
 	for idx in range(active.size()):
 		var p: Dictionary = active[idx]

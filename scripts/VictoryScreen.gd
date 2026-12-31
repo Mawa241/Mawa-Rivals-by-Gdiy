@@ -597,6 +597,7 @@ func _build_ui() -> void:
 			OnlineMultiplayer.leave_room("", false)
 		if GameState.game_mode == "ranked":
 			GameState.prepare_ranked_match(GameState.player_count)
+		GameState.resolve_active_arena()
 		SceneTransition.transition_to("res://scenes/GameArena.tscn")
 	)
 	btn_row.add_child(rematch_btn)
@@ -1068,6 +1069,7 @@ func _build_killcam_modal() -> void:
 		ReplayRecorder.discard_recording(true)
 		if GameState.game_mode == "ranked":
 			GameState.prepare_ranked_match(GameState.player_count)
+		GameState.resolve_active_arena()
 		SceneTransition.transition_to("res://scenes/GameArena.tscn")
 	)
 	bot.add_child(replay_match)

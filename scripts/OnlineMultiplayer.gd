@@ -923,6 +923,8 @@ func host_start_match() -> Dictionary:
 	rng.randomize()
 	var seed_val: int = absi(rng.randi()) + 1000
 	room_settings["rng_seed"] = seed_val
+	room_settings["camp_rotation"] = absi(seed_val) % 4
+	room_settings["camp_mirror"] = false
 
 	# Convert any unoccupied slots into Bots so match has exact player_count participants
 	var pc := clampi(int(room_settings.get("player_count", 4)), 2, 4)
@@ -1150,6 +1152,28 @@ func get_match_rng_seed() -> int:
 	if not is_online_match:
 		return 0
 	return int(room_settings.get("rng_seed", 0))
+
+func get_match_camp_rotation() -> int:
+	if not is_online_match:
+		return 0
+	if authoritative_mode and not authoritative_board_state.is_empty():
+		if authoritative_board_state.has("camp_rotation"):
+			return posmod(int(authoritative_board_state["camp_rotation"]), 4)
+		var auth_players: Variant = authoritative_board_state.get("players", [])
+		if auth_players is Array and not (auth_players as Array).is_empty():
+			var p0: Dictionary = (auth_players as Array)[0]
+			var sp := Vector2i(int(p0.get("start_x", 4)), int(p0.get("start_y", 0)))
+			return BoardLogic.infer_camp_rotation_from_start(sp, str(p0.get("goal_axis", "y")), int(p0.get("goal_val", 8)))
+	if room_settings.has("camp_rotation"):
+		return posmod(int(room_settings["camp_rotation"]), 4)
+	return absi(get_match_rng_seed()) % 4
+
+func get_match_camp_mirror() -> bool:
+	if not is_online_match:
+		return false
+	if authoritative_mode:
+		return false
+	return bool(room_settings.get("camp_mirror", false))
 
 # ==============================================================================
 # CLOUD PROFILE SYNC (SUPABASE PUBLIC.PROFILES)

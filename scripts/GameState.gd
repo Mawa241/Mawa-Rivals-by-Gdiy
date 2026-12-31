@@ -1942,6 +1942,9 @@ const DEFAULT_PLAYER_PROFILE: Dictionary = {
 	"bananas_triggered": 0,
 	"powers_used": 0,
 	"ninja_used": 0,
+	"camp_rotation_bag": [],
+	"last_camp_rotation": 0,
+	"camp_mirror_toggle": false,
 }
 
 const DEFAULT_APP_SETTINGS: Dictionary = {
@@ -1986,6 +1989,9 @@ var salon_turn_duration: float = TURN_DURATION
 var powers_enabled: bool = true
 var selected_arena_id: String = ArenaCatalog.RANDOM_ID # "random" or one of the 6 arena IDs
 var active_arena_id: String = ArenaCatalog.DEFAULT_ARENA_ID
+var active_camp_rotation: int = 0
+var active_camp_mirror: bool = false
+var _camp_layout_prepared: bool = false
 
 # Persistent profiles, settings, history & notifications
 var ranked_profile: Dictionary = DEFAULT_RANKED_PROFILE.duplicate(true)
@@ -2165,6 +2171,16 @@ func _load_profiles() -> void:
 		pdata["security_ver"] = int(praw.get("security_ver", 0))
 		pdata["security_sig"] = str(praw.get("security_sig", ""))
 		pdata["tutorial_completed"] = bool(praw.get("tutorial_completed", false))
+		var raw_bag: Variant = praw.get("camp_rotation_bag", [])
+		var clean_bag: Array[int] = []
+		if raw_bag is Array:
+			for bv in (raw_bag as Array):
+				var iv := posmod(int(bv), 4)
+				if not clean_bag.has(iv):
+					clean_bag.append(iv)
+		pdata["camp_rotation_bag"] = clean_bag
+		pdata["last_camp_rotation"] = posmod(_finite_int(praw.get("last_camp_rotation"), 0, 0), 4)
+		pdata["camp_mirror_toggle"] = bool(praw.get("camp_mirror_toggle", false))
 		pdata["schemaVersion"] = 9
 	else:
 		pdata["saved_looks"] = CustomizationCatalog.get_default_saved_looks()
@@ -3552,4 +3568,86 @@ func get_active_arena() -> Dictionary:
 func get_selected_arena_label() -> String:
 	var a := get_current_charted_arena()
 	return "%s %s" % [str(a["badge"]), str(a["name"])]
+
+func sync_slot_goal_labels_for_camp_layout(rot: int, mirror: bool = false) -> void:
+	if slot_configs.is_empty():
+		return
+	var eff_tm := team_mode if player_count >= 4 else "ffa"
+	var starts := BoardLogic.compute_camp_starts(slot_configs.size(), eff_tm, rot, mirror)
+	for i in range(mini(slot_configs.size(), starts.size())):
+		var st: Dictionary = starts[i]
+		slot_configs[i]["goal_label"] = BoardLogic.format_goal_edge_label(str(st["goal_axis"]), int(st["goal_val"]))
+
+func prepare_next_match_camp_layout(is_online: bool = false, online_rot: int = 0, online_mirror: bool = false) -> Dictionary:
+	if tutorial_match_active:
+		active_camp_rotation = 0
+		active_camp_mirror = false
+		_camp_layout_prepared = true
+		sync_slot_goal_labels_for_camp_layout(0, false)
+		return {"rotation": 0, "mirror": false}
+
+	if is_online:
+		active_camp_rotation = posmod(online_rot, 4)
+		active_camp_mirror = online_mirror
+		_camp_layout_prepared = true
+		sync_slot_goal_labels_for_camp_layout(active_camp_rotation, active_camp_mirror)
+		return {"rotation": active_camp_rotation, "mirror": active_camp_mirror}
+
+	# Fair 4-Camp Bag Rotation:
+	# - Visits ALL 4 cardinal sides (Nord, Est, Sud, Ouest) once per 4-match cycle
+	# - Strictly guarantees NEVER starting on the same side twice in a row (even across restarts!)
+	# - Alternates lateral mirror across cycles so neighboring camp colors also vary regularly!
+	var raw_bag: Variant = player_profile.get("camp_rotation_bag", [])
+	var clean_bag: Array[int] = []
+	if raw_bag is Array:
+		for bv in (raw_bag as Array):
+			var iv := posmod(int(bv), 4)
+			if not clean_bag.has(iv):
+				clean_bag.append(iv)
+	var last_rot := posmod(int(player_profile.get("last_camp_rotation", 0)), 4)
+	var mirror_now := bool(player_profile.get("camp_mirror_toggle", false))
+	if clean_bag.is_empty():
+		clean_bag = [0, 1, 2, 3]
+		clean_bag.shuffle()
+		if clean_bag[0] == last_rot:
+			var swap_i := randi_range(1, 3)
+			var tmp := clean_bag[0]
+			clean_bag[0] = clean_bag[swap_i]
+			clean_bag[swap_i] = tmp
+		mirror_now = not mirror_now
+		player_profile["camp_mirror_toggle"] = mirror_now
+	var chosen: int = clean_bag.pop_front()
+	if chosen == last_rot and not clean_bag.is_empty():
+		clean_bag.append(chosen)
+		chosen = clean_bag.pop_front()
+	player_profile["camp_rotation_bag"] = clean_bag
+	player_profile["last_camp_rotation"] = chosen
+	save_player_profile()
+
+	active_camp_rotation = chosen
+	active_camp_mirror = mirror_now
+	_camp_layout_prepared = true
+	sync_slot_goal_labels_for_camp_layout(active_camp_rotation, active_camp_mirror)
+	return {"rotation": active_camp_rotation, "mirror": active_camp_mirror}
+
+func consume_match_camp_layout(is_online: bool = false, online_rot: int = 0, online_mirror: bool = false) -> Dictionary:
+	if tutorial_match_active:
+		_camp_layout_prepared = false
+		active_camp_rotation = 0
+		active_camp_mirror = false
+		sync_slot_goal_labels_for_camp_layout(0, false)
+		return {"rotation": 0, "mirror": false}
+	if is_online:
+		_camp_layout_prepared = false
+		active_camp_rotation = posmod(online_rot, 4)
+		active_camp_mirror = online_mirror
+		sync_slot_goal_labels_for_camp_layout(active_camp_rotation, active_camp_mirror)
+		return {"rotation": active_camp_rotation, "mirror": active_camp_mirror}
+	if _camp_layout_prepared:
+		_camp_layout_prepared = false
+		sync_slot_goal_labels_for_camp_layout(active_camp_rotation, active_camp_mirror)
+		return {"rotation": active_camp_rotation, "mirror": active_camp_mirror}
+	var rolled := prepare_next_match_camp_layout(false)
+	_camp_layout_prepared = false
+	return rolled
 

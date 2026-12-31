@@ -32,6 +32,7 @@ func _run_all() -> void:
 	_test_telemetry_client_sdk()
 	_test_rendering_core_dual_profiles_and_optimization()
 	_test_neck_chain_teleport_targeting_and_charted_world_road()
+	_test_alternating_camp_sides_and_border_rotation()
 	await _test_true_pause_freezes_timers_and_audio()
 
 	print("----------------------------------------------------------------------")
@@ -559,3 +560,115 @@ func _test_neck_chain_teleport_targeting_and_charted_world_road() -> void:
 	_assert(str(resolved_a.get("id", "")) == "ciel_eternel", "Manual locked arena override is rejected in favor of the player's charted stage world")
 	GameState.ranked_profile = saved_rp
 	GameState.game_mode = saved_mode
+
+func _test_alternating_camp_sides_and_border_rotation() -> void:
+	# 1. All 4 cardinal rotations in 4P place Seat 0 on N/E/S/W with opposite goal borders & distinct rival camps
+	var expected_p0_pos := [Vector2i(4, 0), Vector2i(8, 4), Vector2i(4, 8), Vector2i(0, 4)]
+	var expected_p0_axis := ["y", "x", "y", "x"]
+	var expected_p0_goal := [8, 0, 0, 8]
+	var all_4p_ok := true
+	for rot in range(4):
+		var b := BoardLogic.new()
+		b.setup_game(_make_slots(4), 5, false, "ciel_eternel", false, 100 + rot, false, "ffa", rot, false)
+		var p0 := b.players[0]
+		if p0["pos"] != expected_p0_pos[rot] or str(p0["goal_axis"]) != expected_p0_axis[rot] or int(p0["goal_val"]) != expected_p0_goal[rot]:
+			all_4p_ok = false
+		if b.shortest_distance_to_goal(0) != 8:
+			all_4p_ok = false
+		var goals_seen: Dictionary = {}
+		for pl in b.players:
+			goals_seen["%s_%d" % [str(pl["goal_axis"]), int(pl["goal_val"])]] = true
+		if goals_seen.size() != 4:
+			all_4p_ok = false
+	_assert(all_4p_ok, "All 4 camp rotations (0..3) cleanly assign N/E/S/W start & opposite goal borders to all 4 seats")
+
+	# 2. Mirror option in 4P FFA swaps perpendicular rival sides while keeping P0 & P1 strictly opposite
+	var b_norm := BoardLogic.new()
+	b_norm.setup_game(_make_slots(4), 5, false, "ciel_eternel", false, 200, false, "ffa", 2, false)
+	var b_mir := BoardLogic.new()
+	b_mir.setup_game(_make_slots(4), 5, false, "ciel_eternel", false, 200, false, "ffa", 2, true)
+	_assert(
+		b_norm.players[0]["pos"] == b_mir.players[0]["pos"]
+		and b_norm.players[1]["pos"] == b_mir.players[1]["pos"]
+		and b_norm.players[2]["pos"] == b_mir.players[3]["pos"]
+		and b_norm.players[3]["pos"] == b_mir.players[2]["pos"],
+		"FFA lateral mirror swaps neighboring rival colors while preserving P0/P1 opposite camps"
+	)
+
+	# 3. 2P matches stay strictly opposite across ALL 4 rotations (N<->S and E<->W)
+	var all_2p_ok := true
+	for rot in range(4):
+		var b2 := BoardLogic.new()
+		b2.setup_game(_make_slots(2), 10, false, "ciel_eternel", false, 300 + rot, false, "ffa", rot, false)
+		var p0 := b2.players[0]
+		var p1 := b2.players[1]
+		if str(p0["goal_axis"]) != str(p1["goal_axis"]) or int(p0["goal_val"]) == int(p1["goal_val"]):
+			all_2p_ok = false
+	_assert(all_2p_ok, "2P matches preserve strictly opposite starting & goal sides across all 4 camp rotations")
+
+	# 4. 2v2 Même Camp rotates both teams cleanly across all 4 edges (including East <-> West)
+	var b2c := BoardLogic.new()
+	b2c.setup_game(_make_slots(4), 5, false, "ciel_eternel", false, 400, true, "2v2_camp", 1, false)
+	_assert(
+		b2c.players[0]["pos"] == Vector2i(8, 2) and b2c.players[2]["pos"] == Vector2i(8, 6)
+		and str(b2c.players[0]["goal_axis"]) == "x" and int(b2c.players[0]["goal_val"]) == 0
+		and b2c.players[1]["pos"] == Vector2i(0, 2) and b2c.players[3]["pos"] == Vector2i(0, 6)
+		and str(b2c.players[1]["goal_axis"]) == "x" and int(b2c.players[1]["goal_val"]) == 8,
+		"2v2_camp rotation 1 places Team 0 on East -> West (x=0) and Team 1 on West -> East (x=8)"
+	)
+
+	# 5. GameState Fair 4-Camp Bag: never repeats same side back-to-back & covers all 4 camps per 4 matches!
+	var saved_bag: Array = (GameState.player_profile.get("camp_rotation_bag", []) as Array).duplicate(true)
+	var saved_last := int(GameState.player_profile.get("last_camp_rotation", 0))
+	var saved_mir := bool(GameState.player_profile.get("camp_mirror_toggle", false))
+	var saved_tut := GameState.tutorial_match_active
+	GameState.tutorial_match_active = false
+	GameState.player_profile["camp_rotation_bag"] = []
+	GameState.player_profile["last_camp_rotation"] = 0
+	GameState._camp_layout_prepared = false
+
+	var seq: Array[int] = []
+	var no_back_to_back := true
+	var prev_r := 0
+	for _m in range(8):
+		var lay := GameState.consume_match_camp_layout(false)
+		var r := int(lay["rotation"])
+		if r == prev_r:
+			no_back_to_back = false
+		prev_r = r
+		seq.append(r)
+	var first_cycle: Dictionary = {}
+	var second_cycle: Dictionary = {}
+	for i in range(4):
+		first_cycle[seq[i]] = true
+		second_cycle[seq[i + 4]] = true
+	_assert(seq[0] != 0, "First match after North-only legacy state immediately rotates away from North (got rot=%d)" % seq[0])
+	_assert(no_back_to_back, "Fair 4-camp bag NEVER repeats the same starting side two matches in a row")
+	_assert(first_cycle.size() == 4 and second_cycle.size() == 4, "Every 4-match cycle visits all 4 cardinal camps (N/E/S/W) evenly")
+
+	# 6. Prepare -> Consume handoff (MainMenu Loading -> GameArena) uses exact same rotation & updates slot goal_label
+	var prep := GameState.prepare_next_match_camp_layout(false)
+	var expected_lbl := BoardLogic.format_goal_edge_label(
+		str(BoardLogic.compute_camp_starts(4, "ffa", int(prep["rotation"]), bool(prep["mirror"]))[0]["goal_axis"]),
+		int(BoardLogic.compute_camp_starts(4, "ffa", int(prep["rotation"]), bool(prep["mirror"]))[0]["goal_val"])
+	)
+	var cons := GameState.consume_match_camp_layout(false)
+	_assert(
+		int(prep["rotation"]) == int(cons["rotation"])
+		and bool(prep["mirror"]) == bool(cons["mirror"])
+		and str(GameState.slot_configs[0]["goal_label"]) == expected_lbl,
+		"MainMenu loading preview & GameArena consume the exact same camp layout and synced goal_label"
+	)
+
+	# 7. Tutorial strictly stays on canonical North -> South (rot=0)
+	GameState.tutorial_match_active = true
+	var tut_lay := GameState.consume_match_camp_layout(false)
+	_assert(int(tut_lay["rotation"]) == 0 and not bool(tut_lay["mirror"]), "Tutorial match strictly locks canonical North -> South camp (rot=0)")
+
+	# Restore persisted state cleanly
+	GameState.tutorial_match_active = saved_tut
+	GameState.player_profile["camp_rotation_bag"] = saved_bag
+	GameState.player_profile["last_camp_rotation"] = saved_last
+	GameState.player_profile["camp_mirror_toggle"] = saved_mir
+	GameState._camp_layout_prepared = false
+	GameState.save_player_profile()

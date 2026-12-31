@@ -1430,9 +1430,12 @@ func _add_goal_edge_strips() -> void:
 		sp_tm.inner_radius = 0.29
 		sp_tm.outer_radius = 0.34
 		var sp_mat := StandardMaterial3D.new()
-		sp_mat.albedo_color = Color(raw_col.r, raw_col.g, raw_col.b, 0.32 if is_same_camp else 0.24)
+		sp_mat.albedo_color = Color(raw_col.r, raw_col.g, raw_col.b, 0.44 if is_same_camp else 0.36)
 		sp_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		sp_mat.roughness = 0.65
+		sp_mat.emission_enabled = true
+		sp_mat.emission = raw_col
+		sp_mat.emission_energy_multiplier = 0.45
+		sp_mat.roughness = 0.48
 		sp_ring.mesh = sp_tm
 		sp_ring.material_override = sp_mat
 		sp_ring.position = Vector3(sp_world.x, 0.115, sp_world.z)
@@ -1644,7 +1647,15 @@ func _start_match() -> void:
 			slots[1]["name"] = "☠️ %s" % nname
 			slots[1]["display_name"] = "☠️ %s" % nname
 
-	logic.setup_game(slots, walls_per_player, GameState.powers_enabled, aid_active, mods_on, match_seed, is_2v2, t_mode)
+	var camp_layout := GameState.consume_match_camp_layout(
+		is_online,
+		OnlineMultiplayer.get_match_camp_rotation() if is_online else 0,
+		OnlineMultiplayer.get_match_camp_mirror() if is_online else false
+	)
+	logic.setup_game(
+		slots, walls_per_player, GameState.powers_enabled, aid_active, mods_on, match_seed, is_2v2, t_mode,
+		int(camp_layout.get("rotation", 0)), bool(camp_layout.get("mirror", false))
+	)
 	if not _active_mutators.is_empty():
 		logic.apply_mutators(_active_mutators)
 		if MatchMutatorDirector.has_mutator(_active_mutators, "eternal_eclipse"):
@@ -2043,22 +2054,34 @@ func _begin_turn(player_id: int) -> void:
 	if not logic.team_mode_2v2 and not GameState.tutorial_match_active:
 		diplomacy.on_turn_tick(logic, current_player_id)
 		_dispatch_diplomacy_drama()
-	if total_turns == 1 and not GameState.tutorial_match_active and not _match_table_profile.is_empty():
-		var snap := GameState.get_league_season_snapshot()
-		var mut_str := MatchMutatorDirector.format_mutator_strip(_active_mutators)
-		var extra_tag := (" • " + mut_str) if not mut_str.is_empty() else (" • %s %s" % [str(_match_table_profile.get("mood_icon", "⚖")), str(_match_table_profile.get("mood_label", "Table Équilibrée"))])
-		if bool(_match_table_profile.get("is_boss_match", false)):
-			var bn := str((_match_table_profile.get("boss_guardian", {}) as Dictionary).get("name", "Gardien"))
-			_show_action_hint("⚔️ MATCH DE BOSS (%s) • %s • Course 10/10%s" % [bn, str(snap["display_name"]), extra_tag], Color(1.0, 0.84, 0.24))
-		else:
-			_show_action_hint(
-				"%s %s • Course %d/%d (%d/%d pts)%s" % [
-					str(snap["icon"]), str(snap["display_name"]),
-					int(snap["races_played"]) + 1, int(snap["races_total"]),
-					int(snap["points"]), int(snap["promote_pts"]), extra_tag
-				],
-				snap["color"]
-			)
+	if total_turns == 1 and not GameState.tutorial_match_active:
+		var local_pid := OnlineMultiplayer.local_slot_index if (OnlineMultiplayer != null and OnlineMultiplayer.is_online_match) else 0
+		var camp_prefix := ""
+		if local_pid >= 0 and local_pid < logic.players.size():
+			var hpl: Dictionary = logic.players[local_pid]
+			var s_lbl := BoardLogic.format_start_side_label(str(hpl["goal_axis"]), int(hpl["goal_val"]))
+			var g_lbl := BoardLogic.format_goal_arrow_label(str(hpl["goal_axis"]), int(hpl["goal_val"]))
+			camp_prefix = "🧭 Départ %s → %s" % [s_lbl, g_lbl]
+		if not _match_table_profile.is_empty():
+			var snap := GameState.get_league_season_snapshot()
+			var mut_str := MatchMutatorDirector.format_mutator_strip(_active_mutators)
+			var extra_tag := (" • " + mut_str) if not mut_str.is_empty() else (" • %s %s" % [str(_match_table_profile.get("mood_icon", "⚖")), str(_match_table_profile.get("mood_label", "Table Équilibrée"))])
+			var lead_sep := (camp_prefix + "  •  ") if not camp_prefix.is_empty() else ""
+			if bool(_match_table_profile.get("is_boss_match", false)):
+				var bn := str((_match_table_profile.get("boss_guardian", {}) as Dictionary).get("name", "Gardien"))
+				_show_action_hint("%s⚔️ BOSS (%s) • %s • Course 10/10%s" % [lead_sep, bn, str(snap["display_name"]), extra_tag], Color(1.0, 0.84, 0.24))
+			else:
+				_show_action_hint(
+					"%s%s %s • Course %d/%d (%d/%d pts)%s" % [
+						lead_sep,
+						str(snap["icon"]), str(snap["display_name"]),
+						int(snap["races_played"]) + 1, int(snap["races_total"]),
+						int(snap["points"]), int(snap["promote_pts"]), extra_tag
+					],
+					snap["color"]
+				)
+		elif not camp_prefix.is_empty():
+			_show_action_hint(camp_prefix, logic.players[local_pid]["accent"])
 	turn_timer = _match_turn_duration
 	if timer_bar != null:
 		timer_bar.max_value = turn_timer

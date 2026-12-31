@@ -34,6 +34,8 @@ var arena_id: String = "ciel_eternel"
 var arena_modifiers_enabled: bool = false
 var team_mode: String = "ffa" # "ffa" | "2v2_cross" | "2v2_camp"
 var team_mode_2v2: bool = false
+var camp_rotation: int = 0 # 0=N->S, 1=E->W, 2=S->N, 3=W->E for Seat 0 / Team 0
+var camp_mirror: bool = false
 var arena_specials: Dictionary = {}
 var modifier_turn_counter: int = 0
 var rng: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -58,6 +60,84 @@ const DIRS: Array[Vector2i] = [
 	Vector2i(1, 0),  # Right / East
 ]
 
+static func rotate_grid_coord_cw(p: Vector2i, rot: int) -> Vector2i:
+	match posmod(rot, 4):
+		1:
+			return Vector2i(GRID_SIZE - 1 - p.y, p.x)
+		2:
+			return Vector2i(GRID_SIZE - 1 - p.x, GRID_SIZE - 1 - p.y)
+		3:
+			return Vector2i(p.y, GRID_SIZE - 1 - p.x)
+		_:
+			return p
+
+static func compute_camp_starts(
+	slot_count: int,
+	p_team_mode: String = "ffa",
+	p_camp_rotation: int = 0,
+	p_camp_mirror: bool = false
+) -> Array[Dictionary]:
+	var rot := posmod(p_camp_rotation, 4)
+	var base_starts: Array[Dictionary]
+	if p_team_mode == "2v2_camp" and slot_count >= 4:
+		# 2v2 MÊME CAMP: 2 teammates start side-by-side on the SAME edge & share the SAME opposite finish side!
+		# Turn cycle 0 -> 1 -> 2 -> 3 naturally alternates Team 0 -> Team 1 -> Team 0 -> Team 1 across all 4 rotated edges!
+		base_starts = [
+			{"pos": Vector2i(2, 0), "goal_axis": "y", "goal_val": 8},
+			{"pos": Vector2i(2, 8), "goal_axis": "y", "goal_val": 0},
+			{"pos": Vector2i(6, 0), "goal_axis": "y", "goal_val": 8},
+			{"pos": Vector2i(6, 8), "goal_axis": "y", "goal_val": 0},
+		]
+	else:
+		base_starts = [
+			{"pos": Vector2i(4, 0), "goal_axis": "y", "goal_val": 8},
+			{"pos": Vector2i(4, 8), "goal_axis": "y", "goal_val": 0},
+			{"pos": Vector2i(0, 4), "goal_axis": "x", "goal_val": 8},
+			{"pos": Vector2i(8, 4), "goal_axis": "x", "goal_val": 0},
+		]
+		if p_camp_mirror and p_team_mode == "ffa":
+			var tmp := base_starts[2]
+			base_starts[2] = base_starts[3]
+			base_starts[3] = tmp
+
+	var out: Array[Dictionary] = []
+	var count := clampi(slot_count, 1, 4)
+	for i in range(count):
+		var b: Dictionary = base_starts[i]
+		var rpos := rotate_grid_coord_cw(b["pos"] as Vector2i, rot)
+		var gaxis := str(b["goal_axis"])
+		var gval := int(b["goal_val"])
+		var sample_goal := Vector2i(4, gval) if gaxis == "y" else Vector2i(gval, 4)
+		var rgoal := rotate_grid_coord_cw(sample_goal, rot)
+		var new_axis := gaxis if (rot % 2 == 0) else ("x" if gaxis == "y" else "y")
+		var new_val := rgoal.y if new_axis == "y" else rgoal.x
+		out.append({
+			"pos": rpos,
+			"goal_axis": new_axis,
+			"goal_val": new_val,
+		})
+	return out
+
+static func format_goal_edge_label(goal_axis: String, goal_val: int) -> String:
+	if goal_axis == "y":
+		return "Bord Sud" if goal_val == 8 else "Bord Nord"
+	return "Bord Est" if goal_val == 8 else "Bord Ouest"
+
+static func format_goal_arrow_label(goal_axis: String, goal_val: int) -> String:
+	if goal_axis == "y":
+		return "Bord Sud ▼" if goal_val == 8 else "Bord Nord ▲"
+	return "Bord Est ▶" if goal_val == 8 else "Bord Ouest ◀"
+
+static func format_start_side_label(goal_axis: String, goal_val: int) -> String:
+	if goal_axis == "y":
+		return "Nord (Haut)" if goal_val == 8 else "Sud (Bas)"
+	return "Ouest (Gauche)" if goal_val == 8 else "Est (Droite)"
+
+static func infer_camp_rotation_from_start(_start_pos: Vector2i, goal_axis: String, goal_val: int) -> int:
+	if goal_axis == "y":
+		return 0 if goal_val == 8 else 2
+	return 1 if goal_val == 0 else 3
+
 func setup_game(
 	slots: Array[Dictionary],
 	walls_per_player: int,
@@ -66,7 +146,9 @@ func setup_game(
 	p_modifiers_enabled: bool = false,
 	p_rng_seed: int = 0,
 	p_team_mode_2v2: bool = false,
-	p_team_mode: String = ""
+	p_team_mode: String = "",
+	p_camp_rotation: int = 0,
+	p_camp_mirror: bool = false
 ) -> void:
 	if p_rng_seed != 0:
 		rng.seed = p_rng_seed
@@ -99,24 +181,11 @@ func setup_game(
 		resolved_tm = "ffa"
 	team_mode = resolved_tm
 	team_mode_2v2 = (team_mode != "ffa")
+	camp_rotation = posmod(p_camp_rotation, 4)
+	camp_mirror = p_camp_mirror and (team_mode == "ffa")
 	modifier_turn_counter = 0
 
-	var starts: Array[Dictionary] = [
-		{"pos": Vector2i(4, 0), "goal_axis": "y", "goal_val": 8},
-		{"pos": Vector2i(4, 8), "goal_axis": "y", "goal_val": 0},
-		{"pos": Vector2i(0, 4), "goal_axis": "x", "goal_val": 8},
-		{"pos": Vector2i(8, 4), "goal_axis": "x", "goal_val": 0},
-	]
-	if team_mode == "2v2_camp":
-		# 2v2 MÊME CAMP: 2 teammates start side-by-side on the SAME edge & share the SAME opposite finish side!
-		# Slots 0 & 2 = Team 0 (AZUR, North -> South y=8); Slots 1 & 3 = Team 1 (FLAMME, South -> North y=0).
-		# Turn cycle 0 -> 1 -> 2 -> 3 naturally alternates Team 0 -> Team 1 -> Team 0 -> Team 1!
-		starts = [
-			{"pos": Vector2i(2, 0), "goal_axis": "y", "goal_val": 8},
-			{"pos": Vector2i(2, 8), "goal_axis": "y", "goal_val": 0},
-			{"pos": Vector2i(6, 0), "goal_axis": "y", "goal_val": 8},
-			{"pos": Vector2i(6, 8), "goal_axis": "y", "goal_val": 0},
-		]
+	var starts := compute_camp_starts(slots.size(), team_mode, camp_rotation, camp_mirror)
 
 	for i in range(slots.size()):
 		var s := slots[i]
