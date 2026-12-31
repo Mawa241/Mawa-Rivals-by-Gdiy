@@ -394,7 +394,7 @@ func _launch_special_event_match(ev_cfg: Dictionary) -> void:
 	GameState.player_count = int(ev_cfg.get("player_count", 4))
 	var tm: String = str(ev_cfg.get("team_mode", "ffa"))
 	GameState.set_team_mode(tm)
-	GameState.selected_arena_id = GameState.get_current_charted_arena_id()
+	GameState.selected_arena_id = ArenaCatalog.RANDOM_ID
 	GameState.salon_turn_duration = float(ev_cfg.get("turn_time", 12))
 	GameState.salon_walls_override = int(ev_cfg.get("walls", 5))
 	GameState.bot_difficulty = "auto_league"
@@ -1800,7 +1800,7 @@ func _build_create_salon_view() -> Control:
 	arena_card.add_child(arena_cv)
 
 	var arena_hdr_lbl := Label.new()
-	arena_hdr_lbl.text = "🌍 ARÈNE DU SALON (PARCOURS DE LIGUE DE L'HÔTE)"
+	arena_hdr_lbl.text = "🎲 ARÈNE DU SALON (ROTATION ALÉATOIRE DES 40 MONDES)"
 	UITheme.apply_label_style(arena_hdr_lbl, 13, Color(1.0, 0.90, 0.36), true, 2)
 	arena_cv.add_child(arena_hdr_lbl)
 
@@ -1843,11 +1843,10 @@ func _on_create_salon_pressed() -> void:
 	GameState.sync_profile_to_slot0()
 	_lobby_return_view = ScreenView.CREATE_SALON
 
-	var host_charted_aid := GameState.get_current_charted_arena_id()
-	GameState.selected_arena_id = host_charted_aid
+	GameState.selected_arena_id = ArenaCatalog.RANDOM_ID
 	var settings_dict := {
 		"player_count": GameState.player_count,
-		"arena_id": host_charted_aid,
+		"arena_id": ArenaCatalog.RANDOM_ID,
 		"walls_override": GameState.salon_walls_override,
 		"turn_duration": GameState.salon_turn_duration,
 		"team_mode": GameState.team_mode if GameState.player_count >= 4 else "ffa",
@@ -2015,14 +2014,7 @@ func _refresh_create_salon() -> void:
 		_compact_btn_padding(_salon_role_btn, 12, 4)
 
 	if _salon_charted_arena_lbl != null:
-		var snap_s := GameState.get_league_season_snapshot()
-		var sw: Dictionary = snap_s.get("stage_world", {})
-		var ca := GameState.get_current_charted_arena()
-		var w_num := int(sw.get("world_num", 1))
-		var unl_c := int(snap_s.get("unlocked_worlds_count", 1))
-		_salon_charted_arena_lbl.text = "Monde #%d/40 : %s %s  •  %d/40 mondes découverts (gagne en Ligue pour débloquer la suite !)" % [
-			w_num, str(ca["badge"]), str(ca["name"]), unl_c
-		]
+		_salon_charted_arena_lbl.text = "🎲 Arène tirée au sort parmi les 40 Mondes à chaque lancement (zéro répétition • synchronisée pour tous les joueurs) !"
 
 	var sel_char := int(GameState.player_profile.get("avatar_index", 0))
 	for i in range(_salon_pion_cards.size()):
@@ -2243,12 +2235,11 @@ func _quick_create_assisted_salon(return_view: ScreenView = ScreenView.HOME) -> 
 	if _play_mode_modal != null:
 		_play_mode_modal.visible = false
 	_show_toast("⏳ Création rapide de ton salon en ligne...")
-	var charted_aid := GameState.get_current_charted_arena_id()
-	GameState.selected_arena_id = charted_aid
+	GameState.selected_arena_id = ArenaCatalog.RANDOM_ID
 	var res := await OnlineMultiplayer.quick_create_online_salon({
 		"player_count": clampi(GameState.player_count, 2, 4),
 		"team_mode": GameState.team_mode,
-		"arena_id": charted_aid,
+		"arena_id": ArenaCatalog.RANDOM_ID,
 		"walls_override": GameState.salon_walls_override,
 		"turn_duration": GameState.salon_turn_duration,
 		"powers_enabled": GameState.powers_enabled,
@@ -4082,29 +4073,27 @@ func _refresh_play_mode_modal() -> void:
 		_play_mode_bots_btn.custom_minimum_size = Vector2(0, 44)
 		_play_mode_bots_btn.text = "COMBAT DE BOTS  •  Regarder %d Bots s'affronter sur ce monde" % n
 
-	# Refresh Charted Stage World Card & Next Locked World Preview!
+	# Refresh Random 40-World Rotation Card & League Milestone Preview!
 	var stage_w: Dictionary = snap.get("stage_world", {})
 	var next_w: Dictionary = snap.get("next_world", {})
 	var unl_cnt := int(snap.get("unlocked_worlds_count", 1))
 	var tot_cnt := int(snap.get("total_worlds_count", 40))
-	var stage_aid := str(stage_w.get("arena_id", GameState.get_current_charted_arena_id()))
-	var stage_num := int(stage_w.get("world_num", 1))
-	var a := ArenaCatalog.get_arena(stage_aid)
+	var preview_aid := GameState.active_arena_id if ArenaCatalog.is_valid_arena_id(GameState.active_arena_id) else str(stage_w.get("arena_id", ArenaCatalog.DEFAULT_ARENA_ID))
+	var a := ArenaCatalog.get_arena(preview_aid)
 	ArenaAssetLoader.preload_arena_dict(a)
 	if _play_mode_arena_desc != null:
-		var mod_txt: String = ("  •  " + Localization.t("mod_" + stage_aid, "")) if GameState.arena_modifiers_enabled else ""
-		_play_mode_arena_desc.text = "ÉTAPE ACTUELLE • MONDE #%d/%d : %s %s\n%s%s" % [
-			stage_num, tot_cnt, str(a["badge"]), str(a["name"]).to_upper(), str(a["tagline"]), mod_txt
+		var mod_txt: String = "  •  Mécaniques d'arène actives" if GameState.arena_modifiers_enabled else "  •  Mode Classique Pur"
+		_play_mode_arena_desc.text = "🎲 ARÈNE ALÉATOIRE • ROTATION DES %d MONDES\nUne nouvelle arène tirée au hasard à chaque course (zéro répétition)%s" % [
+			tot_cnt, mod_txt
 		]
 	if _play_mode_next_world_lbl != null:
 		if next_w.is_empty():
-			_play_mode_next_world_lbl.text = "👑 PANTHÉON COMPLET : %d/%d mondes découverts — Rotation intégrale en Ascension ★ !" % [unl_cnt, tot_cnt]
+			_play_mode_next_world_lbl.text = "👑 PANTHÉON COMPLET : %d/%d jalons conquis — Rotation libre sur les 40 mondes !" % [unl_cnt, tot_cnt]
 		else:
 			var na := ArenaCatalog.get_arena(str(next_w.get("arena_id", "sanctuaire_sakura")))
-			_play_mode_next_world_lbl.text = "🔒 Prochain monde (#%d/%d) : %s %s — Gagne en Ligue jusqu'à %s %s (%d/%d découverts)" % [
+			_play_mode_next_world_lbl.text = "🏆 Jalon Ligue suivant (#%d/%d) : %s %s à %s %s  •  Les 40 mondes tournent déjà aléatoirement !" % [
 				int(next_w.get("world_num", 2)), tot_cnt, str(na["badge"]), str(na["name"]),
-				str(next_w.get("unlock_rank_icon", "🏆")), str(next_w.get("unlock_rank_name", "Bronze 9")),
-				unl_cnt, tot_cnt
+				str(next_w.get("unlock_rank_icon", "🏆")), str(next_w.get("unlock_rank_name", "Bronze 9"))
 			]
 	if _play_mode_arena_thumb != null:
 		var bp: String = str(a["backdrop_path"])

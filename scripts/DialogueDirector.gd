@@ -55,6 +55,7 @@ var chatter_level: String = "equilibre" # "discret", "equilibre", "tres_bavard"
 var voices_enabled: bool = true
 
 var _dialogue_system: DialogueSystem = DialogueSystem.new()
+var _mawa_engine: MawaDialogueEngine = MawaDialogueEngine.new()
 var _match_time: float = 0.0
 var _current_turn_id: int = 0
 var _last_global_speak_time: float = -999.0
@@ -127,11 +128,175 @@ const EXCEPTIONAL_EXCHANGES: Dictionary = {
 	],
 }
 
+# Canonical UI styling & priority metadata for all 45 situations in mawa_rivals_dialogues_2250.json
+const SITUATION_UI_META: Dictionary = {
+	"fumigene_activation": {"expr": "surprised", "tag": "Fumigène", "color": Color(0.74, 0.50, 1.0), "prio": Priority.P2_IMPORTANT, "anim": ""},
+	"fumigene_invisible": {"expr": "surprised", "tag": "Fantôme", "color": Color(0.66, 0.48, 1.0), "prio": Priority.P3_FUN, "anim": ""},
+	"fumigene_return": {"expr": "surprised", "tag": "Retour", "color": Color(0.78, 0.56, 1.0), "prio": Priority.P2_IMPORTANT, "anim": ""},
+	"banana_place": {"expr": "smug", "tag": "Piège Banane", "color": Color(1.0, 0.86, 0.16), "prio": Priority.P3_FUN, "anim": "taunt"},
+	"banana_trigger": {"expr": "happy", "tag": "Glissade", "color": Color(1.0, 0.78, 0.16), "prio": Priority.P1_CRITICAL, "anim": "laugh"},
+	"turret_deploy": {"expr": "smug", "tag": "Mitrailleuse", "color": Color(0.18, 0.92, 0.86), "prio": Priority.P3_FUN, "anim": "taunt"},
+	"turret_target": {"expr": "smug", "tag": "Cible", "color": Color(1.0, 0.42, 0.24), "prio": Priority.P1_CRITICAL, "anim": "taunt"},
+	"turret_recoil": {"expr": "happy", "tag": "Tourelle", "color": Color(1.0, 0.50, 0.18), "prio": Priority.P1_CRITICAL, "anim": "laugh"},
+	"hammer_use": {"expr": "angry", "tag": "Marteau", "color": Color(1.0, 0.52, 0.16), "prio": Priority.P2_IMPORTANT, "anim": ""},
+	"hammer_break": {"expr": "surprised", "tag": "Démolition", "color": Color(1.0, 0.48, 0.16), "prio": Priority.P2_IMPORTANT, "anim": ""},
+	"laser_deploy": {"expr": "smug", "tag": "Mur Laser", "color": Color(0.14, 0.94, 1.0), "prio": Priority.P3_FUN, "anim": "taunt"},
+	"laser_block": {"expr": "smug", "tag": "Mur Laser", "color": Color(0.14, 0.94, 1.0), "prio": Priority.P2_IMPORTANT, "anim": "taunt"},
+	"laser_expire": {"expr": "happy", "tag": "Laser Fin", "color": Color(0.32, 0.90, 1.0), "prio": Priority.P3_FUN, "anim": ""},
+	"pistol_aim": {"expr": "smug", "tag": "Pistolet", "color": Color(1.0, 0.42, 0.20), "prio": Priority.P1_CRITICAL, "anim": "taunt"},
+	"pistol_hit": {"expr": "smug", "tag": "Touché !", "color": Color(1.0, 0.36, 0.22), "prio": Priority.P1_CRITICAL, "anim": "laugh"},
+	"pistol_recoil": {"expr": "happy", "tag": "Recul -3", "color": Color(1.0, 0.56, 0.20), "prio": Priority.P1_CRITICAL, "anim": "laugh"},
+	"hole_place": {"expr": "smug", "tag": "Piège Trou", "color": Color(0.76, 0.30, 1.0), "prio": Priority.P3_FUN, "anim": "taunt"},
+	"hole_fall": {"expr": "happy", "tag": "Trou !", "color": Color(0.78, 0.28, 1.0), "prio": Priority.P1_CRITICAL, "anim": "laugh"},
+	"hole_start": {"expr": "smug", "tag": "Case Départ", "color": Color(0.92, 0.38, 1.0), "prio": Priority.P1_CRITICAL, "anim": "laugh"},
+	"gift_spawn": {"expr": "surprised", "tag": "Cadeau", "color": Color(1.0, 0.86, 0.22), "prio": Priority.P3_FUN, "anim": ""},
+	"gift_approach": {"expr": "surprised", "tag": "Cadeau", "color": Color(1.0, 0.84, 0.24), "prio": Priority.P3_FUN, "anim": ""},
+	"gift_pickup": {"expr": "surprised", "tag": "Bonus", "color": Color(1.0, 0.84, 0.22), "prio": Priority.P2_IMPORTANT, "anim": ""},
+	"gift_reveal": {"expr": "happy", "tag": "Cadeau !", "color": Color(1.0, 0.88, 0.26), "prio": Priority.P2_IMPORTANT, "anim": ""},
+	"ice_throw": {"expr": "smug", "tag": "Glaçon", "color": Color(0.42, 0.90, 1.0), "prio": Priority.P1_CRITICAL, "anim": "taunt"},
+	"ice_frozen": {"expr": "happy", "tag": "Gelé !", "color": Color(0.32, 0.92, 1.0), "prio": Priority.P1_CRITICAL, "anim": "laugh"},
+	"ice_others_advance": {"expr": "smug", "tag": "En Avance", "color": Color(0.46, 0.94, 1.0), "prio": Priority.P2_IMPORTANT, "anim": "laugh"},
+	"walls_blocked": {"expr": "smug", "tag": "Blocage", "color": Color(1.0, 0.72, 0.22), "prio": Priority.P2_IMPORTANT, "anim": "taunt"},
+	"walls_detour": {"expr": "smug", "tag": "Détour", "color": Color(1.0, 0.64, 0.20), "prio": Priority.P2_IMPORTANT, "anim": "laugh"},
+	"walls_pass": {"expr": "surprised", "tag": "Passage", "color": Color(0.34, 0.92, 0.72), "prio": Priority.P3_FUN, "anim": ""},
+	"victory_win": {"expr": "happy", "tag": "VICTOIRE", "color": Color(1.0, 0.88, 0.22), "prio": Priority.P1_CRITICAL, "anim": "laugh"},
+	"victory_encourage": {"expr": "happy", "tag": "Gradins", "color": Color(0.26, 0.94, 0.44), "prio": Priority.P3_FUN, "anim": ""},
+	"victory_mock": {"expr": "smug", "tag": "Gradins", "color": Color(1.0, 0.62, 0.18), "prio": Priority.P3_FUN, "anim": "laugh"},
+	"victory_spectacular": {"expr": "happy", "tag": "Spectacle", "color": Color(1.0, 0.84, 0.28), "prio": Priority.P3_FUN, "anim": ""},
+	"victory_misdirect": {"expr": "smug", "tag": "Piège Verbal", "color": Color(0.92, 0.48, 1.0), "prio": Priority.P3_FUN, "anim": "taunt"},
+	"victory_final_rank": {"expr": "smug", "tag": "Podium", "color": Color(1.0, 0.82, 0.26), "prio": Priority.P2_IMPORTANT, "anim": ""},
+	"alliance_form": {"expr": "smug", "tag": "Pacte", "color": Color(0.94, 0.36, 0.96), "prio": Priority.P1_CRITICAL, "anim": "taunt"},
+	"alliance_coordinate": {"expr": "happy", "tag": "Allié", "color": Color(0.24, 0.90, 1.0), "prio": Priority.P2_IMPORTANT, "anim": ""},
+	"alliance_focus_target": {"expr": "angry", "tag": "Cible Pacte", "color": Color(1.0, 0.26, 0.42), "prio": Priority.P1_CRITICAL, "anim": "taunt"},
+	"alliance_observed": {"expr": "surprised", "tag": "Complot !", "color": Color(1.0, 0.56, 0.20), "prio": Priority.P1_CRITICAL, "anim": "panic"},
+	"alliance_success": {"expr": "smug", "tag": "Pacte Réussi", "color": Color(0.32, 0.96, 0.62), "prio": Priority.P2_IMPORTANT, "anim": "laugh"},
+	"betrayal_action": {"expr": "smug", "tag": "Trahison", "color": Color(0.96, 0.28, 0.84), "prio": Priority.P1_CRITICAL, "anim": "laugh"},
+	"betrayal_victim": {"expr": "angry", "tag": "Trahi !", "color": Color(1.0, 0.24, 0.24), "prio": Priority.P1_CRITICAL, "anim": "angry_steam"},
+	"betrayal_observers": {"expr": "happy", "tag": "Drame", "color": Color(1.0, 0.78, 0.22), "prio": Priority.P2_IMPORTANT, "anim": "laugh"},
+	"betrayal_justify": {"expr": "smug", "tag": "Excuse", "color": Color(1.0, 0.54, 0.18), "prio": Priority.P2_IMPORTANT, "anim": "taunt"},
+	"betrayal_switch": {"expr": "smug", "tag": "Volte-Face", "color": Color(0.86, 0.36, 1.0), "prio": Priority.P2_IMPORTANT, "anim": ""},
+}
+
 func _ready() -> void:
+	if _mawa_engine.get_parent() == null:
+		_mawa_engine.name = "MawaDialogueEngine"
+		add_child(_mawa_engine)
+	_mawa_engine.ensure_loaded()
 	apply_settings_from_gamestate()
 	if GameState != null and GameState.has_signal("dialogue_settings_changed"):
 		if not GameState.dialogue_settings_changed.is_connected(apply_settings_from_gamestate):
 			GameState.dialogue_settings_changed.connect(apply_settings_from_gamestate)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		if is_instance_valid(_mawa_engine) and _mawa_engine.get_parent() == null:
+			_mawa_engine.free()
+
+func get_mawa_engine() -> MawaDialogueEngine:
+	_mawa_engine.ensure_loaded()
+	return _mawa_engine
+
+func pick_mawa_line(situation_id: String, speaker_pid: int, players: Array, context: Dictionary = {}) -> String:
+	_mawa_engine.ensure_loaded()
+	if not _mawa_engine.has_situation(situation_id):
+		return ""
+	var spk_key := "p%d" % speaker_pid
+	if speaker_pid >= 0 and speaker_pid < players.size():
+		spk_key = str(players[speaker_pid].get("char_id", spk_key))
+	var chosen := _mawa_engine.pick_expression(situation_id, spk_key, context)
+	return str(chosen.get("text", "")).strip_edges()
+
+func _pick_observer_pid(players: Array, exclude_pids: Array[int] = [], prefer_unfinished: bool = true) -> int:
+	var pool: Array[int] = []
+	var fallback: Array[int] = []
+	for pl in players:
+		var pid: int = int(pl.get("id", -1))
+		if pid < 0 or (pid in exclude_pids):
+			continue
+		fallback.append(pid)
+		if prefer_unfinished and bool(pl.get("finished", false)):
+			continue
+		pool.append(pid)
+	var use_pool := pool if not pool.is_empty() else fallback
+	if use_pool.is_empty():
+		return -1
+	return use_pool[randi() % use_pool.size()]
+
+func propose_situation(
+	situation_id: String,
+	speaker_pid: int,
+	players: Array,
+	opts: Dictionary = {}
+) -> bool:
+	if players.is_empty() or speaker_pid < 0 or speaker_pid >= players.size():
+		return false
+	var line := pick_mawa_line(situation_id, speaker_pid, players, opts.get("context", {}))
+	if line.is_empty():
+		return false
+	var meta: Dictionary = SITUATION_UI_META.get(situation_id, {})
+	var prio: int = int(opts.get("priority", meta.get("prio", Priority.P2_IMPORTANT)))
+	var expr: String = str(opts.get("expr", meta.get("expr", "smug")))
+	var tag: String = str(opts.get("tag", meta.get("tag", "Réaction")))
+	var col: Color = opts.get("color", meta.get("color", Color(0.84, 0.78, 1.0)))
+	var anim: String = str(opts.get("anim", meta.get("anim", "")))
+	var target_w: Vector3 = opts.get("anim_target_world", Vector3.ZERO)
+	var interrupt: bool = bool(opts.get("interrupt", prio == Priority.P1_CRITICAL))
+	var force_speak: bool = bool(opts.get("force_speak", false))
+	var entry := _make_director_entry(speaker_pid, line, expr, tag, col, prio, anim, target_w, false)
+	if force_speak or prio == Priority.P1_CRITICAL or interrupt:
+		major_event_active = (prio == Priority.P1_CRITICAL)
+		_display_bubble_immediately(entry, prio == Priority.P1_CRITICAL or interrupt)
+		return true
+	if _is_speech_allowed(speaker_pid, prio):
+		if _active_bubble.is_empty():
+			_display_bubble_immediately(entry, false)
+		else:
+			_enqueue_entry(entry)
+		return true
+	if bool(opts.get("allow_silent_fallback", true)):
+		_try_emit_silent_reaction(speaker_pid, expr, anim, target_w)
+	return false
+
+func propose_situation_exchange(
+	beats: Array[Dictionary],
+	players: Array,
+	is_critical: bool = false,
+	respect_cooldown: bool = false
+) -> bool:
+	if beats.is_empty() or players.is_empty():
+		return false
+	if respect_cooldown and not is_critical:
+		if (_match_time - _last_global_speak_time) < _eff_global_cooldown():
+			return false
+	var entries: Array[Dictionary] = []
+	for i in range(beats.size()):
+		var b: Dictionary = beats[i]
+		var sid := str(b.get("situation_id", ""))
+		var pid := int(b.get("speaker_pid", -1))
+		if sid.is_empty() or pid < 0 or pid >= players.size():
+			continue
+		var line := pick_mawa_line(sid, pid, players, b.get("context", {}))
+		if line.is_empty():
+			continue
+		var meta: Dictionary = SITUATION_UI_META.get(sid, {})
+		var prio: int = int(b.get("priority", meta.get("prio", Priority.P1_CRITICAL if is_critical else Priority.P2_IMPORTANT)))
+		var entry := _make_director_entry(
+			pid,
+			line,
+			str(b.get("expr", meta.get("expr", "smug"))),
+			str(b.get("tag", meta.get("tag", "Réaction"))),
+			b.get("color", meta.get("color", Color(0.84, 0.78, 1.0))),
+			prio,
+			str(b.get("anim", meta.get("anim", ""))),
+			b.get("anim_target_world", Vector3.ZERO),
+			i > 0
+		)
+		entry["expires_at"] = _match_time + queue_expiration_time + float(i) * max_display_time
+		entries.append(entry)
+	if entries.is_empty():
+		return false
+	_schedule_exchange(entries, is_critical)
+	return true
 
 func apply_settings_from_gamestate() -> void:
 	if GameState == null:
@@ -145,6 +310,8 @@ func apply_settings_from_gamestate() -> void:
 
 func reset_match() -> void:
 	_dialogue_system.reset_match_memory()
+	_mawa_engine.ensure_loaded()
+	_mawa_engine.reset_match()
 	_match_time = 0.0
 	_current_turn_id = 0
 	_last_global_speak_time = -999.0
@@ -319,6 +486,11 @@ func propose_event(
 		_emit_contextual_silent_reactions(norm_key, actor_id, target_id, players, anim_target_world)
 		return
 
+	# Priority route: draw directly from the 2,250-expression MawaDialogueEngine when this gameplay event
+	# maps cleanly to canonical fr-GA situation IDs (zero repetition, crisp 1-line punchlines!)
+	if _try_dispatch_mawa_event(norm_key, prio, actor_id, target_id, players, context, anim_target_world):
+		return
+
 	# Check if this real event qualifies for a rare contextual 2-3 line mini-exchange
 	if _can_trigger_exceptional_exchange(norm_key, prio, players):
 		var ex_entries := _build_exceptional_exchange(norm_key, actor_id, target_id, players, anim_target_world)
@@ -340,6 +512,125 @@ func propose_event(
 			raw_candidates[i]["anim_target_world"] = anim_target_world
 
 	_arbitrate_candidates(raw_candidates, prio, players, norm_key, actor_id, target_id, anim_target_world)
+
+func _try_dispatch_mawa_event(
+	norm_key: String,
+	prio: int,
+	actor_id: int,
+	target_id: int,
+	players: Array,
+	context: Dictionary,
+	anim_target_world: Vector3
+) -> bool:
+	_mawa_engine.ensure_loaded()
+	if _mawa_engine.get_situation_count() == 0:
+		return false
+	var mode := get_active_mode()
+	if (chatter_level == "discret" or mode == DirectorMode.CONCENTRATION) and prio >= Priority.P3_FUN:
+		_emit_contextual_silent_reactions(norm_key, actor_id, target_id, players, anim_target_world)
+		return true
+	var since_global := _match_time - _last_global_speak_time
+	if prio != Priority.P1_CRITICAL and since_global < _eff_global_cooldown():
+		_emit_contextual_silent_reactions(norm_key, actor_id, target_id, players, anim_target_world)
+		return true
+
+	var obs_pid := _pick_observer_pid(players, [actor_id, target_id], true)
+	var obs_or_actor := obs_pid if obs_pid >= 0 else actor_id
+	var allow_reply := (chatter_level != "discret" and mode != DirectorMode.CONCENTRATION and max_exchange_replies >= 1)
+	var beats: Array[Dictionary] = []
+
+	match norm_key:
+		"ninja_used":
+			if obs_or_actor >= 0:
+				beats.append({"situation_id": "fumigene_activation", "speaker_pid": obs_or_actor})
+		"banana_slip":
+			var spk := actor_id if (actor_id >= 0 and actor_id != target_id) else obs_or_actor
+			if spk >= 0:
+				beats.append({"situation_id": "banana_trigger", "speaker_pid": spk, "anim_target_world": anim_target_world})
+		"turret_placed":
+			if actor_id >= 0:
+				beats.append({"situation_id": "turret_deploy", "speaker_pid": actor_id})
+		"turret_hit":
+			var spk := actor_id if (actor_id >= 0 and actor_id != target_id) else obs_or_actor
+			if spk >= 0:
+				if allow_reply and obs_pid >= 0 and obs_pid != spk and randf() < 0.45:
+					beats.append({"situation_id": "turret_target", "speaker_pid": spk})
+					beats.append({"situation_id": "turret_recoil", "speaker_pid": obs_pid})
+				else:
+					beats.append({"situation_id": "turret_recoil" if randf() < 0.65 else "turret_target", "speaker_pid": spk})
+		"wall_broken":
+			if actor_id >= 0:
+				if allow_reply and obs_pid >= 0 and randf() < 0.48:
+					beats.append({"situation_id": "hammer_use", "speaker_pid": actor_id})
+					beats.append({"situation_id": "hammer_break", "speaker_pid": obs_pid})
+				else:
+					var is_hammer_use := randf() < 0.50
+					beats.append({"situation_id": "hammer_use" if is_hammer_use else "hammer_break", "speaker_pid": actor_id if is_hammer_use else obs_or_actor})
+		"laser_wall_block":
+			var spk := actor_id if actor_id >= 0 else obs_or_actor
+			if spk >= 0:
+				beats.append({"situation_id": "laser_block", "speaker_pid": spk, "anim_target_world": anim_target_world})
+		"pistol_hit":
+			if actor_id >= 0:
+				if allow_reply and obs_pid >= 0 and randf() < 0.55:
+					beats.append({"situation_id": "pistol_aim" if randf() < 0.45 else "pistol_hit", "speaker_pid": actor_id})
+					beats.append({"situation_id": "pistol_recoil", "speaker_pid": obs_pid})
+				else:
+					var sid_p := "pistol_recoil" if randf() < 0.45 else ("pistol_hit" if randf() < 0.65 else "pistol_aim")
+					beats.append({"situation_id": sid_p, "speaker_pid": actor_id})
+		"black_hole":
+			var spk := actor_id if (actor_id >= 0 and actor_id != target_id) else obs_or_actor
+			if spk >= 0:
+				if allow_reply and obs_pid >= 0 and obs_pid != spk and randf() < 0.55:
+					beats.append({"situation_id": "hole_fall", "speaker_pid": spk})
+					beats.append({"situation_id": "hole_start", "speaker_pid": obs_pid})
+				else:
+					beats.append({"situation_id": "hole_start" if randf() < 0.55 else "hole_fall", "speaker_pid": spk})
+		"gift_opened":
+			if actor_id >= 0:
+				if obs_pid >= 0 and randf() < 0.50:
+					beats.append({"situation_id": "gift_pickup", "speaker_pid": obs_pid})
+				else:
+					beats.append({"situation_id": "gift_reveal", "speaker_pid": actor_id})
+		"snowball_hit":
+			if actor_id >= 0:
+				if allow_reply and obs_pid >= 0 and randf() < 0.55:
+					beats.append({"situation_id": "ice_throw", "speaker_pid": actor_id})
+					beats.append({"situation_id": "ice_frozen", "speaker_pid": obs_pid})
+				else:
+					beats.append({"situation_id": "ice_frozen" if randf() < 0.55 else "ice_throw", "speaker_pid": actor_id})
+		"wall_block":
+			var detour := int(context.get("detour", 1))
+			var spk := actor_id if actor_id >= 0 else obs_or_actor
+			if spk >= 0:
+				var sid_w := "walls_detour" if (detour >= 2 and randf() < 0.65) else "walls_blocked"
+				beats.append({"situation_id": sid_w, "speaker_pid": spk, "anim_target_world": anim_target_world})
+		"jump_over":
+			if obs_or_actor >= 0:
+				beats.append({"situation_id": "walls_pass", "speaker_pid": obs_or_actor})
+		"alliance_betrayal":
+			if actor_id >= 0:
+				beats.append({"situation_id": "betrayal_action" if randf() < 0.65 else "betrayal_justify", "speaker_pid": actor_id})
+			if allow_reply and target_id >= 0 and target_id != actor_id:
+				beats.append({"situation_id": "betrayal_victim", "speaker_pid": target_id})
+			elif allow_reply and obs_pid >= 0:
+				beats.append({"situation_id": "betrayal_observers", "speaker_pid": obs_pid})
+		"victory":
+			if actor_id >= 0:
+				beats.append({"situation_id": "victory_win", "speaker_pid": actor_id})
+		_:
+			return false
+
+	if beats.is_empty():
+		return false
+
+	var ok := propose_situation_exchange(beats, players, prio == Priority.P1_CRITICAL, false)
+	if ok:
+		var spoken_pids: Array[int] = []
+		for b in beats:
+			spoken_pids.append(int(b.get("speaker_pid", -1)))
+		_emit_contextual_silent_reactions(norm_key, actor_id, target_id, players, anim_target_world, spoken_pids)
+	return ok
 
 func propose_direct_line(
 	player_id: int,

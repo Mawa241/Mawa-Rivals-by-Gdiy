@@ -2110,6 +2110,9 @@ func _begin_turn(player_id: int) -> void:
 	if not expired_lasers.is_empty():
 		AudioManager.play_sfx("swap", 0.06, 0.65)
 		_show_toast("Mur Laser dissipé !", Color(0.24, 0.92, 1.0))
+		var lex_obs := _pick_uninvolved_observer(current_player_id)
+		if lex_obs >= 0:
+			dialogue_director.propose_situation("laser_expire", lex_obs, logic.players, {"priority": DialogueDirector.Priority.P3_FUN})
 
 	if logic.tick_arena_modifiers():
 		_sync_arena_special_visuals()
@@ -2155,6 +2158,9 @@ func _begin_turn(player_id: int) -> void:
 			var sg_pos: Vector2i = cata.get("spawned_gift", Vector2i(4, 4))
 			if sg_pos != Vector2i(-1, -1):
 				_spawn_burst_vfx(grid_to_world(sg_pos), Color(1.0, 0.88, 0.24))
+				var gs_obs := _pick_uninvolved_observer(-1)
+				if gs_obs >= 0:
+					dialogue_director.propose_situation("gift_spawn", gs_obs, logic.players, {"priority": DialogueDirector.Priority.P2_IMPORTANT})
 		_show_action_hint("%s %s" % [str(cata.get("title", "⚡ CATACLYSME !")), str(cata.get("desc", ""))], Color(1.0, 0.86, 0.24))
 
 	if GameState.tutorial_match_active and current_player_id == 0:
@@ -2179,6 +2185,9 @@ func _begin_turn(player_id: int) -> void:
 		pl["frozen_turns"] = maxi(0, int(pl["frozen_turns"]) - 1)
 		is_busy = true
 		_show_action_hint("❄️ %s est gelé par la Boule de Neige et passe son tour !" % pl["display_name"], Color(0.46, 0.92, 1.0))
+		var unfrozen_obs := _pick_uninvolved_observer(current_player_id)
+		if unfrozen_obs >= 0:
+			dialogue_director.propose_situation("ice_others_advance", unfrozen_obs, logic.players, {"priority": DialogueDirector.Priority.P2_IMPORTANT})
 		if pawn_nodes.has(current_player_id):
 			pawn_nodes[current_player_id].set_expression("dizzy", 2.0)
 			var p_shiver: Pawn3D = pawn_nodes[current_player_id]
@@ -2381,6 +2390,10 @@ func _advance_to_next_player() -> void:
 		var respawned := logic.maybe_respawn_gift()
 		if respawned != Vector2i(-1, -1):
 			_sync_gift_visuals()
+			if randf() < 0.45:
+				var gs_pid := _pick_uninvolved_observer(-1)
+				if gs_pid >= 0:
+					dialogue_director.propose_situation("gift_spawn", gs_pid, logic.players, {"priority": DialogueDirector.Priority.P3_FUN})
 	_update_panic_states()
 	_maybe_trigger_finished_spectator_banter()
 
@@ -3727,6 +3740,10 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 		if pawn_nodes.has(player_id):
 			pawn_nodes[player_id].position = grid_to_world_seated(final_target)
 		_sync_tile_depressions()
+		if randf() < 0.48:
+			var ghost_obs := _pick_uninvolved_observer(player_id)
+			if ghost_obs >= 0:
+				dialogue_director.propose_situation("fumigene_invisible", ghost_obs, logic.players, {"priority": DialogueDirector.Priority.P3_FUN})
 		await _gameplay_timer(0.22).timeout
 		if not is_inside_tree():
 			return
@@ -3761,6 +3778,17 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 	# Check if player jumped over a rival -> contextual reaction (only if visible!)
 	if jumped_rival_id >= 0 and jumped_rival_id != player_id and not hidden_from_viewer:
 		_trigger_rivalry_exchange("jump_over", player_id, jumped_rival_id, "smug", "surprised", true)
+		_maybe_trigger_bleacher_spectacular(player_id)
+	elif not hidden_from_viewer and not logic.gifts.has(final_target):
+		# Detect player stepping right next to a Mystery Gift crate -> occasional contextual `gift_approach`
+		for gtile in logic.gifts:
+			var gt: Vector2i = gtile
+			if absi(gt.x - final_target.x) + absi(gt.y - final_target.y) == 1:
+				if randf() < 0.34:
+					var g_obs := _pick_uninvolved_observer(player_id)
+					if g_obs >= 0:
+						dialogue_director.propose_situation("gift_approach", g_obs, logic.players, {"priority": DialogueDirector.Priority.P3_FUN})
+				break
 
 	# Spectators on the bleachers track the live move inside the arena!
 	var move_focus_world := grid_to_world(final_target)
@@ -3838,7 +3866,7 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 				AudioManager.play_sfx_3d("banana", _to_global_arena(grid_to_world(final_target)))
 				_trigger_camera_shake(0.14, 0.20)
 				if had_baited_gift:
-					dialogue_director.propose_direct_line(trap_owner, "Cadeau piégé ! Surprise sous le ruban !", "smug", "Piège Cadeau", Color(1.0, 0.86, 0.16), DialogueDirector.Priority.P1_CRITICAL, logic.players, true)
+					dialogue_director.propose_situation("banana_trigger", trap_owner, logic.players, {"priority": DialogueDirector.Priority.P1_CRITICAL, "tag": "Piège Cadeau", "interrupt": true})
 				else:
 					_trigger_rivalry_exchange("banana_slip", trap_owner, player_id, "happy", "dizzy", true)
 				_spawn_burst_vfx(grid_to_world(final_target), Color(1.0, 0.88, 0.18))
@@ -3857,7 +3885,7 @@ func _execute_move(player_id: int, target: Vector2i) -> void:
 				if ttype == "blackhole":
 					VFX_LAB.call("spawn_lightning_strike", vfx_root, bh_w + Vector3(0, 5.2, 0), bh_w, Color(0.96, 0.98, 1.0), Color(0.74, 0.18, 1.0))
 				if had_baited_gift:
-					dialogue_director.propose_direct_line(trap_owner, "Tu avances ou tu recules ? Retour départ !", "smug", "Piège Trou", Color(1.0, 0.56, 0.22), DialogueDirector.Priority.P1_CRITICAL, logic.players, true)
+					dialogue_director.propose_situation("hole_start", trap_owner, logic.players, {"priority": DialogueDirector.Priority.P1_CRITICAL, "tag": "Piège Cadeau", "interrupt": true})
 				else:
 					_trigger_rivalry_exchange("black_hole", trap_owner, player_id, "smug", "surprised", true)
 				# STRICT RULE: Falling into ANY Hole / Black Hole ALWAYS returns victim to their exact starting tile!
@@ -4032,7 +4060,10 @@ func _execute_wall_placement(player_id: int, wx: int, wy: int, horizontal: bool)
 		_dispatch_diplomacy_drama()
 		if player_id == 0 and worst_delta >= 2:
 			_track_human_mission("wall_block_detour", 1)
-		_trigger_rivalry_exchange("wall_block", player_id, blocked_id, "smug", "angry", true, {"detour": worst_delta})
+		if diplomacy != null and diplomacy.is_in_coalition(player_id) and blocked_id == diplomacy.coalition_target_id and worst_delta >= 2 and randf() < 0.65:
+			dialogue_director.propose_situation("alliance_success", player_id, logic.players, {"priority": DialogueDirector.Priority.P2_IMPORTANT})
+		else:
+			_trigger_rivalry_exchange("wall_block", player_id, blocked_id, "smug", "angry", true, {"detour": worst_delta})
 	elif int(pl.get("walls_left", 0)) == 0:
 		dialogue_director.propose_event("last_wall", player_id, -1, logic.players, _build_banter_context())
 	else:
@@ -4131,7 +4162,7 @@ func _execute_power_laser_wall(player_id: int, power_index: int, wx: int, wy: in
 	if blocked_id >= 0:
 		_trigger_rivalry_exchange("laser_wall_block", player_id, blocked_id, "smug", "angry", true)
 	else:
-		dialogue_director.propose_event("wall_placed", player_id, -1, logic.players, _build_banter_context())
+		dialogue_director.propose_situation("laser_deploy", player_id, logic.players, {"priority": DialogueDirector.Priority.P3_FUN})
 	await _gameplay_timer(0.30).timeout
 	ReplayRecorder.capture_beat()
 
@@ -4165,11 +4196,11 @@ func _execute_power_trap(player_id: int, power_index: int, trap_type: String, ti
 	var under_gift := logic.gifts.has(tile)
 	if under_gift and not bool(pl.get("is_bot", true)):
 		_show_action_hint("✓ %s dissimulé SOUS le cadeau ! Le prochain rival va tomber dedans !" % pname, Color(1.0, 0.86, 0.18))
-	var nearby := _find_nearest_rival(player_id, 5)
+	var trap_sit := "banana_place" if trap_type == "banana" else "hole_place"
 	if under_gift:
-		dialogue_director.propose_direct_line(player_id, "Un petit cadeau surprise pour le prochain gourmand…", "smug", "Cadeau Piégé", Color(1.0, 0.84, 0.18), DialogueDirector.Priority.P2_IMPORTANT, logic.players, false)
+		dialogue_director.propose_situation(trap_sit, player_id, logic.players, {"priority": DialogueDirector.Priority.P2_IMPORTANT, "tag": "Cadeau Piégé"})
 	else:
-		_trigger_rivalry_exchange("trap_placed", player_id, nearby, "smug", "surprised", false)
+		dialogue_director.propose_situation(trap_sit, player_id, logic.players, {"priority": DialogueDirector.Priority.P3_FUN})
 	await _gameplay_timer(0.28).timeout
 
 func _execute_power_turret(player_id: int, power_index: int, tile: Vector2i) -> void:
@@ -4724,6 +4755,7 @@ func _execute_power_teleport(player_id: int, power_index: int, dest_tile: Vector
 		return
 	_sync_tile_depressions(dest_tile)
 	dialogue_director.propose_event("teleport_used", player_id, -1, logic.players, _build_banter_context())
+	_maybe_trigger_bleacher_spectacular(player_id)
 
 	# Collect gift on warped tile if present
 	if logic.gifts.has(dest_tile):
@@ -4830,7 +4862,9 @@ func _on_player_finished_camp(player_id: int) -> void:
 			VFX_LAB.call("spawn_custom_victory_fx", vfx_root, arrival_world, "victory_" + str(vic_v.get("id", "gold")), vic_v.get("color", pl["accent"]), vic_v.get("color2", pl["color"]))
 	_spawn_confetti_vfx(arrival_world + Vector3(0, 0.75, 0))
 
-	var shout := "1er ! VICTOIRE !" if rank == 1 else ("%s place ! Arrivé !" % rank_lbl)
+	var shout := dialogue_director.pick_mawa_line("victory_win" if rank == 1 else "victory_final_rank", player_id, logic.players)
+	if shout.is_empty():
+		shout = "1er ! VICTOIRE !" if rank == 1 else ("%s place ! Arrivé !" % rank_lbl)
 	dialogue_director.propose_direct_line(
 		player_id,
 		shout,
@@ -4940,6 +4974,33 @@ func _assign_bot_finisher_stance(finisher_id: int, unfinished: Array[int]) -> vo
 		var pick := unfinished[randi() % unfinished.size()]
 		_cheer_stances[finisher_id] = {"mode": "cheer", "target_id": pick}
 
+func _pick_uninvolved_observer(exclude_a: int, exclude_b: int = -1) -> int:
+	var pool: Array[int] = []
+	for pl in logic.players:
+		var pid: int = int(pl.get("id", -1))
+		if pid < 0 or pid == exclude_a or pid == exclude_b or bool(pl.get("finished", false)):
+			continue
+		pool.append(pid)
+	if pool.is_empty():
+		return -1
+	return pool[randi() % pool.size()]
+
+func _maybe_trigger_bleacher_spectacular(actor_id: int) -> void:
+	# Rare, tasteful reaction from a finished bleacher spectator after a spectacular move (NEVER spams!)
+	if match_over or dialogue_director == null or dialogue_director.has_active_bubble():
+		return
+	if (total_turns - _last_finish_banter_turn) < 4:
+		return
+	var finishers: Array[int] = []
+	for pl in logic.players:
+		if bool(pl.get("finished", false)) and bool(pl.get("is_bot", false)) and int(pl["id"]) != actor_id:
+			finishers.append(int(pl["id"]))
+	if finishers.is_empty() or randf() > 0.35:
+		return
+	_last_finish_banter_turn = total_turns
+	var fid: int = finishers[randi() % finishers.size()]
+	dialogue_director.propose_situation("victory_spectacular", fid, logic.players, {"priority": DialogueDirector.Priority.P3_FUN})
+
 func _emit_finisher_line(finisher_id: int, mode: String, target_id: int, is_tip: bool) -> void:
 	if match_over or finisher_id < 0 or finisher_id >= logic.players.size():
 		return
@@ -4948,16 +5009,10 @@ func _emit_finisher_line(finisher_id: int, mode: String, target_id: int, is_tip:
 	var tag := "Supporter"
 	var col := Color(1.0, 0.86, 0.24)
 	if mode == "laugh" or target_id < 0 or logic.is_player_finished(target_id):
-		var roasts := [
-			"Battez-vous pour la 2e !",
-			"Popcorn prêt, continuez !",
-			"Toujours en retard ? 😂",
-			"Le podium est si doux !",
-			"Allez les tortues ! 😂",
-			"Quel beau spectacle ! 😏",
-			"Vous prenez votre temps ?",
-		]
-		line = roasts[randi() % roasts.size()]
+		var sit_l := "victory_misdirect" if randf() < 0.32 else "victory_mock"
+		line = dialogue_director.pick_mawa_line(sit_l, finisher_id, logic.players)
+		if line.is_empty():
+			line = "Le podium est si doux !"
 		expr = "smug"
 		tag = "Gradins"
 		col = Color(1.0, 0.62, 0.18)
@@ -4967,21 +5022,17 @@ func _emit_finisher_line(finisher_id: int, mode: String, target_id: int, is_tip:
 			else:
 				pawn_nodes[finisher_id].animate_dance()
 	elif is_tip:
-		var tname: String = str(logic.players[target_id]["name"])
-		line = "%s : %s" % [tname, _generate_tactical_tip(target_id)]
+		line = dialogue_director.pick_mawa_line("victory_misdirect" if randf() < 0.38 else "victory_encourage", finisher_id, logic.players)
+		if line.is_empty():
+			var tname: String = str(logic.players[target_id]["name"])
+			line = "%s : %s" % [tname, _generate_tactical_tip(target_id)]
 		expr = "smug"
 		tag = "Astuce !"
 		col = Color(0.24, 0.90, 1.0)
 	else:
-		var tname: String = str(logic.players[target_id]["name"])
-		var cheers := [
-			"Allez %s, lâche rien !" % tname,
-			"Je suis avec toi %s !" % tname,
-			"Go %s, tu vas gérer !" % tname,
-			"Fonce %s, écrase-les !" % tname,
-			"Courage %s, tu y es !" % tname,
-		]
-		line = cheers[randi() % cheers.size()]
+		line = dialogue_director.pick_mawa_line("victory_encourage", finisher_id, logic.players)
+		if line.is_empty():
+			line = "Allez %s, lâche rien !" % str(logic.players[target_id]["name"])
 		expr = "happy"
 		tag = "Gradins"
 		col = Color(0.26, 0.94, 0.44)
@@ -5927,30 +5978,24 @@ func _reveal_stealth_pawn(player_id: int, unmasked: bool = false) -> void:
 		var tw := create_tween()
 		tw.tween_property(pn, "scale", Vector3.ONE, 0.26).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		pn.set_expression("surprised" if unmasked else "smug", 2.0)
+	var ret_obs := _pick_uninvolved_observer(player_id)
+	var ret_spk := ret_obs if ret_obs >= 0 else player_id
 	if unmasked:
 		GameState.trigger_haptic(40)
 		_trigger_cam_focus(grid_to_world(pl["pos"]), 0.24, 0.50)
-		dialogue_director.propose_direct_line(
-			player_id,
-			"DÉMASQUÉ !! Oups !",
-			"surprised",
-			"Démasqué !",
-			Color(1.0, 0.42, 0.22),
-			DialogueDirector.Priority.P1_CRITICAL,
-			logic.players,
-			false
-		)
+		dialogue_director.propose_situation("fumigene_return", ret_spk, logic.players, {
+			"priority": DialogueDirector.Priority.P1_CRITICAL,
+			"tag": "Démasqué !",
+			"color": Color(1.0, 0.42, 0.22),
+			"interrupt": false,
+		})
 	else:
-		dialogue_director.propose_direct_line(
-			player_id,
-			"Coucou, je suis là !",
-			"smug",
-			"Réapparition !",
-			pl["accent"],
-			DialogueDirector.Priority.P2_IMPORTANT,
-			logic.players,
-			false
-		)
+		dialogue_director.propose_situation("fumigene_return", ret_spk, logic.players, {
+			"priority": DialogueDirector.Priority.P2_IMPORTANT,
+			"tag": "Réapparition !",
+			"color": pl["accent"],
+			"interrupt": false,
+		})
 	_sync_colorblind_visuals()
 	_update_hud()
 
@@ -8293,34 +8338,57 @@ func _dispatch_diplomacy_drama() -> void:
 			"royal_hunt":
 				AudioManager.play_sfx("panic", 0.06, 0.82)
 				_show_action_hint(str(ev.get("title", "👑 CHASSE ROYALE 3v1 !")), Color(1.0, 0.26, 0.42))
+				var rh_beats: Array[Dictionary] = []
 				if a_id >= 0:
-					dialogue_director.propose_direct_line(a_id, l1, "angry", "Chasse 3v1", Color(1.0, 0.24, 0.42), DialogueDirector.Priority.P1_CRITICAL, logic.players, true)
-				if p_id >= 0:
-					dialogue_director.propose_direct_line(p_id, l2, "smug", "Meute", Color(1.0, 0.64, 0.18), DialogueDirector.Priority.P1_CRITICAL, logic.players, true)
+					rh_beats.append({"situation_id": "alliance_focus_target", "speaker_pid": a_id, "tag": "Chasse 3v1", "color": Color(1.0, 0.24, 0.42)})
+				if t_id >= 0 and t_id != a_id:
+					rh_beats.append({"situation_id": "alliance_observed", "speaker_pid": t_id, "tag": "Ciblé !", "color": Color(1.0, 0.64, 0.18)})
+				elif p_id >= 0:
+					rh_beats.append({"situation_id": "alliance_coordinate", "speaker_pid": p_id, "tag": "Meute", "color": Color(1.0, 0.64, 0.18)})
+				if not dialogue_director.propose_situation_exchange(rh_beats, logic.players, true):
+					if a_id >= 0:
+						dialogue_director.propose_direct_line(a_id, l1, "angry", "Chasse 3v1", Color(1.0, 0.24, 0.42), DialogueDirector.Priority.P1_CRITICAL, logic.players, true)
 			"grudge_recall":
 				if a_id >= 0:
 					dialogue_director.propose_direct_line(a_id, l1, "angry", "Rancune", Color(1.0, 0.34, 0.24), DialogueDirector.Priority.P1_CRITICAL, logic.players, true)
 			"coalition_formed":
 				AudioManager.play_team_order()
 				_show_action_hint("🤝 COALITION ! %s & %s s'allient contre %s !" % [a_name, p_name, t_name], Color(1.0, 0.36, 0.72))
+				var cf_beats: Array[Dictionary] = []
 				if a_id >= 0:
-					dialogue_director.propose_direct_line(a_id, l1, "smug", "Pacte", Color(0.94, 0.36, 0.96), DialogueDirector.Priority.P1_CRITICAL, logic.players, true)
-				if p_id >= 0:
-					dialogue_director.propose_direct_line(p_id, l2, "happy", "Allié", Color(1.0, 0.56, 0.24), DialogueDirector.Priority.P1_CRITICAL, logic.players, true)
+					cf_beats.append({"situation_id": "alliance_form", "speaker_pid": a_id, "tag": "Pacte", "color": Color(0.94, 0.36, 0.96)})
+				if t_id >= 0 and t_id != a_id and t_id != p_id and randf() < 0.50:
+					cf_beats.append({"situation_id": "alliance_observed", "speaker_pid": t_id, "tag": "Complot !", "color": Color(1.0, 0.56, 0.24)})
+				elif p_id >= 0:
+					cf_beats.append({"situation_id": "alliance_coordinate" if randf() < 0.60 else "alliance_focus_target", "speaker_pid": p_id, "tag": "Allié", "color": Color(1.0, 0.56, 0.24)})
+				if not dialogue_director.propose_situation_exchange(cf_beats, logic.players, true):
+					if a_id >= 0:
+						dialogue_director.propose_direct_line(a_id, l1, "smug", "Pacte", Color(0.94, 0.36, 0.96), DialogueDirector.Priority.P1_CRITICAL, logic.players, true)
 			"coalition_dispute":
 				AudioManager.play_sfx("panic", 0.06, 0.65)
 				_show_action_hint("💥 DISPUTE ! L'alliance entre %s & %s explose !" % [a_name, p_name], Color(1.0, 0.54, 0.18))
+				var cd_beats: Array[Dictionary] = []
 				if a_id >= 0:
-					dialogue_director.propose_direct_line(a_id, l1, "angry", "Dispute", Color(1.0, 0.32, 0.24), DialogueDirector.Priority.P1_CRITICAL, logic.players, true)
+					cd_beats.append({"situation_id": "betrayal_justify", "speaker_pid": a_id, "tag": "Dispute", "color": Color(1.0, 0.32, 0.24)})
 				if p_id >= 0:
-					dialogue_director.propose_direct_line(p_id, l2, "angry", "Clash", Color(1.0, 0.64, 0.18), DialogueDirector.Priority.P1_CRITICAL, logic.players, true)
+					cd_beats.append({"situation_id": "betrayal_switch", "speaker_pid": p_id, "tag": "Rupture", "color": Color(1.0, 0.64, 0.18)})
+				if not dialogue_director.propose_situation_exchange(cd_beats, logic.players, true):
+					if a_id >= 0:
+						dialogue_director.propose_direct_line(a_id, l1, "angry", "Dispute", Color(1.0, 0.32, 0.24), DialogueDirector.Priority.P1_CRITICAL, logic.players, true)
 			"coalition_betrayal":
 				AudioManager.play_sfx("swap", 0.06, 0.72)
 				_show_action_hint("🗡 TRAHISON ! %s poignarde %s dans le dos !" % [a_name, p_name], Color(0.96, 0.26, 0.64))
+				var cb_beats: Array[Dictionary] = []
 				if a_id >= 0:
-					dialogue_director.propose_direct_line(a_id, l1, "smug", "Trahison", Color(0.96, 0.28, 0.84), DialogueDirector.Priority.P1_CRITICAL, logic.players, true)
+					cb_beats.append({"situation_id": "betrayal_action", "speaker_pid": a_id, "tag": "Trahison", "color": Color(0.96, 0.28, 0.84)})
 				if p_id >= 0:
-					dialogue_director.propose_direct_line(p_id, l2, "angry", "Rage", Color(1.0, 0.24, 0.24), DialogueDirector.Priority.P1_CRITICAL, logic.players, true)
+					cb_beats.append({"situation_id": "betrayal_victim", "speaker_pid": p_id, "tag": "Trahi !", "color": Color(1.0, 0.24, 0.24)})
+				var bet_obs := _pick_uninvolved_observer(a_id, p_id)
+				if bet_obs >= 0 and randf() < 0.55:
+					cb_beats.append({"situation_id": "betrayal_observers", "speaker_pid": bet_obs, "tag": "Drame", "color": Color(1.0, 0.80, 0.22)})
+				if not dialogue_director.propose_situation_exchange(cb_beats, logic.players, true):
+					if a_id >= 0:
+						dialogue_director.propose_direct_line(a_id, l1, "smug", "Trahison", Color(0.96, 0.28, 0.84), DialogueDirector.Priority.P1_CRITICAL, logic.players, true)
 			"refused_alliance":
 				if a_id >= 0:
 					dialogue_director.propose_direct_line(a_id, l1, "surprised", "Appel", Color(1.0, 0.76, 0.26), DialogueDirector.Priority.P2_IMPORTANT, logic.players, true)

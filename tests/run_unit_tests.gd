@@ -33,6 +33,7 @@ func _run_all() -> void:
 	_test_rendering_core_dual_profiles_and_optimization()
 	_test_neck_chain_teleport_targeting_and_charted_world_road()
 	_test_alternating_camp_sides_and_border_rotation()
+	_test_random_40_arena_rotation_and_mawa_dialogue_engine()
 	await _test_true_pause_freezes_timers_and_audio()
 
 	print("----------------------------------------------------------------------")
@@ -547,19 +548,29 @@ func _test_neck_chain_teleport_targeting_and_charted_world_road() -> void:
 	_assert(newly_disc.size() == 2 and str((newly_disc[0] as Dictionary).get("arena_id", "")) == "sanctuaire_sakura", "Promotion automatically unlocks new worlds along the charted path (%d worlds discovered)" % newly_disc.size())
 	_assert(LeagueSeasonSystem.resolve_charted_arena_id(test_rp) == "jungle_royale", "Advancing to step 2 automatically moves the player's charted stage arena to World #3 (jungle_royale)")
 
-	# Manual AI difficulty & manual arena override are strictly locked on the charted League path
+	# Manual AI difficulty & manual arena override remain strictly locked (arenas rotate randomly across all 40 worlds!)
 	var saved_mode := GameState.game_mode
 	var saved_rp := GameState.ranked_profile.duplicate(true)
+	var saved_abag: Array = (GameState.player_profile.get("arena_rotation_bag", []) as Array).duplicate(true)
+	var saved_last_a := str(GameState.player_profile.get("last_random_arena_id", ""))
+	var saved_act_a := GameState.active_arena_id
+	var saved_sel_a := GameState.selected_arena_id
 	GameState.game_mode = "ranked"
 	GameState.ranked_profile["global_step"] = 0
 	GameState.ranked_profile["highest_step"] = 0
 	GameState.set_bot_difficulty("detente")
 	_assert(GameState.bot_difficulty == "auto_league", "Manual AI difficulty selection is locked strictly to 'auto_league'")
 	GameState.set_selected_arena("arene_galactique")
+	_assert(GameState.selected_arena_id == ArenaCatalog.RANDOM_ID, "Manual arena picking stays locked to automatic random rotation")
 	var resolved_a := GameState.resolve_active_arena()
-	_assert(str(resolved_a.get("id", "")) == "ciel_eternel", "Manual locked arena override is rejected in favor of the player's charted stage world")
+	_assert(ArenaCatalog.is_valid_arena_id(str(resolved_a.get("id", ""))), "Automatic random arena resolver returns a valid canonical world from the 40-world catalog")
 	GameState.ranked_profile = saved_rp
 	GameState.game_mode = saved_mode
+	GameState.player_profile["arena_rotation_bag"] = saved_abag
+	GameState.player_profile["last_random_arena_id"] = saved_last_a
+	GameState.active_arena_id = saved_act_a
+	GameState.selected_arena_id = saved_sel_a
+	GameState.save_player_profile()
 
 func _test_alternating_camp_sides_and_border_rotation() -> void:
 	# 1. All 4 cardinal rotations in 4P place Seat 0 on N/E/S/W with opposite goal borders & distinct rival camps
@@ -672,3 +683,116 @@ func _test_alternating_camp_sides_and_border_rotation() -> void:
 	GameState.player_profile["camp_mirror_toggle"] = saved_mir
 	GameState._camp_layout_prepared = false
 	GameState.save_player_profile()
+
+func _test_random_40_arena_rotation_and_mawa_dialogue_engine() -> void:
+	# 1. Fair 40-Arena Random Bag: covers all 40 unique worlds per 40-match cycle with ZERO back-to-back repeats!
+	var saved_abag: Array = (GameState.player_profile.get("arena_rotation_bag", []) as Array).duplicate(true)
+	var saved_last_a := str(GameState.player_profile.get("last_random_arena_id", ""))
+	var saved_act_a := GameState.active_arena_id
+	var saved_sel_a := GameState.selected_arena_id
+	var saved_mode := GameState.game_mode
+	var saved_tut := GameState.tutorial_match_active
+
+	GameState.tutorial_match_active = false
+	GameState.game_mode = "ranked"
+	GameState.player_profile["arena_rotation_bag"] = []
+	GameState.player_profile["last_random_arena_id"] = "ciel_eternel"
+	GameState.active_arena_id = "ciel_eternel"
+
+	var cycle1: Dictionary = {}
+	var cycle2: Dictionary = {}
+	var prev_aid := "ciel_eternel"
+	var no_repeat_80 := true
+	var first_diff_from_start := false
+	for i in range(80):
+		var a := GameState.resolve_active_arena()
+		var aid := str(a.get("id", ""))
+		if i == 0 and aid != "ciel_eternel":
+			first_diff_from_start = true
+		if aid == prev_aid or not ArenaCatalog.is_valid_arena_id(aid):
+			no_repeat_80 = false
+		prev_aid = aid
+		if i < 40:
+			cycle1[aid] = true
+		else:
+			cycle2[aid] = true
+
+	_assert(first_diff_from_start, "First random arena roll immediately varies away from the previous world")
+	_assert(no_repeat_80, "Fair 40-arena bag NEVER repeats the same world twice in a row across 80 consecutive matches")
+	_assert(cycle1.size() == 40 and cycle2.size() == 40, "Every 40-match cycle visits all 40 unique worlds evenly (%d / %d)" % [cycle1.size(), cycle2.size()])
+
+	# Tutorial strictly remains on ciel_eternel
+	GameState.tutorial_match_active = true
+	var tut_a := GameState.resolve_active_arena()
+	_assert(str(tut_a.get("id", "")) == ArenaCatalog.DEFAULT_ARENA_ID, "Tutorial match strictly keeps Ciel Éternel")
+
+	# Restore persisted arena state cleanly
+	GameState.tutorial_match_active = saved_tut
+	GameState.game_mode = saved_mode
+	GameState.player_profile["arena_rotation_bag"] = saved_abag
+	GameState.player_profile["last_random_arena_id"] = saved_last_a
+	GameState.active_arena_id = saved_act_a
+	GameState.selected_arena_id = saved_sel_a
+	GameState.save_player_profile()
+
+	# 2. MawaDialogueEngine + 2,250-Line fr-GA JSON Database Integrity
+	var eng := MawaDialogueEngine.new()
+	_assert(eng.ensure_loaded(), "MawaDialogueEngine cleanly loads res://data/dialogues/mawa_rivals_dialogues_2250.json")
+	var sids := eng.get_situation_ids()
+	_assert(sids.size() == 45, "MawaDialogueEngine exposes all 45 contextual situations (got %d)" % sids.size())
+	_assert(eng.get_total_expression_count() == 2250, "MawaDialogueEngine exposes exact 2,250 expressions (got %d)" % eng.get_total_expression_count())
+
+	# Every single one of the 45 situations is mapped in DialogueDirector.SITUATION_UI_META
+	var all_45_mapped := true
+	for sid in sids:
+		if not DialogueDirector.SITUATION_UI_META.has(sid):
+			all_45_mapped = false
+			break
+	_assert(all_45_mapped, "All 45 MawaDialogueEngine situations have UI styling metadata in DialogueDirector")
+
+	# Strict anti-repeat check: 12 consecutive picks for the same speaker on the same situation NEVER repeat!
+	eng.reset_match()
+	var seen_eids: Dictionary = {}
+	var max_line_len := 0
+	for _k in range(12):
+		var pick := eng.pick_expression("banana_trigger", "bleu")
+		var eid := str(pick.get("id", ""))
+		var txt := str(pick.get("text", ""))
+		if not eid.is_empty():
+			seen_eids[eid] = true
+		max_line_len = maxi(max_line_len, txt.length())
+	_assert(seen_eids.size() == 12, "MawaDialogueEngine anti-repeat guarantees 12/12 distinct expressions per speaker (%d)" % seen_eids.size())
+	_assert(max_line_len > 0 and max_line_len <= 64, "MawaDialogueEngine expressions stay crisp 1-line bubbles (max=%d chars)" % max_line_len)
+
+	# Async priority queue + cooldown dispatch test on MawaDialogueEngine
+	eng.reset_match()
+	var captured_async: Array[Dictionary] = []
+	eng.dialogue_ready.connect(func(spk: String, dlg: Dictionary) -> void:
+		captured_async.append({"speaker": spk, "text": str(dlg.get("text", ""))})
+	)
+	eng.enqueue_event("walls_blocked", "rouge", 40, {}, "ev_low")
+	eng.enqueue_event("victory_win", "bleu", 95, {}, "ev_high")
+	eng._process(0.05)
+	_assert(captured_async.size() == 1 and str(captured_async[0]["speaker"]) == "bleu", "MawaDialogueEngine dispatches highest-priority queued event first via dialogue_ready")
+	eng._process(0.50) # Still within global_min_gap (1.25s) -> must NOT fire second yet!
+	_assert(captured_async.size() == 1, "MawaDialogueEngine enforces global_min_gap cooldown before dispatching next event")
+	eng._process(1.00) # Total 1.55s > 1.25s -> second event dispatches!
+	_assert(captured_async.size() == 2 and str(captured_async[1]["speaker"]) == "rouge", "MawaDialogueEngine dispatches second queued speaker cleanly after global_min_gap")
+	eng.free()
+
+	# 3. DialogueDirector live integration with MawaDialogueEngine (propose_situation + propose_event)
+	var dd := DialogueDirector.new()
+	dd.reset_match()
+	var test_players := _make_slots(4)
+	var emitted_bubbles: Array[Dictionary] = []
+	dd.bubble_requested.connect(func(entry: Dictionary) -> void:
+		emitted_bubbles.append(entry)
+	)
+	var ok_sit := dd.propose_situation("pistol_recoil", 0, test_players, {"force_speak": true})
+	_assert(ok_sit and emitted_bubbles.size() == 1 and not str(emitted_bubbles[0].get("text", "")).is_empty(), "DialogueDirector.propose_situation emits a live fr-GA line from MawaDialogueEngine")
+	dd.propose_situation_exchange([
+		{"situation_id": "betrayal_action", "speaker_pid": 1},
+		{"situation_id": "betrayal_victim", "speaker_pid": 2},
+	], test_players, true)
+	_assert(emitted_bubbles.size() == 2 and dd.get_pending_count() == 1, "DialogueDirector.propose_situation_exchange schedules 2-beat betrayal exchange cleanly")
+	dd.free()

@@ -1945,6 +1945,8 @@ const DEFAULT_PLAYER_PROFILE: Dictionary = {
 	"camp_rotation_bag": [],
 	"last_camp_rotation": 0,
 	"camp_mirror_toggle": false,
+	"arena_rotation_bag": [],
+	"last_random_arena_id": "",
 }
 
 const DEFAULT_APP_SETTINGS: Dictionary = {
@@ -2181,7 +2183,17 @@ func _load_profiles() -> void:
 		pdata["camp_rotation_bag"] = clean_bag
 		pdata["last_camp_rotation"] = posmod(_finite_int(praw.get("last_camp_rotation"), 0, 0), 4)
 		pdata["camp_mirror_toggle"] = bool(praw.get("camp_mirror_toggle", false))
-		pdata["schemaVersion"] = 9
+		var raw_abag: Variant = praw.get("arena_rotation_bag", [])
+		var clean_abag: Array[String] = []
+		if raw_abag is Array:
+			for av in (raw_abag as Array):
+				var aid_s := ArenaCatalog.normalize_arena_id(str(av))
+				if ArenaCatalog.is_valid_arena_id(aid_s) and not clean_abag.has(aid_s):
+					clean_abag.append(aid_s)
+		pdata["arena_rotation_bag"] = clean_abag
+		var last_a_raw := str(praw.get("last_random_arena_id", ""))
+		pdata["last_random_arena_id"] = ArenaCatalog.normalize_arena_id(last_a_raw) if ArenaCatalog.is_valid_arena_id(last_a_raw) else ""
+		pdata["schemaVersion"] = 10
 	else:
 		pdata["saved_looks"] = CustomizationCatalog.get_default_saved_looks()
 		pdata["missions"] = MissionManager.get_default_active_missions()
@@ -3537,37 +3549,79 @@ func get_current_charted_arena() -> Dictionary:
 	return ArenaCatalog.get_arena(get_current_charted_arena_id())
 
 func set_selected_arena(arena_id: String) -> void:
-	# Manual arena picking is disabled on the AAA charted path; only authoritative online room sync or unlocked stage arenas apply
-	if game_mode == "salon" and ArenaCatalog.is_valid_arena_id(arena_id):
+	# Manual arena picking stays disabled (AAA flow); only authoritative online room sync locks a concrete arena ID
+	if game_mode == "salon" and ArenaCatalog.is_valid_arena_id(arena_id) and arena_id != ArenaCatalog.RANDOM_ID:
 		selected_arena_id = arena_id
 		active_arena_id = arena_id
 		return
-	var charted_id := get_current_charted_arena_id()
-	selected_arena_id = charted_id
-	active_arena_id = charted_id
+	selected_arena_id = ArenaCatalog.RANDOM_ID
+
+func roll_next_random_arena_id() -> String:
+	# Fair 40-Arena Random Bag:
+	# - Visits ALL 40 canonical worlds randomly before reshuffling so the game NEVER feels repetitive
+	# - Strictly guarantees two consecutive races NEVER play on the same arena (even across restarts!)
+	var all_arenas := ArenaCatalog.get_all_arenas()
+	var valid_ids: Array[String] = []
+	for a in all_arenas:
+		var aid := str(a.get("id", ""))
+		if not aid.is_empty() and not valid_ids.has(aid):
+			valid_ids.append(aid)
+	if valid_ids.is_empty():
+		return ArenaCatalog.DEFAULT_ARENA_ID
+
+	var raw_bag: Variant = player_profile.get("arena_rotation_bag", [])
+	var clean_bag: Array[String] = []
+	if raw_bag is Array:
+		for av in (raw_bag as Array):
+			var s := ArenaCatalog.normalize_arena_id(str(av))
+			if valid_ids.has(s) and not clean_bag.has(s):
+				clean_bag.append(s)
+
+	var last_id := str(player_profile.get("last_random_arena_id", ""))
+	if last_id.is_empty() and ArenaCatalog.is_valid_arena_id(active_arena_id):
+		last_id = active_arena_id
+
+	if clean_bag.is_empty():
+		clean_bag = valid_ids.duplicate()
+		clean_bag.shuffle()
+		if clean_bag.size() >= 2 and (clean_bag[0] == last_id or clean_bag[0] == active_arena_id):
+			var swap_idx := randi_range(1, clean_bag.size() - 1)
+			var tmp := clean_bag[0]
+			clean_bag[0] = clean_bag[swap_idx]
+			clean_bag[swap_idx] = tmp
+
+	var chosen: String = clean_bag.pop_front()
+	if (chosen == last_id or chosen == active_arena_id) and not clean_bag.is_empty():
+		clean_bag.append(chosen)
+		chosen = clean_bag.pop_front()
+
+	player_profile["arena_rotation_bag"] = clean_bag
+	player_profile["last_random_arena_id"] = chosen
+	save_player_profile()
+	return chosen
 
 func resolve_active_arena() -> Dictionary:
 	if tutorial_match_active:
 		active_arena_id = ArenaCatalog.DEFAULT_ARENA_ID
 		selected_arena_id = active_arena_id
 		return ArenaCatalog.get_arena(active_arena_id)
-	# In an online friend salon, honor the host's charted room arena so all peers play on the exact same board!
-	if game_mode == "salon" and ArenaCatalog.is_valid_arena_id(selected_arena_id) and selected_arena_id != ArenaCatalog.RANDOM_ID:
+	# In an active online friend salon, honor the host's synced random arena so all peers play on the exact same board!
+	var online_salon_active := (game_mode == "salon" and OnlineMultiplayer != null and (OnlineMultiplayer.is_online_match or OnlineMultiplayer.is_in_room))
+	if online_salon_active and ArenaCatalog.is_valid_arena_id(selected_arena_id) and selected_arena_id != ArenaCatalog.RANDOM_ID:
 		active_arena_id = selected_arena_id
 		return ArenaCatalog.get_arena(active_arena_id)
-	var charted_id := LeagueSeasonSystem.resolve_charted_arena_id(ranked_profile, active_arena_id)
-	selected_arena_id = charted_id
-	active_arena_id = charted_id
+	var rolled_id := roll_next_random_arena_id()
+	selected_arena_id = ArenaCatalog.RANDOM_ID
+	active_arena_id = rolled_id
 	return ArenaCatalog.get_arena(active_arena_id)
 
 func get_active_arena() -> Dictionary:
 	if not ArenaCatalog.is_valid_arena_id(active_arena_id):
-		active_arena_id = get_current_charted_arena_id()
+		active_arena_id = roll_next_random_arena_id()
 	return ArenaCatalog.get_arena(active_arena_id)
 
 func get_selected_arena_label() -> String:
-	var a := get_current_charted_arena()
-	return "%s %s" % [str(a["badge"]), str(a["name"])]
+	return "🎲 Aléatoire (40 Mondes)"
 
 func sync_slot_goal_labels_for_camp_layout(rot: int, mirror: bool = false) -> void:
 	if slot_configs.is_empty():

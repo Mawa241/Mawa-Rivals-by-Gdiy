@@ -911,11 +911,11 @@ func host_start_match() -> Dictionary:
 	if transport_mode == "supabase":
 		await _sync_host_roster_from_db_now()
 
-	# Resolve Random arena into a concrete arena ID so ALL players load the exact same 3D world!
+	# Resolve Random arena into a concrete arena ID via the Fair 40-Arena Bag so ALL peers load the exact same fresh 3D world!
 	var desired_arena := str(room_settings.get("arena_id", GameState.selected_arena_id))
 	var resolved_arena := desired_arena
 	if desired_arena == ArenaCatalog.RANDOM_ID or not ArenaCatalog.is_valid_arena_id(desired_arena):
-		resolved_arena = str(ArenaCatalog.pick_random_arena(GameState.active_arena_id)["id"])
+		resolved_arena = GameState.roll_next_random_arena_id()
 	room_settings["arena_id"] = resolved_arena
 
 	# Deterministic shared RNG seed across all clients!
