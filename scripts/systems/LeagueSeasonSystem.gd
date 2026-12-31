@@ -22,6 +22,143 @@ const DIVISIONS_PER_TIER: int = 10
 const BASE_TIER_COUNT: int = 12
 const BASE_MAX_STEP: int = BASE_TIER_COUNT * DIVISIONS_PER_TIER # 120 = Ascension ★1
 
+# ==============================================================================
+# AAA CHARTED 40-WORLD DISCOVERY ROAD (ZERO MANUAL ARENA OR LEAGUE PICKING!)
+# Players start in Ciel Éternel (Bronze 10, step 0) and progressively discover
+# all 40 worlds by winning 10-race League Tours and climbing divisions!
+# ==============================================================================
+const WORLD_PROGRESSION_ROAD: Array[Dictionary] = [
+	{"world_num": 1,  "unlock_step": 0,   "arena_id": "ciel_eternel"},
+	{"world_num": 2,  "unlock_step": 1,   "arena_id": "sanctuaire_sakura"},
+	{"world_num": 3,  "unlock_step": 2,   "arena_id": "jungle_royale"},
+	{"world_num": 4,  "unlock_step": 4,   "arena_id": "pyramides_gizeh"},
+	{"world_num": 5,  "unlock_step": 6,   "arena_id": "lagon_pirates"},
+	{"world_num": 6,  "unlock_step": 8,   "arena_id": "savane_soleil"},
+	{"world_num": 7,  "unlock_step": 9,   "arena_id": "mont_volcanique"},
+	{"world_num": 8,  "unlock_step": 10,  "arena_id": "royaume_glace"},
+	{"world_num": 9,  "unlock_step": 13,  "arena_id": "machu_picchu"},
+	{"world_num": 10, "unlock_step": 16,  "arena_id": "table_festin"},
+	{"world_num": 11, "unlock_step": 19,  "arena_id": "colisee_rome"},
+	{"world_num": 12, "unlock_step": 20,  "arena_id": "taj_mahal"},
+	{"world_num": 13, "unlock_step": 23,  "arena_id": "venise_canaux"},
+	{"world_num": 14, "unlock_step": 26,  "arena_id": "grande_muraille"},
+	{"world_num": 15, "unlock_step": 29,  "arena_id": "canyon_petra"},
+	{"world_num": 16, "unlock_step": 30,  "arena_id": "paris_eiffel"},
+	{"world_num": 17, "unlock_step": 33,  "arena_id": "temple_maya"},
+	{"world_num": 18, "unlock_step": 36,  "arena_id": "atoll_corail"},
+	{"world_num": 19, "unlock_step": 39,  "arena_id": "fjord_boreal"},
+	{"world_num": 20, "unlock_step": 40,  "arena_id": "chateau_royal"},
+	{"world_num": 21, "unlock_step": 43,  "arena_id": "sanctuaire_automne"},
+	{"world_num": 22, "unlock_step": 46,  "arena_id": "patisserie_royale"},
+	{"world_num": 23, "unlock_step": 49,  "arena_id": "cite_emeraude"},
+	{"world_num": 24, "unlock_step": 50,  "arena_id": "grotte_cristal"},
+	{"world_num": 25, "unlock_step": 53,  "arena_id": "venise_carnaval"},
+	{"world_num": 26, "unlock_step": 56,  "arena_id": "bibliotheque_magique"},
+	{"world_num": 27, "unlock_step": 59,  "arena_id": "atlantis_abysses"},
+	{"world_num": 28, "unlock_step": 60,  "arena_id": "cite_steampunk"},
+	{"world_num": 29, "unlock_step": 64,  "arena_id": "laboratoire_alchimie"},
+	{"world_num": 30, "unlock_step": 69,  "arena_id": "canyon_rubis"},
+	{"world_num": 31, "unlock_step": 70,  "arena_id": "grotte_magma"},
+	{"world_num": 32, "unlock_step": 75,  "arena_id": "neo_metropolis"},
+	{"world_num": 33, "unlock_step": 79,  "arena_id": "base_lunaire"},
+	{"world_num": 34, "unlock_step": 80,  "arena_id": "colonie_mars"},
+	{"world_num": 35, "unlock_step": 86,  "arena_id": "vaisseau_amiral"},
+	{"world_num": 36, "unlock_step": 90,  "arena_id": "olympe_soleil"},
+	{"world_num": 37, "unlock_step": 96,  "arena_id": "observatoire_celeste"},
+	{"world_num": 38, "unlock_step": 100, "arena_id": "station_supernova"},
+	{"world_num": 39, "unlock_step": 107, "arena_id": "archive_astrale"},
+	{"world_num": 40, "unlock_step": 110, "arena_id": "arene_galactique"},
+]
+
+static func get_peak_step(ranked_profile: Dictionary) -> int:
+	ensure_season_fields(ranked_profile)
+	var cur := maxi(0, int(ranked_profile.get("global_step", 0)))
+	var hi := maxi(cur, int(ranked_profile.get("highest_step", cur)))
+	ranked_profile["highest_step"] = hi
+	return hi
+
+static func get_unlocked_worlds(ranked_profile: Dictionary) -> Array[Dictionary]:
+	var peak := get_peak_step(ranked_profile)
+	var out: Array[Dictionary] = []
+	for entry: Dictionary in WORLD_PROGRESSION_ROAD:
+		if int(entry["unlock_step"]) <= peak:
+			out.append(entry)
+	if out.is_empty():
+		out.append(WORLD_PROGRESSION_ROAD[0])
+	return out
+
+static func is_arena_unlocked(ranked_profile: Dictionary, arena_id: String) -> bool:
+	var norm_id := ArenaCatalog.normalize_arena_id(arena_id)
+	var peak := get_peak_step(ranked_profile)
+	for entry: Dictionary in WORLD_PROGRESSION_ROAD:
+		if str(entry["arena_id"]) == norm_id:
+			return int(entry["unlock_step"]) <= peak
+	return norm_id == ArenaCatalog.DEFAULT_ARENA_ID
+
+static func get_current_stage_world(ranked_profile: Dictionary) -> Dictionary:
+	ensure_season_fields(ranked_profile)
+	var cur_step := maxi(0, int(ranked_profile.get("global_step", 0)))
+	var current_entry: Dictionary = WORLD_PROGRESSION_ROAD[0]
+	for entry: Dictionary in WORLD_PROGRESSION_ROAD:
+		if int(entry["unlock_step"]) <= cur_step:
+			current_entry = entry
+		else:
+			break
+	return current_entry
+
+static func get_next_locked_world(ranked_profile: Dictionary) -> Dictionary:
+	var peak := get_peak_step(ranked_profile)
+	for entry: Dictionary in WORLD_PROGRESSION_ROAD:
+		if int(entry["unlock_step"]) > peak:
+			var req_info := describe_step(int(entry["unlock_step"]))
+			var enriched := entry.duplicate(true)
+			enriched["unlock_rank_name"] = str(req_info["display_name"])
+			enriched["unlock_rank_icon"] = str(req_info["icon"])
+			return enriched
+	return {}
+
+static func resolve_charted_arena_id(ranked_profile: Dictionary, last_played_arena_id: String = "") -> String:
+	ensure_season_fields(ranked_profile)
+	var cur_step := maxi(0, int(ranked_profile.get("global_step", 0)))
+	var races_played := clampi(int(ranked_profile.get("season_races", 0)), 0, RACES_PER_SEASON)
+	var stage_entry := get_current_stage_world(ranked_profile)
+	var stage_id := str(stage_entry["arena_id"])
+	var unlocked := get_unlocked_worlds(ranked_profile)
+
+	# Beyond GOD 1 (Ascension ★1..∞): all 40 worlds conquered -> deterministic varied Pantheon tour!
+	if cur_step >= BASE_MAX_STEP and unlocked.size() >= 2:
+		var pantheon_idx := posmod(cur_step * 7 + races_played * 11 + int(ranked_profile.get("season_number", 1)) * 3, unlocked.size())
+		var cand_id := str(unlocked[pantheon_idx]["arena_id"])
+		if cand_id == last_played_arena_id:
+			cand_id = str(unlocked[(pantheon_idx + 1) % unlocked.size()]["arena_id"])
+		return cand_id
+
+	# On Race 1 of a division, Boss Race 10, or whenever only 1 world is unlocked, ALWAYS spotlight the Stage World!
+	if unlocked.size() <= 1 or races_played == 0 or races_played == RACES_PER_SEASON - 1 or last_played_arena_id != stage_id:
+		return stage_id
+
+	# On intermediate races (e.g. Race 4 or Race 7) after already playing the Stage World, revisit a conquered world for variety (never a locked world!)
+	if races_played in [3, 6, 8]:
+		var rev_idx := posmod(cur_step + races_played, unlocked.size() - 1)
+		var rev_id := str(unlocked[rev_idx]["arena_id"])
+		if rev_id != stage_id:
+			return rev_id
+	return stage_id
+
+static func get_newly_discovered_worlds(old_highest_step: int, new_highest_step: int) -> Array[Dictionary]:
+	var discovered: Array[Dictionary] = []
+	if new_highest_step <= old_highest_step:
+		return discovered
+	for entry: Dictionary in WORLD_PROGRESSION_ROAD:
+		var u_step := int(entry["unlock_step"])
+		if u_step > old_highest_step and u_step <= new_highest_step:
+			var arena := ArenaCatalog.get_arena(str(entry["arena_id"]))
+			var item := entry.duplicate(true)
+			item["name"] = str(arena.get("name", entry["arena_id"]))
+			item["badge"] = str(arena.get("badge", "🌍"))
+			discovered.append(item)
+	return discovered
+
 const LEAGUE_TIERS: Array[Dictionary] = [
 	{
 		"index": 0, "id": "bronze", "name": "Bronze", "icon": "🥉",
@@ -546,6 +683,10 @@ static func get_season_snapshot(ranked_profile: Dictionary) -> Dictionary:
 		"status_tag": status_tag,
 		"global_rank_score": compute_global_rank_score(ranked_profile),
 		"history": (ranked_profile["season_history"] as Array).duplicate(true),
+		"stage_world": get_current_stage_world(ranked_profile),
+		"next_world": get_next_locked_world(ranked_profile),
+		"unlocked_worlds_count": get_unlocked_worlds(ranked_profile).size(),
+		"total_worlds_count": WORLD_PROGRESSION_ROAD.size(),
 	}
 
 static func can_lock_promotion_early(ranked_profile: Dictionary) -> bool:
@@ -556,9 +697,12 @@ static func lock_promotion_early(ranked_profile: Dictionary, player_profile: Dic
 	if not bool(snap.get("can_lock_early", false)):
 		return {"ok": false, "reason": "Seuil non atteint ou Match de Boss requis."}
 	var old_step := int(ranked_profile["global_step"])
+	var old_highest := maxi(old_step, int(ranked_profile.get("highest_step", old_step)))
 	var old_info := describe_step(old_step)
 	var old_tier: Dictionary = old_info["tier"]
 	var new_step := old_step + 1
+	var new_highest := maxi(old_highest, new_step)
+	var new_worlds := get_newly_discovered_worlds(old_highest, new_highest)
 	var new_info := describe_step(new_step)
 	var crossed_tier := int(new_info["tier_index"]) > int(old_info["tier_index"])
 
@@ -567,7 +711,7 @@ static func lock_promotion_early(ranked_profile: Dictionary, player_profile: Dic
 	var troph_b := int(old_tier["promote_trophies"])
 
 	ranked_profile["global_step"] = new_step
-	ranked_profile["highest_step"] = maxi(int(ranked_profile.get("highest_step", 0)), new_step)
+	ranked_profile["highest_step"] = new_highest
 	ranked_profile["league_index"] = int(new_info["tier_index"])
 	ranked_profile["division"] = int(new_info["division"])
 	ranked_profile["ascension_star"] = int(new_info["ascension_star"])
@@ -590,6 +734,7 @@ static func lock_promotion_early(ranked_profile: Dictionary, player_profile: Dic
 		"coins_bonus": coins_b,
 		"xp_bonus": xp_b,
 		"trophy_bonus": troph_b,
+		"newly_unlocked_worlds": new_worlds,
 	}
 
 # ------------------------------------------------------------------------------
@@ -758,6 +903,7 @@ static func apply_race_to_season(
 ) -> Dictionary:
 	ensure_season_fields(ranked_profile)
 	var old_step: int = int(ranked_profile["global_step"])
+	var old_highest: int = maxi(old_step, int(ranked_profile.get("highest_step", old_step)))
 	var old_info := describe_step(old_step)
 	var old_tier: Dictionary = old_info["tier"]
 	var old_trophies: int = int(ranked_profile.get("trophies", 120))
@@ -892,8 +1038,9 @@ static func apply_race_to_season(
 
 		# Reset 10-race tour & clear season grudges for fresh next tour!
 		var post_info := describe_step(new_step)
+		var new_highest := maxi(old_highest, new_step)
 		ranked_profile["global_step"] = new_step
-		ranked_profile["highest_step"] = maxi(int(ranked_profile.get("highest_step", 0)), new_step)
+		ranked_profile["highest_step"] = new_highest
 		ranked_profile["league_index"] = int(post_info["tier_index"])
 		ranked_profile["division"] = int(post_info["division"])
 		ranked_profile["ascension_star"] = int(post_info["ascension_star"])
@@ -961,4 +1108,5 @@ static func apply_race_to_season(
 		"defeated_boss": defeated_boss,
 		"win_streak": int(ranked_profile["win_streak"]),
 		"legend_crowns": int(ranked_profile.get("legend_crowns", 0)),
+		"newly_unlocked_worlds": get_newly_discovered_worlds(old_highest, maxi(old_highest, new_step)),
 	}

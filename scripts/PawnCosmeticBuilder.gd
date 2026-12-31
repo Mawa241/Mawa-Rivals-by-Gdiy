@@ -502,15 +502,19 @@ static func build_extended_neck(pawn: Pawn3D, item: Dictionary, c1: Color, c2: C
 
 	for li in range(link_count):
 		var ang := float(li) * TAU / float(link_count)
-		var y := Pawn3D.BODY_CENTER_Y - 0.114 - cos(ang) * 0.128
-		var dy := (y - Pawn3D.BODY_CENTER_Y) / pawn._orb_ry()
-		var horiz_r := sqrt(maxf(0.08, 1.0 - dy * dy)) * pawn._orb_rx() + 0.015
+		var front_f := maxf(0.0, cos(ang))
+		var back_f := maxf(0.0, -cos(ang))
+		var front_dip := pow(maxf(0.0, (front_f - 0.18) / 0.82), 1.60)
+		# Rest strictly ABOVE the arms around the upper neck/shoulders, dipping onto upper front chest!
+		var y := Pawn3D.BODY_CENTER_Y + 0.118 + 0.014 * back_f - 0.296 * front_dip
+		var dy := clampf((y - Pawn3D.BODY_CENTER_Y) / pawn._orb_ry(), -0.96, 0.96)
+		var horiz_r := sqrt(maxf(0.08, 1.0 - dy * dy)) * pawn._orb_rx() + 0.016
 		var lp := Vector3(sin(ang) * horiz_r, y, cos(ang) * horiz_r)
 		var yaw_d := rad_to_deg(ang)
 		var twist := 18.0 if (li % 2 == 0) else 76.0
 		pawn._add_mesh(pawn._cosmetic_root, link_mesh, chain_m, lp, Vector3(twist, yaw_d, 16.0), Vector3.ONE, false)
 
-	var pend_y := Pawn3D.BODY_CENTER_Y - 0.252
+	var pend_y := Pawn3D.BODY_CENTER_Y - 0.186
 	var pr := Node3D.new()
 	pr.position = Vector3(0, pend_y, pawn._orb_z_at(0.0, pend_y - Pawn3D.BODY_CENTER_Y) + 0.026)
 	pr.rotation_degrees = Vector3(34, 0, 0)

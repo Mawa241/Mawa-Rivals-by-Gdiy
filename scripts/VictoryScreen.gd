@@ -380,6 +380,25 @@ func _build_ui() -> void:
 		UITheme.apply_label_style(ll, 13, l_col, true, 2)
 		lp.add_child(ll)
 
+		# Celebration Banner when a Promotion unlocks one or more new Worlds on the 40-World Road!
+		var new_worlds_unlocked: Array = ranked_res.get("newly_unlocked_worlds", [])
+		if not new_worlds_unlocked.is_empty():
+			var w_names: Array[String] = []
+			for nw_v in new_worlds_unlocked:
+				var nwd: Dictionary = nw_v
+				w_names.append("%s %s (#%d/40)" % [str(nwd.get("badge", "🌍")), str(nwd.get("name", "")), int(nwd.get("world_num", 1))])
+			var wp_new := PanelContainer.new()
+			wp_new.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+				Color(0.16, 0.28, 0.46, 0.98), UITheme.COL_BORDER_GOLD, 12, 2, 12, 6, 4
+			))
+			rv.add_child(wp_new)
+			var wl_new := Label.new()
+			wl_new.text = "🌍 NOUVEAU MONDE DÉCOUVERT : %s !" % " • ".join(w_names)
+			wl_new.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			wl_new.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			UITheme.apply_label_style(wl_new, 13, Color(1.0, 0.94, 0.44), true, 2)
+			wp_new.add_child(wl_new)
+
 		# Compact 10-race visual progress dots (live feedback after every race!)
 		var cur_snap := GameState.get_league_season_snapshot()
 		var cur_hist: Array = cur_snap.get("history", [])
@@ -568,9 +587,9 @@ func _build_ui() -> void:
 	btn_row.add_child(menu_btn)
 
 	var rematch_btn := Button.new()
-	rematch_btn.text = "REVANCHE"
-	rematch_btn.custom_minimum_size = Vector2(240, 60)
-	UITheme.style_gold_button(rematch_btn, 25, 30)
+	rematch_btn.text = "COURSE SUIVANTE ▶" if has_league_season else "REVANCHE"
+	rematch_btn.custom_minimum_size = Vector2(268, 60)
+	UITheme.style_gold_button(rematch_btn, 22 if has_league_season else 25, 30)
 	rematch_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		ReplayRecorder.discard_recording(false)

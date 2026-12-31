@@ -1880,33 +1880,82 @@ def build_glasses_angular():
     export_glb(os.path.join(OUT_ACC_DIR, "glasses_angular.glb"), [sh])
 
 
+def spike_radial_disp(dir_unit):
+    """Exact MawaBaseBody spike displacement at unit sphere direction dir_unit (for zero-clipping collar fit)."""
+    disp = Vector((0.0, 0.0, 0.0))
+    for s_dir, s_len, s_ang, _is_crown, bend_v in SPIKE_SPECS:
+        dot_val = max(-1.0, min(1.0, dir_unit.dot(s_dir)))
+        theta = math.acos(dot_val)
+        if theta < s_ang:
+            t = 1.0 - (theta / s_ang)
+            skirt = t * t * (3.0 - 2.0 * t)
+            cone = (t ** 1.18) * (1.0 - 0.14 * (t ** 4.0))
+            profile = skirt * (0.34 + 0.66 * cone)
+            curve_off = bend_v * (profile * profile * 1.45)
+            disp += s_dir * (s_len * profile) + curve_off
+    return disp
+
+
 def build_chain_gold():
-    """NECK -> Heavy Sculpted Flattened Miami Cuban Gold Curb Links + Baked Inter-Link BVH AO!"""
+    """NECK -> Heavy Sculpted Flattened Miami Cuban Gold Curb Links resting ABOVE the arms/shoulders around the neck!"""
     clear_scene()
     mat_gold = make_mat("Mat_ChainGold", "#FFC700", metallic=0.92, roughness=0.20, wire_vcol_ao=True)
 
-    parts = []
-    link_count = 32
-    for i in range(link_count):
-        ang = (float(i) / float(link_count)) * 2.0 * math.pi - math.pi * 0.5
+    def collar_ring_pos(ang):
         ca, sa = math.cos(ang), math.sin(ang)
         front_fac = max(0.0, -sa)
-        z_off = -0.150 * (front_fac ** 1.35) + 0.055 * max(0.0, sa)
-        z_world = 0.86 + z_off
+        back_fac = max(0.0, sa)
+        # Sweet-spot collar geometry:
+        # - Lateral sides rest at z_world = 0.980 (cleanly ABOVE the arm-body shoulder crease z=0.952,
+        #   and 5.3 cm BELOW eyewear temple arms z=1.033 -> zero sunglasses overlap & zero armpit pass!)
+        # - Rises gently to 0.998 at the upper nape, and drapes smoothly down to 0.742 on the front chest!
+        front_dip = front_fac ** 1.35
+        z_world = 0.980 + 0.018 * back_fac - 0.238 * front_dip
+        z_off = z_world - 0.86
         rx_s, ry_s = body_surface_radii(z_world)
-        clear_pad = 0.028 + 0.012 * max(0.0, sa)
-        rx, ry = rx_s + clear_pad, ry_s + clear_pad
-        pos = Vector((ca * rx, sa * ry, z_off))
-        ang2 = ang + 0.06
-        tang = (Vector((math.cos(ang2) * rx, math.sin(ang2) * ry, z_off)) - pos).normalized()
 
-        bpy.ops.mesh.primitive_torus_add(major_segments=18, minor_segments=10, major_radius=0.044, minor_radius=0.019, location=pos)
+        # Account for any dorsal nape spike skirt so rear links rest cleanly ON TOP of the skin
+        dz_norm = max(-0.98, min(0.98, (z_world - BODY_CENTER_Z) / BODY_RZ))
+        xy_norm = math.sqrt(max(0.02, 1.0 - dz_norm * dz_norm))
+        d_unit = Vector((ca * xy_norm, sa * xy_norm, dz_norm)).normalized()
+        sp_off = spike_radial_disp(d_unit) if back_fac > 0.05 else Vector((0.0, 0.0, 0.0))
+        sp_out = math.hypot(sp_off.x, sp_off.y) * 0.82
+
+        clear_pad = 0.025 + 0.008 * front_fac + sp_out
+        rx, ry = rx_s + clear_pad, ry_s + clear_pad
+        return Vector((ca * rx, sa * ry, z_off))
+
+    parts = []
+    link_count = 34
+    ring_pts = [collar_ring_pos((float(i) / float(link_count)) * 2.0 * math.pi - math.pi * 0.5) for i in range(link_count)]
+
+    for i in range(link_count):
+        pos = ring_pts[i]
+        p_prev = ring_pts[(i - 1) % link_count]
+        p_next = ring_pts[(i + 1) % link_count]
+        tang = (p_next - p_prev).normalized()
+        out_n = Vector((pos.x, pos.y, 0.22)).normalized()
+        binorm = tang.cross(out_n).normalized()
+        out_ortho = binorm.cross(tang).normalized()
+
+        bpy.ops.mesh.primitive_torus_add(major_segments=18, minor_segments=10, major_radius=0.042, minor_radius=0.0185, location=(0, 0, 0))
         lk = bpy.context.active_object
-        lk.scale = (1.30, 0.88, 0.72)  # Authentic flattened heavy Miami Cuban link profile!
-        yaw = math.atan2(tang.y, tang.x)
-        twist = math.radians(48.0 if (i % 2 == 0) else -48.0)
-        lk.rotation_euler = Euler((twist, 0.0, yaw), "XYZ")
-        bpy.ops.object.transform_apply(scale=True, rotation=True)
+        lk.scale = (1.28, 0.86, 0.72)  # Flattened heavy Miami Cuban link profile aligned to 3D collar tangent!
+        bpy.ops.object.transform_apply(scale=True)
+
+        # Build local frame: X along 3D chain tangent, Y outward from neck, Z binormal + alternating Cuban link twist
+        twist_ang = math.radians(38.0 if (i % 2 == 0) else -38.0)
+        ct, st = math.cos(twist_ang), math.sin(twist_ang)
+        y_ax = out_ortho * ct + binorm * st
+        z_ax = -out_ortho * st + binorm * ct
+        rot_m = Matrix((
+            (tang.x, y_ax.x, z_ax.x, pos.x),
+            (tang.y, y_ax.y, z_ax.y, pos.y),
+            (tang.z, y_ax.z, z_ax.z, pos.z),
+            (0.0,    0.0,    0.0,    1.0),
+        ))
+        lk.matrix_world = rot_m
+        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
         set_smooth(lk, True)
         lk.data.materials.append(mat_gold)
         parts.append(lk)
@@ -2413,6 +2462,10 @@ def build_base_character():
 
 def main():
     import sys
+    if "--chain-only" in sys.argv:
+        build_chain_gold()
+        print("=== MAWA RIVALS — NECK GOLD CHAIN REBUILT ABOVE SHOULDERS! ===")
+        return
     base_only = "--base-only" in sys.argv
     print("=== MAWA RIVALS — PIXAR / TOY STORY 4 GRADE BLENDER 5.2.4 LTS BUILD ===")
     build_base_character()

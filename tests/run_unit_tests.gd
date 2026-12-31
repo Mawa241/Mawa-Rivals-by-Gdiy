@@ -31,6 +31,7 @@ func _run_all() -> void:
 	_test_league_season_10_races_and_grandmaster_diplomacy()
 	_test_telemetry_client_sdk()
 	_test_rendering_core_dual_profiles_and_optimization()
+	_test_neck_chain_teleport_targeting_and_charted_world_road()
 	await _test_true_pause_freezes_timers_and_audio()
 
 	print("----------------------------------------------------------------------")
@@ -470,3 +471,91 @@ func _test_rendering_core_dual_profiles_and_optimization() -> void:
 
 	dummy_arena_root.free()
 	RenderingManager.apply_profile(GraphicsQualityManager.detect_recommended_quality(), false)
+
+func _test_neck_chain_teleport_targeting_and_charted_world_road() -> void:
+	# 1. Gold Chain 3D geometry strictly sits ABOVE the arm shoulders (world Y > 0.99 on flanks, never under armpits!)
+	var chain_ps := load("res://assets/characters/accessories/chain_gold.glb") as PackedScene
+	_assert(chain_ps != null, "chain_gold.glb PackedScene loads cleanly")
+	if chain_ps != null:
+		var chain_inst := chain_ps.instantiate()
+		var chain_mi: MeshInstance3D = null
+		for ch in chain_inst.get_children():
+			if ch is MeshInstance3D:
+				chain_mi = ch as MeshInstance3D
+				break
+		if chain_mi == null and chain_inst is MeshInstance3D:
+			chain_mi = chain_inst as MeshInstance3D
+		_assert(chain_mi != null and chain_mi.mesh != null, "chain_gold.glb contains valid 3D mesh")
+		if chain_mi != null and chain_mi.mesh != null:
+			var arr := chain_mi.mesh.surface_get_arrays(0)
+			var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var min_flank_world_y := 99.0
+			var max_flank_world_y := -99.0
+			var sum_flank_world_y := 0.0
+			var flank_count := 0
+			var min_front_world_y := 99.0
+			for v: Vector3 in verts:
+				var world_y := 0.86 + v.y # NECK socket rests at world Y = 0.86
+				if absf(v.x) > 0.34 and absf(v.z) < 0.08:
+					flank_count += 1
+					sum_flank_world_y += world_y
+					min_flank_world_y = minf(min_flank_world_y, world_y)
+					max_flank_world_y = maxf(max_flank_world_y, world_y)
+				if absf(v.x) < 0.08 and v.z > 0.34:
+					min_front_world_y = minf(min_front_world_y, world_y)
+			var avg_flank_world_y := (sum_flank_world_y / float(flank_count)) if flank_count > 0 else 0.0
+			# Arm shoulder slope sits below Y=0.90 at |x|>0.34 (crease Y=0.952); eyewear temple arms sit at Y=1.033
+			_assert(
+				flank_count > 0 and avg_flank_world_y > 0.955 and min_flank_world_y > 0.900 and max_flank_world_y < 1.032,
+				"Gold chain lateral flanks rest strictly ABOVE arm shoulders and BELOW eyewear temples (avg Y=%.3f, min Y=%.3f, max Y=%.3f)" % [avg_flank_world_y, min_flank_world_y, max_flank_world_y]
+			)
+			_assert(min_front_world_y < 0.78 and min_front_world_y > 0.68, "Gold chain drapes naturally on front upper chest below mouth (min front Y=%.3f)" % min_front_world_y)
+		chain_inst.free()
+
+	# 2. Teleportation power has target == 'tile' so clicking the bonus enters POWER_TILE targeting mode with clickable portals!
+	var tp_info := GameState.get_power_info("teleport")
+	_assert(str(tp_info.get("target", "")) == "tile", "Teleport power specifies target='tile' so interactive board destinations activate on click")
+
+	# 3. AAA Charted 40-World Progression Road & Locked League AI
+	_assert(LeagueSeasonSystem.WORLD_PROGRESSION_ROAD.size() == 40, "Charted World Road maps all 40 canonical worlds")
+	var seen_aids: Dictionary = {}
+	var prev_step := -1
+	var all_valid_road := true
+	for entry: Dictionary in LeagueSeasonSystem.WORLD_PROGRESSION_ROAD:
+		var aid := str(entry.get("arena_id", ""))
+		var u_step := int(entry.get("unlock_step", -1))
+		if not ArenaCatalog.is_valid_arena_id(aid) or seen_aids.has(aid) or u_step < prev_step:
+			all_valid_road = false
+			break
+		seen_aids[aid] = true
+		prev_step = u_step
+	_assert(all_valid_road and seen_aids.size() == 40, "All 40 worlds in WORLD_PROGRESSION_ROAD are unique, valid, and monotonically ordered")
+
+	var test_rp: Dictionary = {"global_step": 0, "highest_step": 0, "season_races": 0, "season_points": 0}
+	var test_pp: Dictionary = {"xp": 200, "mawa_coins": 300}
+	LeagueSeasonSystem.ensure_season_fields(test_rp)
+	_assert(LeagueSeasonSystem.get_unlocked_worlds(test_rp).size() == 1 and LeagueSeasonSystem.resolve_charted_arena_id(test_rp) == "ciel_eternel", "Starter Bronze 10 player begins strictly in World #1 (ciel_eternel)")
+	var nxt_w := LeagueSeasonSystem.get_next_locked_world(test_rp)
+	_assert(str(nxt_w.get("arena_id", "")) == "sanctuaire_sakura" and int(nxt_w.get("unlock_step", -1)) == 1, "Next locked world at Bronze 10 is Sanctuaire Sakura (unlocked at Bronze 9)")
+
+	# Winning a 10-race Bronze 10 tour promotes to Bronze 9 (step 1) and unlocks World #2 (Sanctuaire Sakura)!
+	var promo_res: Dictionary = {}
+	for _r in range(10):
+		promo_res = LeagueSeasonSystem.apply_race_to_season(test_rp, test_pp, 2, 4) # 10 * 6 = 60 pts -> Super-Saut +2 (step 2: unlocks Sakura & Jungle Royale!)
+	var newly_disc: Array = promo_res.get("newly_unlocked_worlds", [])
+	_assert(newly_disc.size() == 2 and str((newly_disc[0] as Dictionary).get("arena_id", "")) == "sanctuaire_sakura", "Promotion automatically unlocks new worlds along the charted path (%d worlds discovered)" % newly_disc.size())
+	_assert(LeagueSeasonSystem.resolve_charted_arena_id(test_rp) == "jungle_royale", "Advancing to step 2 automatically moves the player's charted stage arena to World #3 (jungle_royale)")
+
+	# Manual AI difficulty & manual arena override are strictly locked on the charted League path
+	var saved_mode := GameState.game_mode
+	var saved_rp := GameState.ranked_profile.duplicate(true)
+	GameState.game_mode = "ranked"
+	GameState.ranked_profile["global_step"] = 0
+	GameState.ranked_profile["highest_step"] = 0
+	GameState.set_bot_difficulty("detente")
+	_assert(GameState.bot_difficulty == "auto_league", "Manual AI difficulty selection is locked strictly to 'auto_league'")
+	GameState.set_selected_arena("arene_galactique")
+	var resolved_a := GameState.resolve_active_arena()
+	_assert(str(resolved_a.get("id", "")) == "ciel_eternel", "Manual locked arena override is rejected in favor of the player's charted stage world")
+	GameState.ranked_profile = saved_rp
+	GameState.game_mode = saved_mode

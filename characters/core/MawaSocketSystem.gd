@@ -35,7 +35,7 @@ func setup(skeleton: Skeleton3D) -> void:
 	_register_socket(MawaAccessoryData.SocketSlot.EARS, "Body", Vector3(0.0, 1.01, 0.0), Basis.IDENTITY)
 	_register_socket(MawaAccessoryData.SocketSlot.EYES, "Bone_Glasses", Vector3(0.0, 1.022, 0.490), Basis.IDENTITY)
 	_register_socket(MawaAccessoryData.SocketSlot.NECK, "Body", Vector3(0.0, 0.86, 0.0), Basis.IDENTITY)
-	_register_socket(MawaAccessoryData.SocketSlot.NECK_PENDANT, "Chain_Pendant_0", Vector3(0.0, 0.72, 0.455), Basis.IDENTITY)
+	_register_socket(MawaAccessoryData.SocketSlot.NECK_PENDANT, "Chain_Pendant_0", Vector3(0.0, 0.738, 0.456), Basis.IDENTITY)
 	_register_socket(MawaAccessoryData.SocketSlot.BACK, "Body", Vector3(0.0, 0.84, 0.0), Basis.IDENTITY)
 
 	# Dual Symmetric WRISTS aligned strictly along Forearm_L / Forearm_R cylinder axis!

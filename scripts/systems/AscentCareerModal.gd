@@ -344,6 +344,68 @@ func _rebuild_content() -> void:
 	UITheme.apply_label_style(r1, 12, Color(1.0, 0.86, 0.90), true, 1)
 	rv.add_child(r1)
 
+	# --- 2B. CHARTED 40-WORLD DISCOVERY ROADMAP (PARCOURS DES MONDES DÉCOUVERTS) ---
+	var unl_cnt := int(snap.get("unlocked_worlds_count", 1))
+	var tot_cnt := int(snap.get("total_worlds_count", 40))
+	var stage_w: Dictionary = snap.get("stage_world", {})
+	var cur_stage_aid := str(stage_w.get("arena_id", "ciel_eternel"))
+	var peak_s := int(snap.get("highest_step", 0))
+
+	var world_hdr := Label.new()
+	world_hdr.text = "🌍  PARCOURS DES MONDES DÉCOUVERTS (%d / %d DÉBLOQUÉS — GAGNE EN LIGUE POUR EXPLORER LA SUITE)" % [unl_cnt, tot_cnt]
+	UITheme.apply_label_style(world_hdr, 14, Color(0.46, 0.94, 1.0), true, 2)
+	_content_box.add_child(world_hdr)
+
+	var world_grid := GridContainer.new()
+	world_grid.columns = 4
+	world_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	world_grid.add_theme_constant_override("h_separation", 8)
+	world_grid.add_theme_constant_override("v_separation", 8)
+	_content_box.add_child(world_grid)
+
+	for w_entry: Dictionary in LeagueSeasonSystem.WORLD_PROGRESSION_ROAD:
+		var w_num := int(w_entry["world_num"])
+		var u_step := int(w_entry["unlock_step"])
+		var aid := str(w_entry["arena_id"])
+		var a_info := ArenaCatalog.get_arena(aid)
+		var unlocked := (u_step <= peak_s)
+		var is_active_stage := (aid == cur_stage_aid)
+		var step_desc := LeagueSeasonSystem.describe_step(u_step)
+
+		var wp := PanelContainer.new()
+		wp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var wbg := Color(0.20, 0.14, 0.48, 0.98) if is_active_stage else (Color(0.10, 0.22, 0.20, 0.88) if unlocked else Color(0.07, 0.05, 0.18, 0.78))
+		var wbd := UITheme.COL_BORDER_GOLD if is_active_stage else (Color(0.32, 0.86, 0.62, 0.72) if unlocked else Color(0.28, 0.26, 0.46, 0.55))
+		wp.add_theme_stylebox_override("panel", UITheme.make_panel_style(wbg, wbd, 10, 2 if is_active_stage else 1, 8, 6, 2))
+		world_grid.add_child(wp)
+
+		var wv := VBoxContainer.new()
+		wv.add_theme_constant_override("separation", 2)
+		wp.add_child(wv)
+
+		var wt := Label.new()
+		wt.clip_text = true
+		if unlocked:
+			wt.text = "#%d %s %s" % [w_num, str(a_info["badge"]), str(a_info["short_name"])]
+			UITheme.apply_label_style(wt, 12, UITheme.COL_BORDER_GOLD if is_active_stage else Color.WHITE, true, 1)
+		else:
+			wt.text = "🔒 Monde #%d — ???" % w_num
+			UITheme.apply_label_style(wt, 12, Color(0.62, 0.64, 0.80), true, 1)
+		wv.add_child(wt)
+
+		var ws := Label.new()
+		ws.clip_text = true
+		if is_active_stage:
+			ws.text = "📍 ÉTAPE ACTUELLE"
+			UITheme.apply_label_style(ws, 10, Color(1.0, 0.90, 0.36), true, 1)
+		elif unlocked:
+			ws.text = "✓ Découvert (%s)" % str(step_desc["display_name"])
+			UITheme.apply_label_style(ws, 10, Color(0.52, 0.96, 0.70), false, 1)
+		else:
+			ws.text = "Atteindre %s %s" % [str(step_desc["icon"]), str(step_desc["display_name"])]
+			UITheme.apply_label_style(ws, 10, Color(0.72, 0.76, 0.92), false, 1)
+		wv.add_child(ws)
+
 	# --- 3. FULL INFINITE LADDER ROADMAP ---
 	var road_hdr := Label.new()
 	road_hdr.text = "📈  ÉCHELLE DES LIGUES (12 PALIERS × 10 DIVISIONS + ASCENSION PROCÉDURALE ★∞)"

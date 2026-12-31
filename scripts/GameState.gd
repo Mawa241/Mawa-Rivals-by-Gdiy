@@ -356,7 +356,7 @@ const POWERS: Dictionary = {
 		"short_name": "Téléport",
 		"desc": "Téléporte-toi librement jusqu'à 3 cases max (gauche, droite, haut ou bas), même par-dessus les murs !",
 		"icon": "res://assets/ui/icon_teleport.png",
-		"target": "teleport",
+		"target": "tile",
 		"color": Color(0.26, 0.96, 0.86),
 	},
 	"swap": {
@@ -2222,14 +2222,14 @@ func _load_profiles() -> void:
 			sdata["fx_quality"] = GraphicsQualityManager.normalize_quality(fxq)
 		else:
 			sdata["fx_quality"] = GraphicsQualityManager.detect_recommended_quality()
-		var bdiff := str(sraw.get("bot_difficulty", "stratege"))
-		if BOT_DIFFICULTIES.has(bdiff):
-			sdata["bot_difficulty"] = bdiff
+		sdata["bot_difficulty"] = "auto_league"
 	else:
 		# First launch: auto-select optimal quality for this device's GPU & CPU!
 		sdata["fx_quality"] = GraphicsQualityManager.detect_recommended_quality()
+		sdata["bot_difficulty"] = "auto_league"
 	app_settings = sdata
-	bot_difficulty = str(app_settings.get("bot_difficulty", "stratege"))
+	# Strictly lock progression AI to the player's charted League Road (zero manual league/difficulty bypass!)
+	bot_difficulty = "auto_league"
 	if get_viewport() != null:
 		GraphicsQualityManager.apply_to_viewport(get_viewport(), str(app_settings.get("fx_quality", GraphicsQualityManager.PROFILE_HIGH_QUALITY)))
 	_sync_audio_from_settings()
@@ -2282,12 +2282,10 @@ func save_app_settings() -> void:
 	settings_changed.emit()
 
 func get_bot_difficulty_profile() -> Dictionary:
-	if bot_difficulty == "auto_league":
-		return LeagueSeasonSystem.roll_match_table_profile(ranked_profile, "auto_league")
-	return BOT_DIFFICULTIES.get(bot_difficulty, BOT_DIFFICULTIES["auto_league"])
+	return LeagueSeasonSystem.roll_match_table_profile(ranked_profile, "auto_league")
 
 func roll_match_table_profile() -> Dictionary:
-	return LeagueSeasonSystem.roll_match_table_profile(ranked_profile, bot_difficulty)
+	return LeagueSeasonSystem.roll_match_table_profile(ranked_profile, "auto_league")
 
 func get_league_season_snapshot() -> Dictionary:
 	return LeagueSeasonSystem.get_season_snapshot(ranked_profile)
@@ -2300,6 +2298,14 @@ func lock_promotion_early() -> Dictionary:
 			"Montée sécurisée en avance ! +%d Coins & +%d XP !" % [int(res.get("coins_bonus", 0)), int(res.get("xp_bonus", 0))],
 			"open_play"
 		)
+		var new_w: Array = res.get("newly_unlocked_worlds", [])
+		for w_v in new_w:
+			var wd: Dictionary = w_v
+			push_notification(
+				"🌍 NOUVEAU MONDE DÉCOUVERT : %s %s !" % [str(wd.get("badge", "🌍")), str(wd.get("name", ""))],
+				"Monde #%d/40 débloqué sur ton parcours de Ligue !" % int(wd.get("world_num", 1)),
+				"open_play"
+			)
 		save_ranked_profile()
 		save_player_profile()
 		profile_loaded.emit()
@@ -2312,11 +2318,11 @@ func update_player_match_habits(metrics: Dictionary) -> void:
 func record_season_grudge(bot_char_id: String, delta: float) -> void:
 	LeagueSeasonSystem.record_season_grudge(ranked_profile, bot_char_id, delta)
 
-func set_bot_difficulty(diff_id: String) -> void:
-	if BOT_DIFFICULTIES.has(diff_id):
-		bot_difficulty = diff_id
-		app_settings["bot_difficulty"] = diff_id
-		save_app_settings()
+func set_bot_difficulty(_diff_id: String) -> void:
+	# Strictly governed by the charted League progression ladder
+	bot_difficulty = "auto_league"
+	app_settings["bot_difficulty"] = "auto_league"
+	save_app_settings()
 
 func is_colorblind_enabled() -> bool:
 	return bool(app_settings.get("colorblind_mode", false))
@@ -3183,6 +3189,14 @@ func record_ranked_result(
 			"Tu as écrasé ton Rival Némésis sur la tournée ! +200 Coins, +150 XP & +3 pts bonus !",
 			"open_play"
 		)
+	var new_worlds_arr: Array = res.get("newly_unlocked_worlds", [])
+	for nw_v in new_worlds_arr:
+		var nwd: Dictionary = nw_v
+		push_notification(
+			"🌍 NOUVEAU MONDE DÉCOUVERT : %s %s !" % [str(nwd.get("badge", "🌍")), str(nwd.get("name", ""))],
+			"Monde #%d/40 débloqué grâce à ta progression en %s !" % [int(nwd.get("world_num", 1)), ndisp],
+			"open_play"
+		)
 	if outcome in ["promoted", "super_promoted", "blitz_promoted", "crown_defended"]:
 		TelemetryClient.track_event("league_promoted", "progression", {
 			"outcome": outcome,
@@ -3499,29 +3513,43 @@ func get_power_info(power_id: String) -> Dictionary:
 func get_random_power_id() -> String:
 	return POWER_KEYS[randi() % POWER_KEYS.size()]
 
+func get_current_charted_arena_id() -> String:
+	var stage_w := LeagueSeasonSystem.get_current_stage_world(ranked_profile)
+	return str(stage_w.get("arena_id", ArenaCatalog.DEFAULT_ARENA_ID))
+
+func get_current_charted_arena() -> Dictionary:
+	return ArenaCatalog.get_arena(get_current_charted_arena_id())
+
 func set_selected_arena(arena_id: String) -> void:
-	if arena_id == ArenaCatalog.RANDOM_ID or ArenaCatalog.is_valid_arena_id(arena_id):
+	# Manual arena picking is disabled on the AAA charted path; only authoritative online room sync or unlocked stage arenas apply
+	if game_mode == "salon" and ArenaCatalog.is_valid_arena_id(arena_id):
 		selected_arena_id = arena_id
-		if arena_id != ArenaCatalog.RANDOM_ID:
-			active_arena_id = arena_id
+		active_arena_id = arena_id
+		return
+	var charted_id := get_current_charted_arena_id()
+	selected_arena_id = charted_id
+	active_arena_id = charted_id
 
 func resolve_active_arena() -> Dictionary:
-	var arena: Dictionary
-	if selected_arena_id == ArenaCatalog.RANDOM_ID or not ArenaCatalog.is_valid_arena_id(selected_arena_id):
-		arena = ArenaCatalog.pick_random_arena(active_arena_id)
-	else:
-		arena = ArenaCatalog.get_arena(selected_arena_id)
-	active_arena_id = str(arena["id"])
-	return arena
+	if tutorial_match_active:
+		active_arena_id = ArenaCatalog.DEFAULT_ARENA_ID
+		selected_arena_id = active_arena_id
+		return ArenaCatalog.get_arena(active_arena_id)
+	# In an online friend salon, honor the host's charted room arena so all peers play on the exact same board!
+	if game_mode == "salon" and ArenaCatalog.is_valid_arena_id(selected_arena_id) and selected_arena_id != ArenaCatalog.RANDOM_ID:
+		active_arena_id = selected_arena_id
+		return ArenaCatalog.get_arena(active_arena_id)
+	var charted_id := LeagueSeasonSystem.resolve_charted_arena_id(ranked_profile, active_arena_id)
+	selected_arena_id = charted_id
+	active_arena_id = charted_id
+	return ArenaCatalog.get_arena(active_arena_id)
 
 func get_active_arena() -> Dictionary:
 	if not ArenaCatalog.is_valid_arena_id(active_arena_id):
-		active_arena_id = ArenaCatalog.DEFAULT_ARENA_ID
+		active_arena_id = get_current_charted_arena_id()
 	return ArenaCatalog.get_arena(active_arena_id)
 
 func get_selected_arena_label() -> String:
-	if selected_arena_id == ArenaCatalog.RANDOM_ID:
-		return "🎲 Aléatoire"
-	var a := ArenaCatalog.get_arena(selected_arena_id)
+	var a := get_current_charted_arena()
 	return "%s %s" % [str(a["badge"]), str(a["name"])]
 

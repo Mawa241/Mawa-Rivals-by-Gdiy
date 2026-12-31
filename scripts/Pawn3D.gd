@@ -2246,15 +2246,19 @@ func _build_neck_slot(neck_id: String, gold_mat: Material, ruby_mat: Material, s
 		var link_count := 54
 		for li in range(link_count):
 			var ang := float(li) * TAU / float(link_count)
-			var y := BODY_CENTER_Y - 0.114 - cos(ang) * 0.128
-			var dy := (y - BODY_CENTER_Y) / _orb_ry()
-			var horiz_r := sqrt(maxf(0.08, 1.0 - dy * dy)) * _orb_rx() + 0.014
+			var front_f := maxf(0.0, cos(ang))
+			var back_f := maxf(0.0, -cos(ang))
+			var front_dip := pow(maxf(0.0, (front_f - 0.18) / 0.82), 1.60)
+			# Rest strictly ABOVE the shoulders/arms on sides & nape, dipping cleanly onto upper chest in front!
+			var y := BODY_CENTER_Y + 0.118 + 0.014 * back_f - 0.296 * front_dip
+			var dy := clampf((y - BODY_CENTER_Y) / _orb_ry(), -0.96, 0.96)
+			var horiz_r := sqrt(maxf(0.08, 1.0 - dy * dy)) * _orb_rx() + 0.015
 			var lp := Vector3(sin(ang) * horiz_r, y, cos(ang) * horiz_r)
 			var yaw_d := rad_to_deg(ang)
 			var twist := 18.0 if (li % 2 == 0) else 76.0
 			_add_mesh(_cosmetic_root, link_mesh, gold_mat, lp, Vector3(twist, yaw_d, 16.0), Vector3(1.26, 0.96, 1.08), false)
 
-		var pend_y := BODY_CENTER_Y - 0.252
+		var pend_y := BODY_CENTER_Y - 0.186
 		var pend_root := Node3D.new()
 		pend_root.position = Vector3(0, pend_y, _orb_z_at(0.0, pend_y - BODY_CENTER_Y) + 0.024)
 		pend_root.rotation_degrees = Vector3(34, 0, 0)

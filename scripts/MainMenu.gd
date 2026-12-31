@@ -54,7 +54,7 @@ var _salon_code_lbl: Label
 var _salon_player_btns: Dictionary = {}
 var _salon_wall_btns: Dictionary = {}
 var _salon_time_btns: Dictionary = {}
-var _salon_arena_btns: Dictionary = {}
+var _salon_charted_arena_lbl: Label
 var _salon_powers_btn: Button
 var _salon_role_btn: Button
 var _salon_pion_cards: Array[Button] = []
@@ -130,19 +130,17 @@ var _rules_mystery_panel: Control
 var _play_mode_modal: Control
 var _play_mode_league_lbl: Label
 var _play_mode_pc_lbl: Label
-var _play_mode_diff_lbl: Label
 var _play_mode_living_lbl: Label
 var _play_mode_player_btns: Dictionary = {}
 var _play_mode_team_btn: Button
 var _play_mode_camp_btn: Button
-var _play_mode_diff_btns: Dictionary = {}
-var _play_mode_arena_btns: Dictionary = {}
 var _play_mode_living_btn: Button
 var _play_mode_tut_btn: Button
 var _play_mode_salon_btn: Button
 var _play_mode_cancel_btn: Button
 var _play_mode_arena_thumb: TextureRect
 var _play_mode_arena_desc: Label
+var _play_mode_next_world_lbl: Label
 var _play_mode_local_btn: Button
 var _play_mode_ranked_btn: Button
 var _play_mode_bots_btn: Button
@@ -287,7 +285,7 @@ func _build_ui() -> void:
 			_show_toast(msg)
 	)
 	_ascent_career_modal.play_requested.connect(func():
-		_open_play_mode_modal()
+		_launch_charted_league_course()
 	)
 	add_child(_ascent_career_modal)
 
@@ -354,14 +352,39 @@ func _build_ui() -> void:
 	_build_qr_file_dialog()
 	_build_toast()
 
+func _launch_charted_league_course() -> void:
+	if _play_mode_modal != null:
+		_play_mode_modal.visible = false
+	if OnlineMultiplayer != null:
+		OnlineMultiplayer.leave_room("", false)
+	GameState.tutorial_match_active = false
+	GameState.bot_difficulty = "auto_league"
+	GameState.powers_enabled = true
+	GameState.salon_walls_override = 0
+	var snap := GameState.get_league_season_snapshot()
+	var next_race := mini(10, int(snap.get("races_played", 0)) + 1)
+	var lg_disp := str(snap.get("display_name", "Bronze 10")).to_upper()
+	if GameState.team_mode_2v2:
+		GameState.game_mode = "local"
+		GameState.player_count = 4
+		GameState.clear_ranked_overrides()
+		GameState.slot_configs[0]["is_bot"] = false
+		GameState.sync_profile_to_slot0()
+		GameState.ensure_unique_slot_characters()
+		var t_lbl := "2v2 MÊME CAMP" if GameState.team_mode == "2v2_camp" else "2v2 CROISÉ"
+		_start_loading_to_arena("%s • %s (COURSE %d/10)" % [lg_disp, t_lbl, next_race])
+	else:
+		GameState.prepare_ranked_match(clampi(GameState.player_count, 2, 4))
+		_start_loading_to_arena("%s • COURSE %d/10" % [lg_disp, next_race])
+
 func _launch_ranked_mode_direct() -> void:
+	GameState.bot_difficulty = "auto_league"
 	if SupabaseClient != null and SupabaseClient.is_configured():
-		var mm_res := await OnlineMultiplayer.start_ranked_matchmaking(4)
+		var mm_res := await OnlineMultiplayer.start_ranked_matchmaking(clampi(GameState.player_count, 2, 4))
 		if not bool(mm_res.get("ok", false)):
 			_show_toast("⚠ " + str(mm_res.get("error", "Erreur matchmaking.")))
 	else:
-		GameState.prepare_ranked_match(4)
-		_start_loading_to_arena("TOURNOI CLASSÉ • 4 JOUEURS")
+		_launch_charted_league_course()
 
 func _launch_special_event_match(ev_cfg: Dictionary) -> void:
 	if OnlineMultiplayer != null and OnlineMultiplayer.is_in_room:
@@ -371,10 +394,10 @@ func _launch_special_event_match(ev_cfg: Dictionary) -> void:
 	GameState.player_count = int(ev_cfg.get("player_count", 4))
 	var tm: String = str(ev_cfg.get("team_mode", "ffa"))
 	GameState.set_team_mode(tm)
-	GameState.selected_arena_id = str(ev_cfg.get("arena_id", "random"))
+	GameState.selected_arena_id = GameState.get_current_charted_arena_id()
 	GameState.salon_turn_duration = float(ev_cfg.get("turn_time", 12))
 	GameState.salon_walls_override = int(ev_cfg.get("walls", 5))
-	GameState.bot_difficulty = str(ev_cfg.get("difficulty", "stratege"))
+	GameState.bot_difficulty = "auto_league"
 	GameState.powers_enabled = true
 	GameState.arena_modifiers_enabled = true
 	GameState.sync_profile_to_slot0()
@@ -1765,59 +1788,26 @@ func _build_create_salon_view() -> Control:
 	)
 	role_row.add_child(_salon_role_btn)
 
-	# --- ARENA SELECTOR (Aléatoire + 6 named arenas in a clean 3x2 grid) ---
-	var arena_hdr_row := HBoxContainer.new()
-	arena_hdr_row.add_theme_constant_override("separation", 8)
-	pmv.add_child(arena_hdr_row)
+	# --- CHARTED STAGE ARENA CARD (Assigned automatically by Host's League Progression!) ---
+	var arena_card := PanelContainer.new()
+	arena_card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		Color(0.10, 0.05, 0.28, 0.94), UITheme.COL_BORDER_GOLD, 16, 2, 14, 10, 8
+	))
+	pmv.add_child(arena_card)
 
-	var arena_lbl := Label.new()
-	arena_lbl.text = "Arène de combat (%d mondes)" % ArenaCatalog.get_all_arenas().size()
-	arena_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UITheme.apply_label_style(arena_lbl, 14, Color(1.0, 0.90, 0.36), true, 3)
-	arena_hdr_row.add_child(arena_lbl)
+	var arena_cv := VBoxContainer.new()
+	arena_cv.add_theme_constant_override("separation", 4)
+	arena_card.add_child(arena_cv)
 
-	_salon_arena_btns.clear()
-	var rand_arena_btn := Button.new()
-	rand_arena_btn.text = "🎲 Auto (40)"
-	rand_arena_btn.custom_minimum_size = Vector2(150, 44)
-	rand_arena_btn.pressed.connect(func():
-		AudioManager.play_sfx("click")
-		GameState.set_selected_arena(ArenaCatalog.RANDOM_ID)
-		_refresh_create_salon()
-		_refresh_waiting_lobby()
-	)
-	arena_hdr_row.add_child(rand_arena_btn)
-	_salon_arena_btns[ArenaCatalog.RANDOM_ID] = rand_arena_btn
+	var arena_hdr_lbl := Label.new()
+	arena_hdr_lbl.text = "🌍 ARÈNE DU SALON (PARCOURS DE LIGUE DE L'HÔTE)"
+	UITheme.apply_label_style(arena_hdr_lbl, 13, Color(1.0, 0.90, 0.36), true, 2)
+	arena_cv.add_child(arena_hdr_lbl)
 
-	var arena_scroll := ScrollContainer.new()
-	arena_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	arena_scroll.custom_minimum_size = Vector2(0, 158)
-	arena_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	pmv.add_child(arena_scroll)
-
-	var arena_grid := GridContainer.new()
-	arena_grid.columns = 5
-	arena_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	arena_grid.add_theme_constant_override("h_separation", 6)
-	arena_grid.add_theme_constant_override("v_separation", 6)
-	arena_scroll.add_child(arena_grid)
-
-	for arena in ArenaCatalog.get_all_arenas():
-		var aid: String = str(arena["id"])
-		var ab := Button.new()
-		ab.text = "%s %s" % [str(arena["badge"]), str(arena["short_name"])]
-		ab.tooltip_text = "%s — %s" % [str(arena["name"]), str(arena["tagline"])]
-		ab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		ab.custom_minimum_size = Vector2(0, 42)
-		ab.clip_text = true
-		ab.pressed.connect(func():
-			AudioManager.play_sfx("click")
-			GameState.set_selected_arena(aid)
-			_refresh_create_salon()
-			_refresh_waiting_lobby()
-		)
-		arena_grid.add_child(ab)
-		_salon_arena_btns[aid] = ab
+	_salon_charted_arena_lbl = Label.new()
+	_salon_charted_arena_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UITheme.apply_label_style(_salon_charted_arena_lbl, 13, Color(0.92, 0.95, 1.0), false, 1)
+	arena_cv.add_child(_salon_charted_arena_lbl)
 
 	# Bottom actions row -> Enters WAITING_LOBBY!
 	var bot_row := HBoxContainer.new()
@@ -1853,9 +1843,11 @@ func _on_create_salon_pressed() -> void:
 	GameState.sync_profile_to_slot0()
 	_lobby_return_view = ScreenView.CREATE_SALON
 
+	var host_charted_aid := GameState.get_current_charted_arena_id()
+	GameState.selected_arena_id = host_charted_aid
 	var settings_dict := {
 		"player_count": GameState.player_count,
-		"arena_id": GameState.selected_arena_id,
+		"arena_id": host_charted_aid,
 		"walls_override": GameState.salon_walls_override,
 		"turn_duration": GameState.salon_turn_duration,
 		"team_mode": GameState.team_mode if GameState.player_count >= 4 else "ffa",
@@ -2022,24 +2014,15 @@ func _refresh_create_salon() -> void:
 			UITheme.style_green_button(_salon_role_btn, 15, 16)
 		_compact_btn_padding(_salon_role_btn, 12, 4)
 
-	for aid in _salon_arena_btns:
-		var ab: Button = _salon_arena_btns[aid]
-		var is_sel: bool = (str(aid) == GameState.selected_arena_id)
-		if str(aid) == ArenaCatalog.RANDOM_ID:
-			if is_sel:
-				UITheme.style_gold_button(ab, 14, 14)
-			else:
-				UITheme.style_button(ab, Color(0.18, 0.11, 0.42), Color(0.55, 0.44, 0.88), 14, 14)
-			_compact_btn_padding(ab, 10, 4)
-		else:
-			var a := ArenaCatalog.get_arena(str(aid))
-			var col: Color = a["ui_color"]
-			var acc: Color = a["ui_accent"]
-			if is_sel:
-				UITheme.style_button(ab, col, acc, 12, 13, true, false)
-			else:
-				UITheme.style_button(ab, Color(0.16, 0.10, 0.38), Color(col.r, col.g, col.b, 0.65), 12, 13, false, false)
-			_compact_btn_padding(ab, 8, 4)
+	if _salon_charted_arena_lbl != null:
+		var snap_s := GameState.get_league_season_snapshot()
+		var sw: Dictionary = snap_s.get("stage_world", {})
+		var ca := GameState.get_current_charted_arena()
+		var w_num := int(sw.get("world_num", 1))
+		var unl_c := int(snap_s.get("unlocked_worlds_count", 1))
+		_salon_charted_arena_lbl.text = "Monde #%d/40 : %s %s  •  %d/40 mondes découverts (gagne en Ligue pour débloquer la suite !)" % [
+			w_num, str(ca["badge"]), str(ca["name"]), unl_c
+		]
 
 	var sel_char := int(GameState.player_profile.get("avatar_index", 0))
 	for i in range(_salon_pion_cards.size()):
@@ -2260,10 +2243,12 @@ func _quick_create_assisted_salon(return_view: ScreenView = ScreenView.HOME) -> 
 	if _play_mode_modal != null:
 		_play_mode_modal.visible = false
 	_show_toast("⏳ Création rapide de ton salon en ligne...")
+	var charted_aid := GameState.get_current_charted_arena_id()
+	GameState.selected_arena_id = charted_aid
 	var res := await OnlineMultiplayer.quick_create_online_salon({
 		"player_count": clampi(GameState.player_count, 2, 4),
 		"team_mode": GameState.team_mode,
-		"arena_id": GameState.selected_arena_id,
+		"arena_id": charted_aid,
 		"walls_override": GameState.salon_walls_override,
 		"turn_duration": GameState.salon_turn_duration,
 		"powers_enabled": GameState.powers_enabled,
@@ -3786,17 +3771,84 @@ func _build_play_mode_modal() -> void:
 	mv.add_theme_constant_override("separation", 7)
 	card.add_child(mv)
 
-	mv.add_child(UITheme.make_banner_header("CHOISIS", "TON ARÈNE & MODE", 23))
+	mv.add_child(UITheme.make_banner_header("PARCOURS DE LIGUE", "PROCHAINE COURSE", 23))
 
-	# Player count selector (2, 3, or 4 players)
+	# Live League Crest & 10-Race Tour Status Banner (read-only AAA progression tracker!)
+	var lg_banner := PanelContainer.new()
+	lg_banner.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		Color(0.18, 0.10, 0.44, 0.96), UITheme.COL_BORDER_GOLD, 16, 2, 14, 8, 8
+	))
+	mv.add_child(lg_banner)
+
+	var lg_row := HBoxContainer.new()
+	lg_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	lg_row.add_theme_constant_override("separation", 12)
+	lg_banner.add_child(lg_row)
+
+	_play_mode_league_lbl = Label.new()
+	_play_mode_league_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_play_mode_league_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	UITheme.apply_label_style(_play_mode_league_lbl, 15, Color(1.0, 0.92, 0.46), true, 2)
+	lg_row.add_child(_play_mode_league_lbl)
+
+	var ascent_btn := Button.new()
+	ascent_btn.text = "🗺️ ROUTE DES 40 MONDES"
+	ascent_btn.custom_minimum_size = Vector2(214, 36)
+	UITheme.style_gold_button(ascent_btn, 12, 14)
+	ascent_btn.pressed.connect(func():
+		AudioManager.play_sfx("click")
+		_play_mode_modal.visible = false
+		if _ascent_career_modal != null:
+			_ascent_career_modal.open_modal()
+	)
+	lg_row.add_child(ascent_btn)
+
+	# --- CHARTED STAGE WORLD CARD (ZERO MANUAL ARENA OR LEAGUE PICKER!) ---
+	var arena_panel := PanelContainer.new()
+	arena_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+		Color(0.09, 0.04, 0.24, 0.94), Color(0.48, 0.36, 0.88, 0.88), 18, 2, 14, 12, 10
+	))
+	mv.add_child(arena_panel)
+
+	var a_top := HBoxContainer.new()
+	a_top.add_theme_constant_override("separation", 14)
+	arena_panel.add_child(a_top)
+
+	_play_mode_arena_thumb = TextureRect.new()
+	_play_mode_arena_thumb.custom_minimum_size = Vector2(164, 92)
+	_play_mode_arena_thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_play_mode_arena_thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	a_top.add_child(_play_mode_arena_thumb)
+
+	var a_info_v := VBoxContainer.new()
+	a_info_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	a_info_v.alignment = BoxContainer.ALIGNMENT_CENTER
+	a_info_v.add_theme_constant_override("separation", 5)
+	a_top.add_child(a_info_v)
+
+	_play_mode_arena_desc = Label.new()
+	_play_mode_arena_desc.text = "ÉTAPE ACTUELLE • MONDE #1/40 : CIEL ÉTERNEL"
+	_play_mode_arena_desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_play_mode_arena_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UITheme.apply_label_style(_play_mode_arena_desc, 14, Color(0.96, 0.96, 1.0), true, 2)
+	a_info_v.add_child(_play_mode_arena_desc)
+
+	_play_mode_next_world_lbl = Label.new()
+	_play_mode_next_world_lbl.text = "🔒 Prochain monde à découvrir : Sanctuaire Sakura"
+	_play_mode_next_world_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_play_mode_next_world_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UITheme.apply_label_style(_play_mode_next_world_lbl, 13, Color(0.48, 0.94, 1.0), true, 1)
+	a_info_v.add_child(_play_mode_next_world_lbl)
+
+	# Format & Arena Mechanics row (keeps match format & tutorial accessible without bypassing League or Arena!)
 	var pc_strip := HBoxContainer.new()
 	pc_strip.alignment = BoxContainer.ALIGNMENT_CENTER
 	pc_strip.add_theme_constant_override("separation", 8)
 	mv.add_child(pc_strip)
 
 	_play_mode_pc_lbl = Label.new()
-	_play_mode_pc_lbl.text = "JOUEURS :"
-	UITheme.apply_label_style(_play_mode_pc_lbl, 14, Color(0.90, 0.92, 1.0), true, 3)
+	_play_mode_pc_lbl.text = "FORMAT :"
+	UITheme.apply_label_style(_play_mode_pc_lbl, 13, Color(0.90, 0.92, 1.0), true, 2)
 	pc_strip.add_child(_play_mode_pc_lbl)
 
 	_play_mode_player_btns.clear()
@@ -3804,7 +3856,7 @@ func _build_play_mode_modal() -> void:
 		var pc_val: int = int(pc)
 		var pcb := Button.new()
 		pcb.text = "%dJ" % pc_val
-		pcb.custom_minimum_size = Vector2(96, 36)
+		pcb.custom_minimum_size = Vector2(72, 34)
 		pcb.pressed.connect(func():
 			AudioManager.play_sfx("click")
 			GameState.player_count = pc_val
@@ -3816,7 +3868,7 @@ func _build_play_mode_modal() -> void:
 
 	_play_mode_team_btn = Button.new()
 	_play_mode_team_btn.text = "🤝 2v2 Croisé"
-	_play_mode_team_btn.custom_minimum_size = Vector2(138, 36)
+	_play_mode_team_btn.custom_minimum_size = Vector2(128, 34)
 	_play_mode_team_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		GameState.set_team_mode("ffa" if GameState.team_mode == "2v2_cross" else "2v2_cross")
@@ -3826,7 +3878,7 @@ func _build_play_mode_modal() -> void:
 
 	_play_mode_camp_btn = Button.new()
 	_play_mode_camp_btn.text = "🚩 2v2 Même Camp"
-	_play_mode_camp_btn.custom_minimum_size = Vector2(168, 36)
+	_play_mode_camp_btn.custom_minimum_size = Vector2(154, 34)
 	_play_mode_camp_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		GameState.set_team_mode("ffa" if GameState.team_mode == "2v2_camp" else "2v2_camp")
@@ -3834,33 +3886,6 @@ func _build_play_mode_modal() -> void:
 	)
 	pc_strip.add_child(_play_mode_camp_btn)
 
-	# AI Difficulty 4-mode selector (Ligue Auto / Détente / Aléatoire / Grand Maître)
-	var diff_strip := HBoxContainer.new()
-	diff_strip.alignment = BoxContainer.ALIGNMENT_CENTER
-	diff_strip.add_theme_constant_override("separation", 8)
-	mv.add_child(diff_strip)
-
-	_play_mode_diff_lbl = Label.new()
-	_play_mode_diff_lbl.text = "NIVEAU IA :"
-	UITheme.apply_label_style(_play_mode_diff_lbl, 14, Color(0.90, 0.92, 1.0), true, 3)
-	diff_strip.add_child(_play_mode_diff_lbl)
-
-	_play_mode_diff_btns.clear()
-	for did in ["auto_league", "detente", "chaos", "champion"]:
-		var dinfo: Dictionary = GameState.BOT_DIFFICULTIES[did]
-		var db := Button.new()
-		db.text = str(dinfo["label"])
-		db.custom_minimum_size = Vector2(124, 34)
-		var did_c: String = did
-		db.pressed.connect(func():
-			AudioManager.play_sfx("click")
-			GameState.set_bot_difficulty(did_c)
-			_refresh_play_mode_modal()
-		)
-		diff_strip.add_child(db)
-		_play_mode_diff_btns[did_c] = db
-
-	# Living Arena Toggle (6 Unique Arena Mechanics ON / Pure Classic OFF!) + Quick 45s Tutorial launch
 	var mod_strip := HBoxContainer.new()
 	mod_strip.alignment = BoxContainer.ALIGNMENT_CENTER
 	mod_strip.add_theme_constant_override("separation", 8)
@@ -3868,11 +3893,11 @@ func _build_play_mode_modal() -> void:
 
 	_play_mode_living_lbl = Label.new()
 	_play_mode_living_lbl.text = Localization.t("play_living_arena", "ARÈNE VIVANTE :")
-	UITheme.apply_label_style(_play_mode_living_lbl, 14, Color(0.90, 0.92, 1.0), true, 3)
+	UITheme.apply_label_style(_play_mode_living_lbl, 13, Color(0.90, 0.92, 1.0), true, 2)
 	mod_strip.add_child(_play_mode_living_lbl)
 
 	_play_mode_living_btn = Button.new()
-	_play_mode_living_btn.custom_minimum_size = Vector2(264, 34)
+	_play_mode_living_btn.custom_minimum_size = Vector2(256, 34)
 	_play_mode_living_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		GameState.arena_modifiers_enabled = not GameState.arena_modifiers_enabled
@@ -3882,7 +3907,7 @@ func _build_play_mode_modal() -> void:
 
 	_play_mode_tut_btn = Button.new()
 	_play_mode_tut_btn.text = "🎓 Tutoriel (45s)"
-	_play_mode_tut_btn.custom_minimum_size = Vector2(168, 34)
+	_play_mode_tut_btn.custom_minimum_size = Vector2(164, 34)
 	UITheme.style_cyan_button(_play_mode_tut_btn, 13, 14)
 	_play_mode_tut_btn.pressed.connect(func():
 		AudioManager.play_sfx("gift")
@@ -3894,139 +3919,52 @@ func _build_play_mode_modal() -> void:
 	)
 	mod_strip.add_child(_play_mode_tut_btn)
 
-	# --- VISUAL ARENA SELECTOR (WORLD + MATCHING PBR BOARD THEME!) ---
-	var arena_panel := PanelContainer.new()
-	arena_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(
-		Color(0.09, 0.04, 0.24, 0.92), Color(0.48, 0.36, 0.88, 0.85), 18, 2, 12, 10, 10
-	))
-	mv.add_child(arena_panel)
-
-	var arena_v := VBoxContainer.new()
-	arena_v.add_theme_constant_override("separation", 8)
-	arena_panel.add_child(arena_v)
-
-	var a_top := HBoxContainer.new()
-	a_top.add_theme_constant_override("separation", 12)
-	arena_v.add_child(a_top)
-
-	_play_mode_arena_thumb = TextureRect.new()
-	_play_mode_arena_thumb.custom_minimum_size = Vector2(96, 52)
-	_play_mode_arena_thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_play_mode_arena_thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	a_top.add_child(_play_mode_arena_thumb)
-
-	_play_mode_arena_desc = Label.new()
-	_play_mode_arena_desc.text = "Arène : Ciel Éternel — Marbre céleste & cascades"
-	_play_mode_arena_desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_play_mode_arena_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	UITheme.apply_label_style(_play_mode_arena_desc, 14, Color(0.95, 0.94, 1.0), true, 2)
-	a_top.add_child(_play_mode_arena_desc)
-
-	_play_mode_arena_btns.clear()
-	var rand_ab := Button.new()
-	rand_ab.text = "🎲 Auto (%d)" % ArenaCatalog.get_all_arenas().size()
-	rand_ab.custom_minimum_size = Vector2(142, 44)
-	rand_ab.pressed.connect(func():
-		AudioManager.play_sfx("click")
-		GameState.set_selected_arena(ArenaCatalog.RANDOM_ID)
-		_refresh_play_mode_modal()
-	)
-	a_top.add_child(rand_ab)
-	_play_mode_arena_btns[ArenaCatalog.RANDOM_ID] = rand_ab
-
-	var a_scroll := ScrollContainer.new()
-	a_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	a_scroll.custom_minimum_size = Vector2(0, 120)
-	a_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	arena_v.add_child(a_scroll)
-
-	var a_grid := GridContainer.new()
-	a_grid.columns = 5
-	a_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	a_grid.add_theme_constant_override("h_separation", 6)
-	a_grid.add_theme_constant_override("v_separation", 6)
-	a_scroll.add_child(a_grid)
-
-	for arena in ArenaCatalog.get_all_arenas():
-		var aid: String = str(arena["id"])
-		var ab := Button.new()
-		ab.text = "%s %s" % [str(arena["badge"]), str(arena["short_name"])]
-		ab.tooltip_text = "%s — %s" % [str(arena["name"]), str(arena["tagline"])]
-		ab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		ab.custom_minimum_size = Vector2(0, 42)
-		ab.clip_text = true
-		ab.pressed.connect(func():
-			AudioManager.play_sfx("click")
-			GameState.set_selected_arena(aid)
-			_refresh_play_mode_modal()
-		)
-		a_grid.add_child(ab)
-		_play_mode_arena_btns[aid] = ab
-
 	var modes_row := HBoxContainer.new()
 	modes_row.add_theme_constant_override("separation", 14)
 	mv.add_child(modes_row)
 
-	# 1. Partie Rapide (Locale)
+	# 1. Primary Charted League Course Launch (Instant play on current League & Stage World!)
 	_play_mode_local_btn = Button.new()
-	_play_mode_local_btn.text = "PARTIE RAPIDE\n(Locale • 4J)"
+	_play_mode_local_btn.text = "⚔️ JOUER LA COURSE DE LIGUE"
 	_play_mode_local_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_play_mode_local_btn.custom_minimum_size = Vector2(0, 112)
-	UITheme.style_gold_button(_play_mode_local_btn, 21, 22)
+	_play_mode_local_btn.custom_minimum_size = Vector2(0, 96)
+	UITheme.style_gold_button(_play_mode_local_btn, 20, 22)
 	_play_mode_local_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
-		_play_mode_modal.visible = false
-		if OnlineMultiplayer != null:
-			OnlineMultiplayer.leave_room("", false)
-		GameState.game_mode = "local"
-		GameState.player_count = clampi(GameState.player_count, 2, 4)
-		GameState.powers_enabled = true
-		GameState.salon_walls_override = 0
-		GameState.clear_ranked_overrides()
-		GameState.slot_configs[0]["is_bot"] = false
-		GameState.sync_profile_to_slot0()
-		GameState.ensure_unique_slot_characters()
-		var load_title := "2v2 MÊME CAMP • AZUR vs FLAMME" if GameState.team_mode == "2v2_camp" else ("2v2 CROISÉ • AZUR vs FLAMME" if GameState.team_mode == "2v2_cross" else ("PARTIE RAPIDE • %d JOUEURS" % GameState.player_count))
-		_start_loading_to_arena(load_title)
+		_launch_charted_league_course()
 	)
 	modes_row.add_child(_play_mode_local_btn)
 
-	# 2. Mode Classé (Monde)
+	# 2. Online Ranked Matchmaking (Same Charted League & Stage World against live players!)
 	_play_mode_ranked_btn = Button.new()
-	_play_mode_ranked_btn.text = "MODE CLASSÉ\n(Arène • 4J)"
+	_play_mode_ranked_btn.text = "🌐 LIGUE EN LIGNE\n(Matchmaking Monde)"
 	_play_mode_ranked_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_play_mode_ranked_btn.custom_minimum_size = Vector2(0, 112)
-	UITheme.style_cyan_button(_play_mode_ranked_btn, 21, 22)
+	_play_mode_ranked_btn.custom_minimum_size = Vector2(0, 96)
+	UITheme.style_cyan_button(_play_mode_ranked_btn, 19, 22)
 	_play_mode_ranked_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		_play_mode_modal.visible = false
-		if SupabaseClient != null and SupabaseClient.is_configured():
-			var mm_res := await OnlineMultiplayer.start_ranked_matchmaking(GameState.player_count)
-			if not bool(mm_res.get("ok", false)):
-				_show_toast("⚠ " + str(mm_res.get("error", "Erreur matchmaking.")))
-		else:
-			GameState.prepare_ranked_match(GameState.player_count)
-			_start_loading_to_arena("MODE CLASSÉ (BOTS) • %d JOUEURS" % GameState.player_count)
+		_launch_ranked_mode_direct()
 	)
 	modes_row.add_child(_play_mode_ranked_btn)
 
-	# 3. Création de Salon Assistée (1 CLIC -> Code + Lien direct copiés !)
+	# 3. Assisted Friend Salon (1 click -> Host's current unlocked world + direct invite link!)
 	_play_mode_salon_btn = Button.new()
-	_play_mode_salon_btn.text = "⚡ CRÉER UN SALON\n(1 clic • Lien prêt)"
+	_play_mode_salon_btn.text = "⚡ SALON ENTRE AMIS\n(1 clic • Lien prêt)"
 	_play_mode_salon_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_play_mode_salon_btn.custom_minimum_size = Vector2(0, 112)
-	UITheme.style_purple_button(_play_mode_salon_btn, 19, 22)
+	_play_mode_salon_btn.custom_minimum_size = Vector2(0, 96)
+	UITheme.style_purple_button(_play_mode_salon_btn, 18, 22)
 	_play_mode_salon_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		_quick_create_assisted_salon(ScreenView.HOME)
 	)
 	modes_row.add_child(_play_mode_salon_btn)
 
-	# 4. Combat de Bots (Spectateur)
+	# 4. Spectator AI Showcase
 	_play_mode_bots_btn = Button.new()
-	_play_mode_bots_btn.text = "COMBAT DE BOTS  •  Regarder 4 Bots s'affronter seuls"
-	_play_mode_bots_btn.custom_minimum_size = Vector2(0, 56)
-	UITheme.style_green_button(_play_mode_bots_btn, 18, 22)
+	_play_mode_bots_btn.text = "COMBAT DE BOTS  •  Regarder 4 Bots s'affronter sur ce monde"
+	_play_mode_bots_btn.custom_minimum_size = Vector2(0, 44)
+	UITheme.style_green_button(_play_mode_bots_btn, 16, 20)
 	_play_mode_bots_btn.pressed.connect(func():
 		AudioManager.play_sfx("click")
 		_play_mode_modal.visible = false
@@ -4043,28 +3981,6 @@ func _build_play_mode_modal() -> void:
 		_start_loading_to_arena("COMBAT DE BOTS • %d BOTS" % GameState.player_count)
 	)
 	mv.add_child(_play_mode_bots_btn)
-
-	var lg_row := HBoxContainer.new()
-	lg_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	lg_row.add_theme_constant_override("separation", 10)
-	mv.add_child(lg_row)
-
-	_play_mode_league_lbl = Label.new()
-	_play_mode_league_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UITheme.apply_label_style(_play_mode_league_lbl, 15, Color(1.0, 0.90, 0.45), true, 2)
-	lg_row.add_child(_play_mode_league_lbl)
-
-	var ascent_btn := Button.new()
-	ascent_btn.text = "🏆 MON ASCENSION"
-	ascent_btn.custom_minimum_size = Vector2(164, 34)
-	UITheme.style_gold_button(ascent_btn, 12, 12)
-	ascent_btn.pressed.connect(func():
-		AudioManager.play_sfx("click")
-		_play_mode_modal.visible = false
-		if _ascent_career_modal != null:
-			_ascent_career_modal.open_modal()
-	)
-	lg_row.add_child(ascent_btn)
 
 	var modal_foot := HBoxContainer.new()
 	modal_foot.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -4107,20 +4023,20 @@ func _build_play_mode_modal() -> void:
 func _refresh_play_mode_modal() -> void:
 	var n := clampi(GameState.player_count, 2, 4)
 	GameState.player_count = n
+	GameState.bot_difficulty = "auto_league"
+	var snap := GameState.get_league_season_snapshot()
+	var next_race := mini(10, int(snap.get("races_played", 0)) + 1)
+
 	if _play_mode_pc_lbl != null:
-		_play_mode_pc_lbl.text = Localization.t("play_players", "JOUEURS :")
-	if _play_mode_diff_lbl != null:
-		_play_mode_diff_lbl.text = Localization.t("play_ai_level", "NIVEAU IA :")
+		_play_mode_pc_lbl.text = "FORMAT :"
 	if _play_mode_living_lbl != null:
 		_play_mode_living_lbl.text = Localization.t("play_living_arena", "ARÈNE VIVANTE :")
 	if _play_mode_salon_btn != null:
-		_play_mode_salon_btn.text = "⚡ CRÉER UN SALON\n(1 clic • Lien prêt)"
+		_play_mode_salon_btn.text = "⚡ SALON ENTRE AMIS\n(1 clic • Lien prêt)"
 	if _play_mode_cancel_btn != null:
 		_play_mode_cancel_btn.text = Localization.t("btn_cancel", "ANNULER")
 	if _play_mode_tut_btn != null:
 		_play_mode_tut_btn.text = "🎓 Tutorial (45s)" if Localization.get_lang() != "Français" else "🎓 Tutoriel (45s)"
-	if _play_mode_arena_btns.has(ArenaCatalog.RANDOM_ID):
-		(_play_mode_arena_btns[ArenaCatalog.RANDOM_ID] as Button).text = Localization.t("play_random_arena", "🎲 Aléatoire")
 	for pc in _play_mode_player_btns:
 		var pcb: Button = _play_mode_player_btns[pc]
 		pcb.text = "%dJ" % int(pc)
@@ -4138,17 +4054,6 @@ func _refresh_play_mode_modal() -> void:
 			UITheme.style_cyan_button(_play_mode_camp_btn, 13, 14)
 		else:
 			UITheme.style_button(_play_mode_camp_btn, Color(0.18, 0.11, 0.42), Color(0.28, 0.84, 1.0), 14, 13)
-	var cur_diff: String = GameState.bot_difficulty
-	if not _play_mode_diff_btns.has(cur_diff):
-		cur_diff = "auto_league"
-	for did_raw in _play_mode_diff_btns:
-		var did_s: String = str(did_raw)
-		var db: Button = _play_mode_diff_btns[did_raw]
-		var dinfo: Dictionary = GameState.BOT_DIFFICULTIES.get(did_s, GameState.BOT_DIFFICULTIES["auto_league"])
-		var dcol: Color = dinfo["color"]
-		var is_sel_d: bool = (did_s == cur_diff)
-		db.text = str(dinfo["label"])
-		UITheme.style_button(db, dcol if is_sel_d else Color(0.16, 0.10, 0.40), Color.WHITE if is_sel_d else dcol, 13, 14)
 	if _play_mode_living_btn != null:
 		if GameState.arena_modifiers_enabled:
 			_play_mode_living_btn.text = Localization.t("play_living_on", "⚡ ACTIF (Mécanique d'arène)")
@@ -4157,67 +4062,48 @@ func _refresh_play_mode_modal() -> void:
 			_play_mode_living_btn.text = Localization.t("play_living_off", "♟ CLASSIQUE PUR")
 			UITheme.style_purple_button(_play_mode_living_btn, 13, 14)
 	if _play_mode_local_btn != null:
-		_play_mode_local_btn.custom_minimum_size = Vector2(0, 80)
+		_play_mode_local_btn.custom_minimum_size = Vector2(0, 88)
 		if GameState.team_mode == "2v2_camp":
-			_play_mode_local_btn.text = "2v2 MÊME CAMP\n(2 Bords : AZUR vs FLAMME)"
+			_play_mode_local_btn.text = "⚔️ LIGUE • COURSE %d/10\n(2v2 Même Camp)" % next_race
 		elif GameState.team_mode == "2v2_cross":
-			_play_mode_local_btn.text = "2v2 CROISÉ\n(4 Camps : AZUR vs FLAMME)"
+			_play_mode_local_btn.text = "⚔️ LIGUE • COURSE %d/10\n(2v2 Croisé)" % next_race
 		else:
-			_play_mode_local_btn.text = Localization.tf("play_quick", [n], "PARTIE RAPIDE\n(Locale • %dJ)")
+			_play_mode_local_btn.text = "⚔️ JOUER EN LIGUE\n(Course %d/10 • %dJ)" % [next_race, n]
 	if _play_mode_ranked_btn != null:
-		_play_mode_ranked_btn.custom_minimum_size = Vector2(0, 80)
-		_play_mode_ranked_btn.text = Localization.tf("play_ranked", [n], "MODE CLASSÉ\n(Arène • %dJ)")
+		_play_mode_ranked_btn.custom_minimum_size = Vector2(0, 88)
+		_play_mode_ranked_btn.text = "🌐 LIGUE EN LIGNE\n(Matchmaking • %dJ)" % n
 	if _play_mode_bots_btn != null:
-		_play_mode_bots_btn.custom_minimum_size = Vector2(0, 46)
-		_play_mode_bots_btn.text = Localization.tf("play_bots", [n], "COMBAT DE BOTS  •  Regarder %d Bots s'affronter seuls")
+		_play_mode_bots_btn.custom_minimum_size = Vector2(0, 44)
+		_play_mode_bots_btn.text = "COMBAT DE BOTS  •  Regarder %d Bots s'affronter sur ce monde" % n
 
-	# Refresh Visual Arena Selector (World + Matching Board Theme description!)
-	var board_themes := {
-		"ciel_eternel": "Plateau Travertin & ardoise antique • Temples & cascades célestes",
-		"mont_volcanique": "Plateau Basalte cendré & fines braises • Citadelles volcaniques",
-		"neo_metropolis": "Plateau Titane sablé & gravures cyan • Tours futuristes",
-		"royaume_glace": "Plateau Marbre polaire givré • Cascades glacées & pics alpins",
-		"jungle_royale": "Plateau Calcaire maya & mousse naturelle • Temples & cascades",
-		"arene_galactique": "Plateau Pierre météorite & filets stellaires • Sanctuaire astral",
-		"sanctuaire_sakura": "Plateau Bois laqué & lanternes pagodes • Cerisiers en fleurs & bassin zen",
-		"machu_picchu": "Plateau Travertin inca & ardoise andine • Sommets brumeux du Machu Picchu",
-		"pyramides_gizeh": "Plateau Grès doré & basalte sombre • Grandes Pyramides & Sphinx de Gizeh",
-		"grande_muraille": "Plateau Granit impérial • Grande Muraille & montagnes d'automne",
-		"taj_mahal": "Plateau Marbre blanc moghol • Palais du Taj Mahal & bassins à l'aube",
-		"paris_eiffel": "Plateau Calcaire haussmannien & fonte • Tour Eiffel, Seine & réverbères",
-		"colisee_rome": "Plateau Travertin romain & marbre impérial • Colisée & forum antique",
-		"canyon_petra": "Plateau Grès rose nabatéen • Falaises sculptées & cascades de Pétra",
-		"cite_steampunk": "Plateau Laiton riveté & fonte victorienne • Engrenages & dirigeables",
-		"observatoire_celeste": "Plateau Ardoise étoilée & astrolabes d'or • Dômes astronomiques célestes",
-	}
-	var sel_aid: String = GameState.selected_arena_id
-	for aid_key in _play_mode_arena_btns:
-		var ab: Button = _play_mode_arena_btns[aid_key]
-		var is_sel := (str(aid_key) == sel_aid)
-		if str(aid_key) == ArenaCatalog.RANDOM_ID:
-			UITheme.style_button(ab, Color(0.95, 0.72, 0.14) if is_sel else Color(0.20, 0.12, 0.44), Color.WHITE if is_sel else Color(0.55, 0.44, 0.90), 14, 14)
+	# Refresh Charted Stage World Card & Next Locked World Preview!
+	var stage_w: Dictionary = snap.get("stage_world", {})
+	var next_w: Dictionary = snap.get("next_world", {})
+	var unl_cnt := int(snap.get("unlocked_worlds_count", 1))
+	var tot_cnt := int(snap.get("total_worlds_count", 40))
+	var stage_aid := str(stage_w.get("arena_id", GameState.get_current_charted_arena_id()))
+	var stage_num := int(stage_w.get("world_num", 1))
+	var a := ArenaCatalog.get_arena(stage_aid)
+	ArenaAssetLoader.preload_arena_dict(a)
+	if _play_mode_arena_desc != null:
+		var mod_txt: String = ("  •  " + Localization.t("mod_" + stage_aid, "")) if GameState.arena_modifiers_enabled else ""
+		_play_mode_arena_desc.text = "ÉTAPE ACTUELLE • MONDE #%d/%d : %s %s\n%s%s" % [
+			stage_num, tot_cnt, str(a["badge"]), str(a["name"]).to_upper(), str(a["tagline"]), mod_txt
+		]
+	if _play_mode_next_world_lbl != null:
+		if next_w.is_empty():
+			_play_mode_next_world_lbl.text = "👑 PANTHÉON COMPLET : %d/%d mondes découverts — Rotation intégrale en Ascension ★ !" % [unl_cnt, tot_cnt]
 		else:
-			var ainfo := ArenaCatalog.get_arena(str(aid_key))
-			var ucol: Color = ainfo["ui_color"]
-			var uacc: Color = ainfo["ui_accent"]
-			UITheme.style_button(ab, ucol if is_sel else ucol.darkened(0.55), uacc if is_sel else ucol, 14, 14)
-	if _play_mode_arena_desc != null and _play_mode_arena_thumb != null:
-		if sel_aid == ArenaCatalog.RANDOM_ID:
-			_play_mode_arena_desc.text = "ARÈNE ALÉATOIRE\nUn des %d mondes 3D animés & son plateau thématique PBR !" % ArenaCatalog.get_all_arenas().size()
-			var def_a := ArenaCatalog.get_arena("ciel_eternel")
-			ArenaAssetLoader.preload_arena_dict(def_a)
-			var def_bp: String = str(def_a["backdrop_path"])
-			if ResourceLoader.exists(def_bp):
-				_play_mode_arena_thumb.texture = ArenaAssetLoader.get_or_load_texture(def_bp)
-		else:
-			var a := ArenaCatalog.get_arena(sel_aid)
-			ArenaAssetLoader.preload_arena_dict(a)
-			var bdesc: String = str(board_themes.get(sel_aid, a["tagline"]))
-			var mod_txt: String = ("  |  " + Localization.t("mod_" + sel_aid, "")) if GameState.arena_modifiers_enabled else ""
-			_play_mode_arena_desc.text = "%s  %s\n%s%s" % [str(a["badge"]), str(a["name"]).to_upper(), bdesc, mod_txt]
-			var bp: String = str(a["backdrop_path"])
-			if ResourceLoader.exists(bp):
-				_play_mode_arena_thumb.texture = ArenaAssetLoader.get_or_load_texture(bp)
+			var na := ArenaCatalog.get_arena(str(next_w.get("arena_id", "sanctuaire_sakura")))
+			_play_mode_next_world_lbl.text = "🔒 Prochain monde (#%d/%d) : %s %s — Gagne en Ligue jusqu'à %s %s (%d/%d découverts)" % [
+				int(next_w.get("world_num", 2)), tot_cnt, str(na["badge"]), str(na["name"]),
+				str(next_w.get("unlock_rank_icon", "🏆")), str(next_w.get("unlock_rank_name", "Bronze 9")),
+				unl_cnt, tot_cnt
+			]
+	if _play_mode_arena_thumb != null:
+		var bp: String = str(a["backdrop_path"])
+		if ResourceLoader.exists(bp):
+			_play_mode_arena_thumb.texture = ArenaAssetLoader.get_or_load_texture(bp)
 
 func _update_home_safe_areas() -> void:
 	var vp := get_viewport()

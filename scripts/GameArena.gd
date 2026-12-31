@@ -3182,9 +3182,9 @@ func _handle_board_tap(screen_pos: Vector2, is_touch: bool = false) -> void:
 			var tp_tiles := logic.get_valid_teleport_tiles(current_player_id, 3)
 			if tp_tiles.has(tile):
 				_player_commit_power_teleport(tile)
-			elif is_touch and not tp_tiles.is_empty():
+			elif not tp_tiles.is_empty():
 				var best_tp := Vector2i(-1, -1)
-				var best_d := TILE_SPACING * 0.90
+				var best_d := TILE_SPACING * (0.92 if is_touch else 0.68)
 				for cand_tp in tp_tiles:
 					var tw := grid_to_world(cand_tp)
 					var d := Vector2(pt.x - tw.x, pt.z - tw.z).length()
@@ -3193,6 +3193,9 @@ func _handle_board_tap(screen_pos: Vector2, is_touch: bool = false) -> void:
 						best_tp = cand_tp
 				if best_tp != Vector2i(-1, -1):
 					_player_commit_power_teleport(best_tp)
+				else:
+					AudioManager.play_sfx("click", 0.0)
+					_show_action_hint("⚡ Clique sur l'une des cases à portail lumineux (1 à 3 cases Haut/Bas/Gauche/Droite) !", Color(0.22, 0.96, 1.0))
 		elif active_power_id == "dynamite":
 			if logic.is_in_bounds(tile) and tile != logic.players[current_player_id]["pos"]:
 				_player_commit_power_trap(tile)
@@ -5964,8 +5967,10 @@ func _refresh_highlights() -> void:
 		if active_power_id == "teleport":
 			var tp_tiles := logic.get_valid_teleport_tiles(current_player_id, 3)
 			for t in tp_tiles:
-				var col_tp: Color = Color(1.0, 0.88, 0.20) if logic.is_goal_tile(current_player_id, t) else Color(0.18, 0.96, 1.0)
-				_add_tile_highlight(t, col_tp, 0.78)
+				var is_win_t := logic.is_goal_tile(current_player_id, t)
+				var col_tp: Color = Color(1.0, 0.88, 0.20) if is_win_t else Color(0.16, 0.96, 1.0)
+				_add_tile_highlight(t, col_tp, 0.90)
+				_add_teleport_portal_beacon(t, col_tp)
 		else:
 			var allow_gift := (active_power_id != "turret")
 			var col := Color(1.0, 0.32, 0.16) if active_power_id == "dynamite" else (Color(0.95, 0.38, 0.14) if active_power_id == "hole" else (Color(0.16, 0.94, 0.88) if active_power_id == "turret" else (Color(1.0, 0.86, 0.18) if active_power_id == "banana" else Color(0.84, 0.30, 1.0))))
@@ -6038,6 +6043,44 @@ func _add_tile_highlight(tile: Vector2i, col: Color, alpha: float = 0.65) -> voi
 	rim.scale = Vector3(1.0, 0.18, 1.0)
 	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	holder.add_child(rim)
+
+func _add_teleport_portal_beacon(tile: Vector2i, col: Color) -> void:
+	var holder := Node3D.new()
+	holder.position = grid_to_world(tile) + Vector3(0.0, 0.065, 0.0)
+	highlights_root.add_child(holder)
+
+	var outer_ring := MeshInstance3D.new()
+	var orm := TorusMesh.new()
+	orm.inner_radius = 0.24
+	orm.outer_radius = 0.31
+	orm.rings = 20
+	orm.ring_segments = 10
+	var pmat := StandardMaterial3D.new()
+	pmat.albedo_color = Color(col.r, col.g, col.b, 0.92)
+	pmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	pmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	outer_ring.mesh = orm
+	outer_ring.material_override = pmat
+	outer_ring.scale = Vector3(1.0, 0.22, 1.0)
+	outer_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(outer_ring)
+
+	var core_disc := MeshInstance3D.new()
+	var cdm := CylinderMesh.new()
+	cdm.top_radius = 0.13
+	cdm.bottom_radius = 0.13
+	cdm.height = 0.022
+	cdm.radial_segments = 16
+	var cmat := StandardMaterial3D.new()
+	var hot_col := col.lerp(Color.WHITE, 0.45)
+	cmat.albedo_color = Color(hot_col.r, hot_col.g, hot_col.b, 0.88)
+	cmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	core_disc.mesh = cdm
+	core_disc.material_override = cmat
+	core_disc.position = Vector3(0.0, 0.015, 0.0)
+	core_disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(core_disc)
 
 func _add_wall_highlight(k: Vector2i, horizontal: bool, col: Color = Color(1.0, 0.50, 0.14)) -> void:
 	var mi := MeshInstance3D.new()
@@ -7286,8 +7329,13 @@ func _on_power_slot_clicked(idx: int) -> void:
 		return
 	var pid: String = cur["powers"][idx]
 	var pinfo := GameState.get_power_info(pid)
-	var target_mode: String = pinfo.get("target", "instant")
+	var target_mode: String = str(pinfo.get("target", "instant"))
 	AudioManager.play_sfx("click")
+
+	# Clicking the already-armed targeted power toggles cleanly back to normal Move mode
+	if action_mode in [ActionMode.POWER_TILE, ActionMode.POWER_WALL, ActionMode.POWER_LASER_WALL, ActionMode.POWER_RIVAL] and active_power_index == idx:
+		_set_action_mode(ActionMode.MOVE)
+		return
 
 	if target_mode == "instant":
 		is_busy = true
@@ -7298,7 +7346,7 @@ func _on_power_slot_clicked(idx: int) -> void:
 		is_busy = false
 		if not match_over:
 			_advance_to_next_player()
-	elif target_mode == "tile":
+	elif target_mode == "tile" or target_mode == "teleport":
 		if pid == "teleport":
 			var tp_cands := logic.get_valid_teleport_tiles(current_player_id, 3)
 			if tp_cands.is_empty():
