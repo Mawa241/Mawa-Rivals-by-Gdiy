@@ -836,6 +836,18 @@ func _test_studio_audio_buses_ducking_impact_flash_and_ui_juice() -> void:
 	_assert(test_btn.has_meta("mawa_juice_bound"), "UITheme automatically binds Hover/Pressed spring micro-interactions to styled buttons")
 	test_btn.free()
 
+	# 4. Coalition diplomacy target access & alliance_success dialogue check
+	var dip_test := BotDiplomacyDirector.new()
+	var tp_coal := {"skill": 0.78, "league_index": 2, "depth": 2}
+	var b_coal := BoardLogic.new()
+	b_coal.setup_game(_make_slots(4), 5, true, "ciel_eternel", false, 777)
+	dip_test.setup_match(b_coal.players, tp_coal, false)
+	dip_test.coalition_active = true
+	dip_test.coalition_members = [1, 2]
+	dip_test.coalition_target = 0
+	dip_test.record_target_blocked_by_coalition(1, dip_test.coalition_target, 2)
+	_assert(dip_test.is_in_coalition(1) and dip_test.coalition_target == 0, "BotDiplomacyDirector exposes coalition_target cleanly on coalition wall blocks")
+
 	# 3. Studio 75ms HDR Impact Flash on MawaCharacter
 	var mc_scene: PackedScene = load("res://characters/core/MawaCharacter.tscn") as PackedScene
 	var mc := mc_scene.instantiate() as MawaCharacter

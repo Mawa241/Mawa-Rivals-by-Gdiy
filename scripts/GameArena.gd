@@ -4060,7 +4060,7 @@ func _execute_wall_placement(player_id: int, wx: int, wy: int, horizontal: bool)
 		_dispatch_diplomacy_drama()
 		if player_id == 0 and worst_delta >= 2:
 			_track_human_mission("wall_block_detour", 1)
-		if diplomacy != null and diplomacy.is_in_coalition(player_id) and blocked_id == diplomacy.coalition_target_id and worst_delta >= 2 and randf() < 0.65:
+		if diplomacy != null and diplomacy.is_in_coalition(player_id) and blocked_id == diplomacy.coalition_target and worst_delta >= 2 and randf() < 0.65:
 			dialogue_director.propose_situation("alliance_success", player_id, logic.players, {"priority": DialogueDirector.Priority.P2_IMPORTANT})
 		else:
 			_trigger_rivalry_exchange("wall_block", player_id, blocked_id, "smug", "angry", true, {"detour": worst_delta})

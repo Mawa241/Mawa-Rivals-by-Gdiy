@@ -289,7 +289,7 @@ def run_headless_qa(root: Path, cfg: Dict[str, Any], report: AuditReport) -> Non
     unit_scene = str(cfg["qa"].get("run_unit_tests_scene", "")).strip()
 
     if unit_scene:
-        cmd_unit = [binary, "--headless", "--path", str(root), unit_scene]
+        cmd_unit = [binary, "--headless", "--path", str(root), "--quit-after", "600", unit_scene]
         try:
             res = subprocess.run(cmd_unit, capture_output=True, text=True, timeout=timeout_s, check=False)
             combined = f"{res.stdout}\n{res.stderr}"
