@@ -7,6 +7,10 @@ config/name="Mawa Rivals"
 run/main_scene="res://scenes/MainMenu.tscn"
 config/features=PackedStringArray("4.5", "Forward Plus")
 
+[audio]
+
+buses/default_bus_layout="res://default_bus_layout.tres"
+
 [autoload]
 
 PillowfortGamepad="*res://pillowfort/gamepad.gd"

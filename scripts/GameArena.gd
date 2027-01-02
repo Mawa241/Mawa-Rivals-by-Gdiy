@@ -4676,6 +4676,7 @@ func _execute_power_snowball(player_id: int, power_index: int, rival_id: int) ->
 	VFX_LAB.call("spawn_shockwave", vfx_root, Vector3(to_w.x, 0.16, to_w.z), Color(0.46, 0.92, 1.0), 1.45, 0.32)
 	_spawn_frozen_ice_visual(rival_id)
 	if pawn_nodes.has(rival_id):
+		pawn_nodes[rival_id].flash_impact(Color(0.68, 0.96, 1.0, 1.0), 0.09)
 		pawn_nodes[rival_id].set_expression("dizzy", 3.0)
 	_trigger_rivalry_exchange("snowball_hit", player_id, rival_id, "happy", "dizzy", true)
 	_update_hud()

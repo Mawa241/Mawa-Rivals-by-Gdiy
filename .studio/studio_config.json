@@ -1,0 +1,45 @@
+{
+  "studio_version": "1.1-mawa",
+  "engine": "godot4",
+  "engine_binary": "godot",
+  "engine_binary_candidates": [
+    "C:/Users/HP VICTUS/.gemini/antigravity/brain/a6baca46-bdcb-482d-b072-fcd481ee6ecd/scratch/godot/Godot_v4.5.2-stable_win64_console.exe"
+  ],
+  "visual_style": "STYLIZED_PREMIUM",
+  "target_fps": 60,
+  "rendering": {
+    "required_tonemap": ["ACES", "AgX", "3", "4", "TONE_MAPPER_AGX", "TONE_MAPPER_ACES"],
+    "require_ssao": true,
+    "require_glow_bloom": true,
+    "min_bloom_threshold": 1.0,
+    "min_roughness_contrast": 0.2
+  },
+  "audio": {
+    "required_buses": ["Master", "Music", "SFX", "Ambience", "Voice"],
+    "require_master_limiter": true,
+    "max_limiter_ceiling_db": -1.0,
+    "require_ducking": true
+  },
+  "assets_3d": {
+    "max_tris_character": 60000,
+    "max_tris_prop": 16000,
+    "procedural_shader_uv_exempt_prefixes": ["Face_", "Mawa"],
+    "required_character_sockets": [
+      "HEAD_TOP",
+      "FOREHEAD",
+      "EARS",
+      "EYES",
+      "NECK",
+      "BACK",
+      "WRISTS",
+      "FEET"
+    ],
+    "pivot_tolerance_m": 0.22
+  },
+  "qa": {
+    "run_headless_smoke_test": true,
+    "run_unit_tests_scene": "res://tests/UnitTests.tscn",
+    "headless_timeout_sec": 60,
+    "strict_fail_on_warnings": false
+  }
+}

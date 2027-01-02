@@ -92,6 +92,41 @@ static func make_aaa_9slice(
 	_aaa_box_cache[cache_key] = sb
 	return sb
 
+static func bind_button_juice(btn: BaseButton, hover_scale: float = 1.03, press_scale: float = 0.96) -> void:
+	if btn == null or btn.has_meta("mawa_juice_bound"):
+		return
+	btn.set_meta("mawa_juice_bound", true)
+	var sync_pivot := func() -> void:
+		if is_instance_valid(btn):
+			btn.pivot_offset = btn.size * 0.5
+	var animate_to := func(target_s: float, dur: float, trans: int) -> void:
+		if not is_instance_valid(btn) or not btn.is_inside_tree():
+			return
+		btn.pivot_offset = btn.size * 0.5
+		if btn.has_meta("mawa_juice_tween"):
+			var prev_tw: Variant = btn.get_meta("mawa_juice_tween")
+			if prev_tw is Tween and (prev_tw as Tween).is_valid():
+				(prev_tw as Tween).kill()
+		var tw := btn.create_tween()
+		btn.set_meta("mawa_juice_tween", tw)
+		tw.tween_property(btn, "scale", Vector2(target_s, target_s), dur).set_trans(trans).set_ease(Tween.EASE_OUT)
+	btn.resized.connect(sync_pivot)
+	btn.mouse_entered.connect(func() -> void:
+		if not btn.disabled:
+			animate_to.call(hover_scale, 0.14, Tween.TRANS_CUBIC)
+	)
+	btn.mouse_exited.connect(func() -> void:
+		animate_to.call(1.0, 0.14, Tween.TRANS_CUBIC)
+	)
+	btn.button_down.connect(func() -> void:
+		if not btn.disabled:
+			animate_to.call(press_scale, 0.09, Tween.TRANS_CUBIC)
+	)
+	btn.button_up.connect(func() -> void:
+		var rest := hover_scale if (not btn.disabled and btn.is_hovered()) else 1.0
+		animate_to.call(rest, 0.15, Tween.TRANS_BACK)
+	)
+
 static func style_aaa_gold_cta(btn: Button, pad_l: float = 20.0, pad_t: float = 10.0, pad_r: float = 20.0, pad_b: float = 16.0) -> void:
 	btn.add_theme_stylebox_override("normal", make_aaa_9slice("btn_gold_norm.png", 40.0, 38.0, pad_l, pad_t, pad_r, pad_b))
 	btn.add_theme_stylebox_override("hover", make_aaa_9slice("btn_gold_hover.png", 40.0, 38.0, pad_l, pad_t, pad_r, pad_b))
@@ -99,6 +134,7 @@ static func style_aaa_gold_cta(btn: Button, pad_l: float = 20.0, pad_t: float = 
 	btn.add_theme_stylebox_override("disabled", make_aaa_9slice("btn_gold_press.png", 40.0, 38.0, pad_l, pad_t, pad_r, pad_b))
 	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	btn.focus_mode = Control.FOCUS_NONE
+	bind_button_juice(btn, 1.035, 0.96)
 
 static func style_aaa_purple_cta(btn: Button, pad_l: float = 18.0, pad_t: float = 10.0, pad_r: float = 18.0, pad_b: float = 14.0) -> void:
 	btn.add_theme_stylebox_override("normal", make_aaa_9slice("btn_purple_norm.png", 38.0, 36.0, pad_l, pad_t, pad_r, pad_b))
@@ -107,6 +143,7 @@ static func style_aaa_purple_cta(btn: Button, pad_l: float = 18.0, pad_t: float 
 	btn.add_theme_stylebox_override("disabled", make_aaa_9slice("btn_purple_press.png", 38.0, 36.0, pad_l, pad_t, pad_r, pad_b))
 	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	btn.focus_mode = Control.FOCUS_NONE
+	bind_button_juice(btn, 1.03, 0.96)
 
 static func style_aaa_side_card(btn: Button, gold_accent: bool = false) -> void:
 	var norm_tex := "card_side_gold.png" if gold_accent else "card_side_norm.png"
@@ -115,6 +152,7 @@ static func style_aaa_side_card(btn: Button, gold_accent: bool = false) -> void:
 	btn.add_theme_stylebox_override("pressed", make_aaa_9slice("card_side_norm.png", 30.0, 26.0, 12.0, 10.0, 14.0, 8.0))
 	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	btn.focus_mode = Control.FOCUS_NONE
+	bind_button_juice(btn, 1.025, 0.965)
 
 static func style_aaa_dock_tab(btn: Button, is_active: bool) -> void:
 	if is_active:
@@ -236,6 +274,7 @@ static func style_button(
 		btn.add_theme_constant_override("outline_size", 3)
 		btn.add_theme_color_override("font_outline_color", Color(0.06, 0.02, 0.14, 0.88))
 	btn.focus_mode = Control.FOCUS_NONE
+	bind_button_juice(btn, 1.03, 0.96)
 
 static func style_gold_button(btn: Button, font_size: int = 24, radius: int = 24) -> void:
 	var pad_h := clampf(float(font_size) * 0.72, 12.0, 22.0)
@@ -253,6 +292,7 @@ static func style_gold_button(btn: Button, font_size: int = 24, radius: int = 24
 	btn.add_theme_color_override("font_disabled_color", Color(0.66, 0.62, 0.78, 0.75))
 	btn.add_theme_constant_override("outline_size", 0)
 	btn.focus_mode = Control.FOCUS_NONE
+	bind_button_juice(btn, 1.035, 0.96)
 
 static func style_purple_button(btn: Button, font_size: int = 20, radius: int = 24) -> void:
 	var pad_h := clampf(float(font_size) * 0.72, 12.0, 20.0)
@@ -271,6 +311,7 @@ static func style_purple_button(btn: Button, font_size: int = 20, radius: int = 
 	btn.add_theme_constant_override("outline_size", 3)
 	btn.add_theme_color_override("font_outline_color", Color(0.06, 0.02, 0.14, 0.88))
 	btn.focus_mode = Control.FOCUS_NONE
+	bind_button_juice(btn, 1.03, 0.96)
 
 static func style_red_button(btn: Button, font_size: int = 20, radius: int = 24) -> void:
 	style_button(btn, COL_RED_BTN, COL_RED_TOP, radius, font_size, true, false)
@@ -315,6 +356,7 @@ static func style_circle_button(btn: Button, diameter: int = 52) -> void:
 	btn.add_theme_constant_override("outline_size", 3)
 	btn.add_theme_color_override("font_outline_color", Color(0.05, 0.02, 0.16, 0.90))
 	btn.focus_mode = Control.FOCUS_NONE
+	bind_button_juice(btn, 1.05, 0.94)
 
 static func style_toggle_button(btn: Button, is_on: bool, on_txt: String = "ACTIVÉ", off_txt: String = "DÉSACTIVÉ", font_size: int = 16) -> void:
 	if is_on:

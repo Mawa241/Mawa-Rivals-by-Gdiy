@@ -34,6 +34,7 @@ func _run_all() -> void:
 	_test_neck_chain_teleport_targeting_and_charted_world_road()
 	_test_alternating_camp_sides_and_border_rotation()
 	_test_random_40_arena_rotation_and_mawa_dialogue_engine()
+	_test_studio_audio_buses_ducking_impact_flash_and_ui_juice()
 	await _test_true_pause_freezes_timers_and_audio()
 
 	print("----------------------------------------------------------------------")
@@ -796,3 +797,50 @@ func _test_random_40_arena_rotation_and_mawa_dialogue_engine() -> void:
 	], test_players, true)
 	_assert(emitted_bubbles.size() == 2 and dd.get_pending_count() == 1, "DialogueDirector.propose_situation_exchange schedules 2-beat betrayal exchange cleanly")
 	dd.free()
+
+func _test_studio_audio_buses_ducking_impact_flash_and_ui_juice() -> void:
+	# 1. Studio 5-Bus Layout + Master Limiter (-1 dB) + Dynamic Music Ducking
+	var all_buses_present := true
+	for bname in ["Master", "Music", "SFX", "Ambience", "Voice"]:
+		if AudioServer.get_bus_index(bname) < 0:
+			all_buses_present = false
+			break
+	_assert(all_buses_present, "AudioServer exposes all 5 canonical Studio buses (Master, Music, SFX, Ambience, Voice)")
+
+	var master_idx := AudioServer.get_bus_index("Master")
+	var has_limiter := false
+	var ceiling_ok := false
+	for ei in range(AudioServer.get_bus_effect_count(master_idx)):
+		var fx := AudioServer.get_bus_effect(master_idx, ei)
+		if fx is AudioEffectLimiter:
+			has_limiter = true
+			ceiling_ok = (fx as AudioEffectLimiter).ceiling_db <= -0.95
+			break
+	_assert(has_limiter and ceiling_ok, "Master bus enforces AudioEffectLimiter at -1.0 dB anti-clipping ceiling")
+
+	AudioManager.duck_music(-4.8, 0.25)
+	AudioManager._process(0.06)
+	var ducked_db := AudioManager.get_music_duck_db()
+	_assert(ducked_db < -2.0, "AudioManager.duck_music smoothly attenuates Music bus on high-impact events (%.2f dB)" % ducked_db)
+	AudioManager._process(0.30)
+	for _step in range(18):
+		AudioManager._process(0.08)
+	_assert(absf(AudioManager.get_music_duck_db()) < 0.15, "AudioManager Music bus smoothly recovers back to 0 dB after ducking")
+
+	# 2. Studio Canonical Theme Resource & Button Spring Micro-Interactions
+	_assert(ResourceLoader.exists("res://assets/ui/mawa_theme.tres"), "Canonical Studio Theme resource exists at res://assets/ui/mawa_theme.tres")
+	var loaded_theme := load("res://assets/ui/mawa_theme.tres")
+	_assert(loaded_theme is Theme, "res://assets/ui/mawa_theme.tres loads cleanly as a valid Godot 4 Theme")
+	var test_btn := Button.new()
+	UITheme.style_gold_button(test_btn, 20, 20)
+	_assert(test_btn.has_meta("mawa_juice_bound"), "UITheme automatically binds Hover/Pressed spring micro-interactions to styled buttons")
+	test_btn.free()
+
+	# 3. Studio 75ms HDR Impact Flash on MawaCharacter
+	var mc_scene: PackedScene = load("res://characters/core/MawaCharacter.tscn") as PackedScene
+	var mc := mc_scene.instantiate() as MawaCharacter
+	add_child(mc)
+	mc.flash_hit(Color(1.0, 0.96, 0.88), 0.08)
+	_assert(float(mc._skin_mat.get_shader_parameter("hit_flash_amount")) >= 0.99, "MawaCharacter.flash_hit triggers immediate HDR emissive impact flash on skin shader")
+	remove_child(mc)
+	mc.free()

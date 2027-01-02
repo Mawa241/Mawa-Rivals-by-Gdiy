@@ -3137,8 +3137,13 @@ func animate_taunt(target_world: Vector3 = Vector3.ZERO) -> void:
 	_restore_mawa_idle_anim()
 	_is_animating = false
 
+func flash_impact(flash_color: Color = Color(1.0, 0.96, 0.88, 1.0), duration: float = 0.085) -> void:
+	if _mawa_char != null:
+		_mawa_char.flash_hit(flash_color, duration)
+
 func animate_turret_hit(target_world: Vector3) -> void:
 	_is_animating = true
+	flash_impact(Color(1.0, 0.96, 0.86, 1.0), 0.085)
 	set_expression("surprised", 0.5)
 	_play_mawa_anim(&"hurt")
 	var start_pos := position
@@ -3239,6 +3244,7 @@ func animate_angry_steam() -> void:
 
 func animate_slip_to(target_world: Vector3) -> void:
 	_is_animating = true
+	flash_impact(Color(1.0, 0.95, 0.55, 1.0), 0.075)
 	set_expression("surprised", 0.5)
 	_play_mawa_anim(&"hurt")
 	var start_pos := position

@@ -50,6 +50,20 @@ var _gibberish_cache: Dictionary = {}
 var _spatial_bus_name: String = "Master"
 var _reverb_effect: AudioEffectReverb = null
 var _game_paused: bool = false
+var _music_duck_db: float = 0.0
+var _music_duck_target_db: float = 0.0
+var _music_duck_hold: float = 0.0
+
+const DUCK_TRIGGER_SFX: Dictionary = {
+	"victory": -5.6,
+	"dynamite": -5.0,
+	"pistol_shot": -4.4,
+	"turret_hit": -4.2,
+	"blackhole": -4.8,
+	"hole_fall": -4.6,
+	"ice_freeze": -4.2,
+	"hammer": -4.4,
+}
 
 const MENU_BGM_PATH: String = "res://assets/audio/bgm_arena.ogg"
 const NIGHT_AMB_PATH: String = "res://assets/audio/ambience/amb_night_world.ogg"
@@ -247,11 +261,13 @@ const SFX_PATHS: Dictionary = {
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_ensure_core_audio_buses()
 	_setup_spatial_reverb_bus()
 
 	for i in range(2):
 		var bp := AudioStreamPlayer.new()
 		bp.name = "BGMPlayer_%d" % i
+		bp.bus = &"Music"
 		bp.autoplay = false
 		bp.volume_db = -80.0
 		add_child(bp)
@@ -260,6 +276,7 @@ func _ready() -> void:
 	for i in range(2):
 		var ap := AudioStreamPlayer.new()
 		ap.name = "AmbPlayer_%d" % i
+		ap.bus = &"Ambience"
 		ap.autoplay = false
 		ap.volume_db = -80.0
 		add_child(ap)
@@ -267,6 +284,7 @@ func _ready() -> void:
 
 	_night_amb_player = AudioStreamPlayer.new()
 	_night_amb_player.name = "NightAmbPlayer"
+	_night_amb_player.bus = &"Ambience"
 	_night_amb_player.autoplay = false
 	_night_amb_player.volume_db = -80.0
 	add_child(_night_amb_player)
@@ -274,7 +292,7 @@ func _ready() -> void:
 	# 4D Orbiting Spatial Ambience Emitter (subtle left->right sweeping wind/ocean/city motion!)
 	_amb_4d_orbit_player = AudioStreamPlayer3D.new()
 	_amb_4d_orbit_player.name = "Amb4DOrbit"
-	_amb_4d_orbit_player.bus = _spatial_bus_name
+	_amb_4d_orbit_player.bus = &"Ambience"
 	_amb_4d_orbit_player.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 	_amb_4d_orbit_player.unit_size = 16.0
 	_amb_4d_orbit_player.max_distance = 60.0
@@ -289,6 +307,7 @@ func _ready() -> void:
 	for i in range(12):
 		var sp := AudioStreamPlayer.new()
 		sp.name = "SFXPlayer_%d" % i
+		sp.bus = &"SFX"
 		sp.autoplay = false
 		add_child(sp)
 		_sfx_players.append(sp)
@@ -309,6 +328,7 @@ func _ready() -> void:
 	for i in range(2):
 		var vp := AudioStreamPlayer.new()
 		vp.name = "VoicePlayer_%d" % i
+		vp.bus = &"Voice"
 		vp.autoplay = false
 		add_child(vp)
 		_voice_players.append(vp)
@@ -316,7 +336,7 @@ func _ready() -> void:
 	for i in range(2):
 		var vp3 := AudioStreamPlayer3D.new()
 		vp3.name = "Voice3D_%d" % i
-		vp3.bus = _spatial_bus_name
+		vp3.bus = &"Voice"
 		vp3.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 		vp3.unit_size = 13.0
 		vp3.max_distance = 48.0
@@ -344,13 +364,37 @@ func _ready() -> void:
 	apply_audio_settings()
 	_start_bgm_deferred()
 
+func _ensure_core_audio_buses() -> void:
+	for bname in ["Music", "SFX", "Ambience", "Voice"]:
+		var bidx := AudioServer.get_bus_index(bname)
+		if bidx < 0:
+			bidx = AudioServer.bus_count
+			AudioServer.add_bus(bidx)
+			AudioServer.set_bus_name(bidx, bname)
+			AudioServer.set_bus_send(bidx, "Master")
+			AudioServer.set_bus_volume_db(bidx, 0.0)
+	var master_idx := AudioServer.get_bus_index("Master")
+	if master_idx >= 0:
+		var has_limiter := false
+		for ei in range(AudioServer.get_bus_effect_count(master_idx)):
+			if AudioServer.get_bus_effect(master_idx, ei) is AudioEffectLimiter:
+				has_limiter = true
+				break
+		if not has_limiter:
+			var lim := AudioEffectLimiter.new()
+			lim.ceiling_db = -1.0
+			lim.threshold_db = -1.5
+			lim.soft_clip_db = 1.5
+			AudioServer.add_bus_effect(master_idx, lim)
+
 func _setup_spatial_reverb_bus() -> void:
 	var bus_idx := AudioServer.get_bus_index("ArenaSpaceFX")
 	if bus_idx < 0:
 		bus_idx = AudioServer.bus_count
 		AudioServer.add_bus(bus_idx)
 		AudioServer.set_bus_name(bus_idx, "ArenaSpaceFX")
-		AudioServer.set_bus_send(bus_idx, "Master")
+	var sfx_send := "SFX" if AudioServer.get_bus_index("SFX") >= 0 else "Master"
+	AudioServer.set_bus_send(bus_idx, sfx_send)
 	_spatial_bus_name = "ArenaSpaceFX"
 	var rev := AudioEffectReverb.new()
 	rev.room_size = 0.42
@@ -360,6 +404,14 @@ func _setup_spatial_reverb_bus() -> void:
 	rev.dry = 0.92
 	AudioServer.add_bus_effect(bus_idx, rev)
 	_reverb_effect = rev
+
+func duck_music(amount_db: float = -4.8, hold_sec: float = 0.26) -> void:
+	var clamped_db := clampf(amount_db, -8.0, -1.5)
+	_music_duck_target_db = minf(_music_duck_target_db, clamped_db)
+	_music_duck_hold = maxf(_music_duck_hold, clampf(hold_sec, 0.08, 1.2))
+
+func get_music_duck_db() -> float:
+	return _music_duck_db
 
 func _apply_arena_acoustics(arena_id: String) -> void:
 	if _reverb_effect == null:
@@ -481,6 +533,20 @@ func is_game_paused() -> bool:
 func _process(delta: float) -> void:
 	if _game_paused:
 		return
+	# 0. Smooth Dynamic Music Ducking (-4..-6 dB fast attack, ~380 ms musical release on Music bus!)
+	if _music_duck_hold > 0.0:
+		_music_duck_hold = maxf(0.0, _music_duck_hold - delta)
+	else:
+		_music_duck_target_db = 0.0
+	if absf(_music_duck_db - _music_duck_target_db) > 0.01:
+		var duck_rate := 22.0 if _music_duck_target_db < _music_duck_db else 4.2
+		_music_duck_db = lerpf(_music_duck_db, _music_duck_target_db, 1.0 - exp(-duck_rate * delta))
+		if absf(_music_duck_db) < 0.02 and _music_duck_target_db == 0.0:
+			_music_duck_db = 0.0
+		var m_bus := AudioServer.get_bus_index("Music")
+		if m_bus >= 0:
+			AudioServer.set_bus_volume_db(m_bus, _music_duck_db)
+
 	# 1. Dynamic musical intensity & climax shift
 	if absf(_dynamic_intensity - _target_intensity) > 0.002:
 		_dynamic_intensity = lerpf(_dynamic_intensity, _target_intensity, clampf(delta * 2.2, 0.0, 1.0))
@@ -742,8 +808,9 @@ func apply_audio_settings() -> void:
 # 2D UI SFX + TRUE 3D/4D SPATIAL ARENA SFX & VOICES
 # ==============================================================================
 
-func play_sfx(sfx_name: String, pitch_jitter: float = 0.06, volume_mult: float = 0.85) -> void:
-	play_sfx_pitched(sfx_name, 1.0 + randf_range(-pitch_jitter, pitch_jitter), volume_mult)
+func play_sfx(sfx_name: String, pitch_jitter: float = 0.07, volume_mult: float = 0.85) -> void:
+	var eff_jitter := pitch_jitter if sfx_name == "victory" else maxf(pitch_jitter, 0.05)
+	play_sfx_pitched(sfx_name, 1.0 + randf_range(-eff_jitter, eff_jitter), volume_mult)
 
 func play_sfx_pitched(sfx_name: String, pitch_scale_val: float, volume_mult: float = 0.85) -> void:
 	var m := _get_master_mul()
@@ -752,7 +819,10 @@ func play_sfx_pitched(sfx_name: String, pitch_scale_val: float, volume_mult: flo
 	var stream: AudioStream = _sfx_cache.get(sfx_name, null) as AudioStream
 	if stream == null:
 		return
-	var gain := clampf(m * GameState.sfx_volume * volume_mult * 0.86, 0.0001, 1.0)
+	if DUCK_TRIGGER_SFX.has(sfx_name):
+		duck_music(float(DUCK_TRIGGER_SFX[sfx_name]), 0.34 if sfx_name == "victory" else 0.24)
+	var vol_jitter := 1.0 if sfx_name == "victory" else randf_range(0.90, 1.07)
+	var gain := clampf(m * GameState.sfx_volume * volume_mult * 0.86 * vol_jitter, 0.0001, 1.0)
 	for sp in _sfx_players:
 		if not sp.playing:
 			sp.stream = stream
@@ -766,7 +836,7 @@ func play_sfx_pitched(sfx_name: String, pitch_scale_val: float, volume_mult: flo
 	first.pitch_scale = clampf(pitch_scale_val, 0.5, 2.2)
 	first.play()
 
-func play_sfx_3d(sfx_name: String, world_pos: Vector3, pitch_jitter: float = 0.06, volume_mult: float = 0.92) -> void:
+func play_sfx_3d(sfx_name: String, world_pos: Vector3, pitch_jitter: float = 0.07, volume_mult: float = 0.92) -> void:
 	if _game_paused:
 		return
 	var m := _get_master_mul()
@@ -775,6 +845,8 @@ func play_sfx_3d(sfx_name: String, world_pos: Vector3, pitch_jitter: float = 0.0
 	var stream: AudioStream = _sfx_cache.get(sfx_name, null) as AudioStream
 	if stream == null:
 		return
+	if DUCK_TRIGGER_SFX.has(sfx_name):
+		duck_music(float(DUCK_TRIGGER_SFX[sfx_name]), 0.26)
 	var sp3: AudioStreamPlayer3D = null
 	for cand in _sfx_3d_pool:
 		if not cand.playing:
@@ -783,10 +855,12 @@ func play_sfx_3d(sfx_name: String, world_pos: Vector3, pitch_jitter: float = 0.0
 	if sp3 == null:
 		sp3 = _sfx_3d_pool[_sfx_3d_rr % _sfx_3d_pool.size()]
 		_sfx_3d_rr += 1
+	var eff_jitter := maxf(pitch_jitter, 0.05)
+	var vol_jitter := randf_range(0.90, 1.07)
 	sp3.global_position = world_pos
 	sp3.stream = stream
-	sp3.volume_db = linear_to_db(clampf(m * GameState.sfx_volume * volume_mult * 1.12, 0.0001, 1.8))
-	sp3.pitch_scale = clampf(1.0 + randf_range(-pitch_jitter, pitch_jitter), 0.5, 2.2)
+	sp3.volume_db = linear_to_db(clampf(m * GameState.sfx_volume * volume_mult * 1.12 * vol_jitter, 0.0001, 1.8))
+	sp3.pitch_scale = clampf(1.0 + randf_range(-eff_jitter, eff_jitter), 0.5, 2.2)
 	sp3.play()
 
 func play_footstep(arena_id: String = "", world_pos: Vector3 = Vector3.INF) -> void:

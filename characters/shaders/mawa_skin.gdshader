@@ -32,6 +32,8 @@ uniform float ao_is_limb : hint_range(0.0, 2.0) = 0.0;
 uniform float ao_crown_amount : hint_range(0.0, 1.0) = 0.0;
 uniform float ao_glasses_amount : hint_range(0.0, 1.0) = 0.0;
 uniform float ao_collar_amount : hint_range(0.0, 1.0) = 0.0;
+uniform float hit_flash_amount : hint_range(0.0, 1.0) = 0.0;
+uniform vec4 hit_flash_color : source_color = vec4(1.0, 0.96, 0.88, 1.0);
 
 varying vec3 v_obj_pos;
 varying vec3 v_obj_norm;
@@ -212,6 +214,10 @@ void fragment() {
 	col = mix(deep_shade, col, clamp(0.18 + contact_ao * 0.82, 0.0, 1.0));
 
 	ALBEDO = clamp(col, vec3(0.0), vec3(1.0));
+	if (hit_flash_amount > 0.001) {
+		ALBEDO = mix(ALBEDO, hit_flash_color.rgb, hit_flash_amount * 0.72);
+		emit_col += hit_flash_color.rgb * (hit_flash_amount * 2.15);
+	}
 	// Velvety matte-satin roughness (0.48..0.72) -> NEVER glossy latex plastic on either profile!
 	ROUGHNESS = clamp(eff_rough + tier_rough_comp + (subtle_zone - 0.5) * 0.09 + (micro - 0.5) * 0.05 + (1.0 - baked_ao) * 0.12, 0.34, 0.88);
 	METALLIC = eff_metal;

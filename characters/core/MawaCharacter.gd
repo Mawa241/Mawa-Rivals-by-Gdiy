@@ -23,6 +23,7 @@ var _skin_meshes: Array[MeshInstance3D] = []
 var _skin_mat: ShaderMaterial
 var _arm_skin_mat: ShaderMaterial
 var _leg_skin_mat: ShaderMaterial
+var _flash_tween: Tween
 var _shadow_disc: MeshInstance3D
 
 var socket_system: MawaSocketSystem
@@ -226,6 +227,23 @@ func set_skin_finish(mode: int, secondary: Color = Color(0.28, 0.86, 1.0, 1.0)) 
 		if sm != null:
 			sm.set_shader_parameter("skin_mode", current_skin_mode)
 			sm.set_shader_parameter("secondary_color", current_skin_secondary)
+
+func flash_hit(flash_color: Color = Color(1.0, 0.96, 0.88, 1.0), duration: float = 0.085) -> void:
+	_ensure_initialized()
+	if _flash_tween != null and _flash_tween.is_valid():
+		_flash_tween.kill()
+	for sm in [_skin_mat, _arm_skin_mat, _leg_skin_mat]:
+		if sm != null:
+			sm.set_shader_parameter("hit_flash_color", flash_color)
+			sm.set_shader_parameter("hit_flash_amount", 1.0)
+	if not is_inside_tree():
+		return
+	_flash_tween = create_tween()
+	_flash_tween.tween_method(func(v: float) -> void:
+		for sm in [_skin_mat, _arm_skin_mat, _leg_skin_mat]:
+			if sm != null:
+				sm.set_shader_parameter("hit_flash_amount", v)
+	, 1.0, 0.0, clampf(duration, 0.045, 0.25)).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 func set_sneaker_palette(upper: Color, stripe: Color, laces: Color, sole: Color, stripe_metal: float = 0.0) -> void:
 	_ensure_initialized()
